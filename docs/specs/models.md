@@ -25,12 +25,12 @@
 
 ### 1.2 两条通道
 
-核心里的模型调用分两条通道，互不等待，各自串行（`core/crates/candid-service/src/workflows.rs` 的 `Lane`）：
+核心里的模型调用分两条通道，互不等待（`core/crates/candid-service/src/workflows.rs` 的 `Lane`）。交互通道串行；后台通道里，模型在本机（回环地址）的作业和录音转写一次一个，模型在远端的作业各开一个线程，最多同时 4 个（`REMOTE_PARALLEL`），因为它们不耗本机电。结果按顺序追加的作业不并行：同一个窗口的截图摘录、同一个会话的条目抽取，同一时间只跑一个。
 
 | 通道 | 谁走 | 特点 |
 |---|---|---|
 | 交互通道 | `POST /local/models/complete`、`POST /local/compose`（帮我写） | 有人在等；不进作业队列；不重试；最多等 5 秒（50 毫秒×100 次）拿通道，拿不到返回「模型忙」 |
-| 后台通道 | 作业队列的唯一消费者（`Worker`） | 按优先级串行取作业；失败按第 6 节重试；线程设为系统后台 QoS（`scheduling.rs`） |
+| 后台通道 | 作业队列的唯一消费者（`Worker`） | 按优先级取作业；远端模型的作业并行（见上）；失败按第 6 节重试；线程设为系统后台 QoS（`scheduling.rs`） |
 
 Pi 的模型网关 `POST /local/pi/model` 不占这两条通道：按「运行」冻结模型与预算（第 7.2 节），不进作业队列，用 `agent_call_start` 记账（`client = pi`），同一时刻只有一个运行。
 

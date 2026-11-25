@@ -192,7 +192,7 @@ fn catalog_job_kind(step: &str) -> String {
 }
 
 /// URL authority equality, never a host-prefix match.
-pub(crate) fn is_loopback(url:&str)->bool {
+pub fn is_loopback(url:&str)->bool {
     let authority=url.strip_prefix("http://").or_else(||url.strip_prefix("https://")).unwrap_or("").split('/').next().unwrap_or("");
     ["localhost","127.0.0.1","[::1]"].iter().any(|h|authority==*h||authority.strip_prefix(h).is_some_and(|p|p.starts_with(':')&&p[1..].parse::<u16>().is_ok()))
 }

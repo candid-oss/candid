@@ -25,12 +25,12 @@ This document defines how the core calls models: model providers and roles, acco
 
 ### 1.2 Two lanes
 
-Model calls in the core run on two lanes. They do not wait for each other, and each runs one call at a time (`Lane` in `core/crates/candid-service/src/workflows.rs`):
+Model calls in the core run on two lanes. They do not wait for each other (`Lane` in `core/crates/candid-service/src/workflows.rs`). The interactive lane runs one call at a time. On the background lane, jobs whose model is on this Mac (a loopback address) and recordings run one at a time; jobs whose model is remote each get a thread, at most 4 at once (`REMOTE_PARALLEL`), because they spend no power on this Mac. Jobs whose results append in order do not run side by side: screenshot excerpts of one window, item extraction of one conversation, one at a time.
 
 | Lane | Who uses it | Features |
 |---|---|---|
 | Interactive lane | `POST /local/models/complete`, `POST /local/compose` (「帮我写」, Help Me Write) | A person is waiting. It does not enter the job queue. No retry. It waits at most 5 seconds (50 ms × 100 tries) for the lane, and if it cannot get it, it returns "model busy" |
-| Background lane | The only consumer of the job queue (`Worker`) | Takes jobs one at a time by priority. On failure it retries as described in section 6. The thread is set to system background QoS (`scheduling.rs`) |
+| Background lane | The only consumer of the job queue (`Worker`) | Takes jobs by priority; jobs on a remote model run side by side (see above). On failure it retries as described in section 6. The thread is set to system background QoS (`scheduling.rs`) |
 
 Pi's model gateway `POST /local/pi/model` does not use either lane. It freezes the model and budget per "run" (section 7.2), does not enter the job queue, and records accounting with `agent_call_start` (`client = pi`). Only one run exists at a time.
 
