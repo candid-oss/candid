@@ -149,6 +149,17 @@ pub fn run(pack: &Path, exp_path: &Path, out: &Path) {
     db.execute("INSERT OR REPLACE INTO store_meta(key,value) VALUES('excerpt.automatic-since/1',?)", &[P::Text(from.to_string())]).unwrap();
     db.execute("INSERT OR REPLACE INTO store_meta(key,value) VALUES('screen.automatic-since/1',?)", &[P::Text(from.to_string())]).unwrap();
 
+    // `trim_after_window`: the clone keeps nothing recorded after the window, as if it were the evening of that day.
+    // Scans that read "the most recent" records (the activity scan reads the newest 16 MB of screen text) would
+    // otherwise spend themselves on later days that a live library could not have yet.
+    if exp["trim_after_window"] == true {
+        let later: Vec<String> = db.query("SELECT event_id FROM events WHERE start_ms>?", &[P::Integer(until)], |r| r.get::<_, String>(0).unwrap()).unwrap();
+        let t = Instant::now();
+        for chunk in later.chunks(500) {
+            store.delete_events(chunk, "user").expect("trim after window");
+        }
+        eprintln!("trimmed {} records after the window in {:.1}s", later.len(), t.elapsed().as_secs_f64());
+    }
     // Projections that need no model: bring them up to date first, so the item floor can sit at the window.
     let t1 = Instant::now();
     for _ in 0..10_000 {
