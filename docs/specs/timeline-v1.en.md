@@ -32,8 +32,8 @@ This document used to mix rules, decisions, progress and experiment data. They n
 | <a id="connectors"></a>§6 | Connectors | [Connectors and ingest · overview](connectors.en.md#overview) |
 | <a id="ingest-connectors"></a>§6.1 | Ingest connector protocol | [Connectors and ingest · ingest-connectors](connectors.en.md#ingest-connectors) |
 | <a id="text-merge"></a>§6.1 | Typing merge | [Connectors and ingest · text-merge](connectors.en.md#text-merge) |
-| <a id="agent-connectors"></a>§6.2 | Reference connectors: AI agent sessions | [Connectors and ingest · agent-connectors](connectors.en.md#agent-connectors) |
-| <a id="agent"></a>§6.2 | (same) | [Connectors and ingest · agent-connectors](connectors.en.md#agent-connectors) |
+| <a id="agent-connectors"></a>§6.2 | Reference connectors: AI agent sessions | [AI session connectors](agent-transcripts.en.md) |
+| <a id="agent"></a>§6.2 | (same) | [AI session connectors](agent-transcripts.en.md) |
 | <a id="connector-table"></a>§6.3 | Ingest connector list | [Connectors and ingest · connector-table](connectors.en.md#connector-table) |
 | §7 | Built-in processing and external AI | [Workflows and agents · skills-triggers](workflows.en.md#skills-triggers); [Workflows and agents · executors](workflows.en.md#executors); [Decision log](../decisions/log.md) |
 | §8 | Export mapping | [Storage · open](storage.en.md#open) |

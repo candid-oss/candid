@@ -318,6 +318,14 @@ impl TimelineStore {
         let (mut last, mut queued) = (cursor, 0);
         for (shot, start, app, title, seq, source, activity, parent) in shots {
             last = seq;
+            // A window showing an AI session that its transcript connector already records (same title, e.g. a
+            // Codex thread in the ChatGPT app) needs no screenshot reading: the record is the better copy.
+            // See docs/specs/curation.md#screen-excerpt.
+            if title.chars().count() >= 4
+                && self.db.scalar("SELECT COUNT(*) FROM threads WHERE kind='agent_session' AND title=?", &[text(&title)])? > 0
+            {
+                continue;
+            }
             if crate::curated_screen::wants(&app) && self.db.scalar(
                 "SELECT COUNT(*) FROM excerpt_sources WHERE event_id=?", &[opt_text(parent)],
             )? > 0 {

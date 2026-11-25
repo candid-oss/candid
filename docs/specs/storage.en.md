@@ -124,7 +124,7 @@ After the v9 and v10 upgrades, `VACUUM` runs once. The old `ai.turn`, `ai_sessio
 
 Source kinds (the `CHECK` on `sources.kind`): `mac.desktop`, `mac.microphone`, `mac.system_audio`, `mac.region`, `media.import`, `device.pendant`, `phone.android`, `calendar.system`, `reminders.system`, `mail.imap`, `mail.gmail`, `mail.apple`, `browser.history`, `agent.transcript`, `mcp.remote`, `manual`, plus `ai.codex` and `ai.claude_code`, which are kept for compatibility.
 
-`policy_json` (privacy and scope settings of ingest sources; for the settings of reference agent sources see [Connectors](connectors.en.md#agent-connectors)):
+`policy_json` (privacy and scope settings of ingest sources; for the settings of reference agent sources see [Connectors](agent-transcripts.en.md)):
 
 | Field | Meaning |
 |---|---|

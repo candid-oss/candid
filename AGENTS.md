@@ -122,6 +122,7 @@ UPDATE_SNAPSHOTS=1 cargo test -p candid-cli --test contract
 - **引用**：文档之间用相对链接加锚点，不用章节号；代码注释引用文档写 `docs/specs/<文件>.md#<锚点>`。旧注释里的 `agent-platform-v1 §2.6`、`data model v1 §9.1` 这类章节号，到同名的搬迁对照页（`docs/specs/*-v1.md`）查新位置。
 - **双语**：规格、决策记录、各 README 中英文都要改，中文为准。其余只写中文。
 - 规格一份不超过两万字符；`python3 scripts/check_docs.py` 检查链接、锚点、双语成对、索引和长度。
+- **超限的文档和代码一律按逻辑关系拆分**（规格按子主题，代码文件接近一千行按职责拆子模块），不靠压缩措辞或写法凑数；在越过上限的那次改动里拆。
 
 ## 工作方式
 

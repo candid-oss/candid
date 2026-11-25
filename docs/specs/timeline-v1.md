@@ -32,8 +32,8 @@
 | <a id="connectors"></a>§6 | 连接器 | [连接器与入库协议 · overview](connectors.md#overview) |
 | <a id="ingest-connectors"></a>§6.1 | 采集型连接器协议 | [连接器与入库协议 · ingest-connectors](connectors.md#ingest-connectors) |
 | <a id="text-merge"></a>§6.1 | 连续打字合并 | [连接器与入库协议 · text-merge](connectors.md#text-merge) |
-| <a id="agent-connectors"></a>§6.2 | 引用型连接器：AI agent 对话 | [连接器与入库协议 · agent-connectors](connectors.md#agent-connectors) |
-| <a id="agent"></a>§6.2 | （同上） | [连接器与入库协议 · agent-connectors](connectors.md#agent-connectors) |
+| <a id="agent-connectors"></a>§6.2 | 引用型连接器：AI agent 对话 | [AI 会话连接器](agent-transcripts.md) |
+| <a id="agent"></a>§6.2 | （同上） | [AI 会话连接器](agent-transcripts.md) |
 | <a id="connector-table"></a>§6.3 | 采集型连接器清单 | [连接器与入库协议 · connector-table](connectors.md#connector-table) |
 | §7 | 内部固定处理与外部 AI | [固定流程与 agent · skills-triggers](workflows.md#skills-triggers)；[固定流程与 agent · executors](workflows.md#executors)；[决定流水](../decisions/log.md) |
 | §8 | 导出映射 | [存储 · open](storage.md#open) |

@@ -105,6 +105,35 @@ fn scan_queues_only_screenshots_with_new_text() {
 }
 
 #[test]
+fn windows_of_recorded_ai_sessions_are_not_read() {
+    let fx = Fx::make("excerpt-ai-session");
+    enable(&fx.store);
+    fx.store.excerpt_scan().unwrap();
+    let now = fx.scalar("SELECT CAST(value AS INTEGER) FROM store_meta WHERE key='excerpt.automatic-since/1'");
+    let at = if now > 0 { now } else { 1_799_992_800_000 };
+    let mut batch = IngestBatch::events(&fx.source, vec![]);
+    batch.threads = vec![IngestThread { source_key: "agent:codex:s1".into(), kind: "agent_session".into(), title: Some("设计推理优化作业".into()), ..Default::default() }];
+    fx.store.ingest(&batch).unwrap();
+    let window = |key: &str, at: i64, title: &str| {
+        let mut s = IngestEvent::new(key, "screen.shot", Some(at));
+        s.app_name = Some("ChatGPT".into());
+        s.title = Some(title.into());
+        let mut o = IngestEvent::new(&format!("{key}-ocr"), "image.text", Some(at));
+        o.parent_key = Some(key.into());
+        o.payload = json!({"image_event_id": "pending", "method": "ocr"});
+        o.text = vec![IngestText::new("ocr", &format!("{title}\n第一行新的内容\n第二行新的内容\n第三行新的内容"))];
+        fx.store.ingest(&IngestBatch::events(&fx.source, vec![s, o])).unwrap();
+    };
+    // The Codex thread is recorded by its connector; a plain chat window is not.
+    window("codex", at + 1, "设计推理优化作业");
+    window("chat", at + 2, "ChatGPT");
+    let r = fx.store.excerpt_scan().unwrap();
+    assert_eq!(r["queued"], 1, "{r}");
+    let queued = fx.texts("SELECT e.title FROM jobs j JOIN events e ON e.event_id=j.input_ref WHERE j.kind='screen.excerpt'");
+    assert_eq!(queued, ["ChatGPT"]);
+}
+
+#[test]
 fn chat_job_batches_changed_frames_and_uses_saved_ocr_coordinates() {
     let fx = Fx::make("chat-batch");
     fx.store.model_command(&json!({"action":"save","config":{"version":1,"providers":[{"provider_id":"local","name":"Synthetic","api":"openai-chat","base_url":"http://127.0.0.1:1/v1","enabled":true,"destination":"on_device"}],"models":[{"provider_id":"local","model_id":"test"}],"roles":[{"role":"vision","model":{"provider_id":"local","model_id":"test"}}]}})).unwrap();
