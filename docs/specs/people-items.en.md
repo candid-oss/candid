@@ -85,7 +85,7 @@ Only rules find pairs worth asking about: exactly the same name (across apps, `s
 | Output | `same | different | unsure` plus a one-sentence reason | `core/prompts/people-judge.md` |
 | Cache key | Hash of both alias sets + prompt version and text + model; any change asks again | `PeopleVerdict.cache_key` |
 | Feature | `people-judge` (`summary`, off by default, 50 calls/day by default, no remote), job `people.judge`, at most 3 retries | `core/workflows/catalog.json` |
-| Trigger | When a new alias appears and there are candidate pairs, queued in the background | |
+| Trigger | When a new alias appears and there are candidate pairs, queued in the background: every recompute bumps `people.revision/1`, and the scan looks at the candidates again | `people.rs`, `people/judge.rs` |
 
 The unified rules for scheduling, budget, and retries are in [models.en.md](models.en.md).
 
