@@ -21,7 +21,8 @@
 
 | 规格 | English | 主题 | 状态 |
 |---|---|---|---|
-| [连接器与入库协议](connectors.md) | [en](connectors.en.md) | 两类连接器、入库批次、连续打字合并、AI 会话连接器、连接器清单、邮件、来源筛选 | 部分实现 |
+| [连接器与入库协议](connectors.md) | [en](connectors.en.md) | 两类连接器、入库批次、连续打字合并、连接器清单、邮件、来源筛选 | 部分实现 |
+| [AI 会话连接器](agent-transcripts.md) | [en](agent-transcripts.en.md) | Codex、Claude Code、pi 会话：授权开关、现读与入库规则、适配器 | 已实现 |
 | [存储](storage.md) | [en](storage.en.md) | 时间线服务、数据根目录、通用约定、来源与游标、事件、线程、原件、文字段落、检索索引、作业与删除 | 已实现；开放格式导出未实现 |
 | [数据模型](data-model.md) | [en](data-model.en.md) | 分层、证据分级、保真度阶梯、去重原则、存储预算、省空间的存储方案、删除与压缩的连带关系 | 部分实现；证据分级与保留策略未实现 |
 | [整理层](curation.md) | [en](curation.en.md) | 原始记录怎样变成对话、消息、摘录、活动块、汇总；截图摘录；屏幕清洗；派生层的修订与纠正 | 部分实现 |

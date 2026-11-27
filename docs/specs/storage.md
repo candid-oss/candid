@@ -124,7 +124,7 @@ v9、v10 升级后执行一次 `VACUUM`。旧 `ai.turn`、`ai_session` 与旧来
 
 来源种类（`sources.kind` 的 `CHECK`）：`mac.desktop`、`mac.microphone`、`mac.system_audio`、`mac.region`、`media.import`、`device.pendant`、`phone.android`、`calendar.system`、`reminders.system`、`mail.imap`、`mail.gmail`、`mail.apple`、`browser.history`、`agent.transcript`、`mcp.remote`、`manual`，另有兼容保留的 `ai.codex`、`ai.claude_code`。
 
-`policy_json`（采集型来源的隐私与范围设置；引用型 agent 来源的设置见[连接器](connectors.md#agent-connectors)）：
+`policy_json`（采集型来源的隐私与范围设置；引用型 agent 来源的设置见[连接器](agent-transcripts.md)）：
 
 | 字段 | 含义 |
 |---|---|

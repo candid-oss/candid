@@ -594,9 +594,30 @@ pub(super) fn load_until(path:&Path,c:&AgentConsent,previous:Option<Session>,per
     if st.offset > 0 && st.key.is_empty() {
         return Err(failure("missing_session_identity"));
     }
+    if c.agent == "codex" {
+        if let Some(name) = codex_thread_name(path, &st.key) {
+            st.title = Some(name);
+        }
+    }
     let mut file = reader.into_inner();
     if deadline.is_none(){st.prefix_hash = prefix_digest(&mut file, st.offset)?;}
     Ok(st)
+}
+
+/// The name Codex shows for a session (its window title in the ChatGPT app): the last `thread_name` for the session
+/// id in `session_index.jsonl`, which sits next to the consented `sessions/` (or `archived_sessions/`) folder and
+/// lists only these sessions. Missing or unreadable index: no title.
+fn codex_thread_name(path: &Path, key: &str) -> Option<String> {
+    if key.is_empty() {
+        return None;
+    }
+    let home = path.ancestors().find(|p| p.file_name().is_some_and(|n| n == "sessions" || n == "archived_sessions"))?.parent()?;
+    let index = fs::read_to_string(home.join("session_index.jsonl")).ok()?;
+    index.lines().filter(|l| l.contains(key)).filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .filter(|v| s(v, "id") == Some(key))
+        .filter_map(|v| s(&v, "thread_name").map(|t| t.trim().to_string()))
+        .filter(|t| !t.is_empty())
+        .last()
 }
 
 /// Header inspection only, bounded to the same 256 KiB / 40 complete lines as the original adapter.

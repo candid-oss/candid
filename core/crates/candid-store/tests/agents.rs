@@ -1116,3 +1116,34 @@ fn watcher_reported_files_sync_alone_and_new_files_are_found_by_folder_time() {
     w.sync();
     assert_eq!(w.count("SELECT COUNT(*) FROM source_cursors WHERE stream LIKE 'file:%second.jsonl'"), 1, "the new file was listed and read");
 }
+
+#[test]
+fn codex_session_takes_its_thread_name_from_the_session_index() {
+    let w = World::new();
+    let home = w.dir.join("codex-home");
+    let day = home.join("sessions").join("2026").join("11");
+    fs::create_dir_all(&day).unwrap();
+    fs::write(
+        day.join("rollout-synthetic.jsonl"),
+        [header("codex"), msg("codex", 1, "u1", "user", json!("SYNTHETIC prompt"))].iter().map(|l| format!("{l}\n")).collect::<String>(),
+    )
+    .unwrap();
+    // Renamed once: the last entry for the id wins; other sessions' entries are ignored.
+    fs::write(
+        home.join("session_index.jsonl"),
+        [
+            json!({"id": "synthetic-session", "thread_name": "SYNTHETIC first name"}),
+            json!({"id": "other-session", "thread_name": "SYNTHETIC other"}),
+            json!({"id": "synthetic-session", "thread_name": "SYNTHETIC renamed thread"}),
+        ]
+        .iter()
+        .map(|l| format!("{l}\n"))
+        .collect::<String>(),
+    )
+    .unwrap();
+    let mut c = w.consent("codex");
+    c.paths = vec![home.join("sessions").to_string_lossy().into()];
+    w.save(&c);
+    w.sync();
+    assert_eq!(w.strings("SELECT COALESCE(title,'') FROM threads WHERE kind='agent_session'"), ["SYNTHETIC renamed thread"]);
+}

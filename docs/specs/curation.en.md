@@ -94,7 +94,7 @@ Goal: get a clean excerpt for each window out of many screenshots, with senders 
 
 ### 4.1 Choosing key frames (rules, no tokens)
 
-`excerpt_scan` scans incrementally by the `ingest_seq` of screenshot events (cursor `excerpt.cursor/1`, 500 per batch). For each window (source, app, title) it remembers the OCR line hashes and the gray thumbnail of the last screenshot it sent.
+`excerpt_scan` scans incrementally by the `ingest_seq` of screenshot events (cursor `excerpt.cursor/1`, 500 per batch). For each window (source, app, title) it remembers the OCR line hashes and the gray thumbnail of the last screenshot it sent. A screenshot whose window title (at least 4 characters) equals the title of a recorded AI session (`agent_session`) is skipped: the session record is the better copy, for example a Codex thread shown in the ChatGPT app.
 
 | Case | Condition for "has new content" |
 |---|---|
