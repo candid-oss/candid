@@ -35,6 +35,9 @@ const SELF_KEY: &str = "self";
 const NODE: &str = "people.node/1:";
 const CURSOR: &str = "people.cursor/1";
 const STATE: &str = "people.state/1";
+/// Bumped by every full recompute (a new alias, a changed correction or verdict): derived people may have changed,
+/// so the model-judged candidates are looked at again (`people_judge_scan`). Backfills do not bump it.
+pub(crate) const REVISION: &str = "people.revision/1";
 const LLM: &str = "people.llm/1:";
 const LLM_REV: &str = "people.llm.rev/1";
 const RULES: &str = "rules/1";
@@ -757,6 +760,8 @@ impl TimelineStore {
         })?;
         // Our own writes moved the fingerprint; record the state they produced.
         self.db.execute("INSERT OR REPLACE INTO store_meta(key,value) VALUES(?,?)", &[text(STATE), text(self.people_fingerprint()?)])?;
+        let revision = self.meta_value(REVISION)?.and_then(|v| v.parse::<i64>().ok()).unwrap_or(0) + 1;
+        self.db.execute("INSERT OR REPLACE INTO store_meta(key,value) VALUES(?,?)", &[text(REVISION), text(revision.to_string())])?;
         let people = plans.iter().filter(|p| p.status.as_deref() != Some("rejected")).count();
         Ok(json!({"changed": true, "people": people, "aliases": nodes.len(), "created": created, "removed": removed}))
     }

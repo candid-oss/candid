@@ -246,3 +246,23 @@ fn the_same_words_in_another_order_or_with_notes_are_candidates() {
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!(found[0].2, "same_name");
 }
+
+#[test]
+fn people_who_appear_later_are_judged_too() {
+    let fx = Fx::make("judge-later");
+    enable(&fx);
+    chat(&fx, "w1", T0, "微信", "王五", &[("other", "", "wx王五：明天交初稿")]);
+    chat(&fx, "q1", T0 + 500, "QQ", "王五", &[("other", "", "qq王五：初稿收到了吗")]);
+    fx.store.curated_sync().unwrap();
+    fx.store.people_sync().unwrap();
+    assert_eq!(fx.store.people_judge_scan().unwrap()["queued"], 1);
+    assert_eq!(fx.store.people_judge_scan().unwrap()["changed"], false, "nothing new, nothing queued");
+    // A day later someone new shows up in two apps: a new candidate pair, so a new batch.
+    chat(&fx, "w2", T0 + 86_400_000, "微信", "赵六", &[("other", "", "wx赵六：周五开会")]);
+    chat(&fx, "q2", T0 + 86_400_500, "QQ", "赵六", &[("other", "", "qq赵六：会议室订好了")]);
+    fx.store.curated_sync().unwrap();
+    fx.store.people_sync().unwrap();
+    let r = fx.store.people_judge_scan().unwrap();
+    assert_eq!(r["queued"], 1, "{r}");
+    assert_eq!(fx.scalar("SELECT COUNT(*) FROM jobs WHERE kind='people.judge'"), 2);
+}

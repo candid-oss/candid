@@ -85,7 +85,7 @@
 | 输出 | `same | different | unsure` 加一句理由 | `core/prompts/people-judge.md` |
 | 缓存键 | 两边别名集合哈希 + 提示词版本与文本 + 模型；任一变化重新问 | `PeopleVerdict.cache_key` |
 | 功能项 | `people-judge`（`summary`，默认关闭，默认 50 次/天，不许远端），作业 `people.judge`，最多重试 3 次 | `core/workflows/catalog.json` |
-| 触发 | 出现新别名且有候选对时，后台排队 | |
+| 触发 | 出现新别名且有候选对时，后台排队：每次重算把 `people.revision/1` 加一，扫描据此重新看候选 | `people.rs`、`people/judge.rs` |
 
 调度、预算、重试的统一规则见 [models.md](models.md)。
 

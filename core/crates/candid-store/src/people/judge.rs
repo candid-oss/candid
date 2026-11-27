@@ -297,7 +297,7 @@ impl TimelineStore {
         if self.feature_settings()?["items"][FEATURE]["enabled"] != true {
             return Ok(json!({"changed": false, "disabled": true}));
         }
-        let state = json!([self.meta_value(STATE)?, self.meta_value(LLM_REV)?, sha256_hex(self.judge_prompt().as_bytes()), self.judge_model()?]);
+        let state = json!([self.meta_value(STATE)?, self.meta_value(crate::people::REVISION)?, self.meta_value(LLM_REV)?, sha256_hex(self.judge_prompt().as_bytes()), self.judge_model()?]);
         if self.automation_get(SCAN)? == state {
             return Ok(json!({"changed": false}));
         }
