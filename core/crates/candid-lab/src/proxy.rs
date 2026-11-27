@@ -162,8 +162,9 @@ impl Proxy {
     }
 
     fn forward(&self, body: &Value) -> Result<Value, (u16, String)> {
+        // Upstream calls follow HTTP(S)_PROXY / NO_PROXY: on machines where outbound traffic must go through a
+        // local proxy, a direct connection just hangs. A loopback upstream (LM Studio) is normally in NO_PROXY.
         let client = reqwest::blocking::Client::builder()
-            .no_proxy()
             .timeout(Duration::from_secs(1800))
             .build()
             .map_err(|e| (502, e.to_string()))?;

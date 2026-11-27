@@ -37,7 +37,7 @@ fn lcs_diff(a: &[String], b: &[String]) -> Vec<(char, String)> {
 
 /// Chat titles are compared the way the store keys them (member count, width, case, spaces and l/I folded), so the
 /// same chat read slightly differently in two runs lines up.
-fn title_key(t: &str) -> String {
+pub(crate) fn title_key(t: &str) -> String {
     let t = t.trim();
     let t = match t.rfind(['(', '（']) {
         Some(i) if t[i..].trim_start_matches(['(', '（']).trim_end_matches([')', '）']).trim().chars().all(|c| c.is_ascii_digit() || c.is_whitespace() || ('０'..='９').contains(&c)) => &t[..i],

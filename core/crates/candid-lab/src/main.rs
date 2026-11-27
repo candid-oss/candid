@@ -5,6 +5,7 @@
 //! candid-lab run  <pack> <experiment.json> <run>   # clone, configure, run the real worker, dump → $CANDID_LAB/runs/<run>
 //! candid-lab diff <runA> <runB>                    # what changed between two runs
 //! candid-lab dump <root> <from> <until>            # dump any root (e.g. a run's root after poking it)
+//! candid-lab score <run> <truth.json>              # standard-day scorecard → <run>/score.md, score.json
 //! ```
 //! `$CANDID_LAB` defaults to `~/CandidLab`. Model replies are cached under `$CANDID_LAB/cache` by request body.
 
@@ -12,6 +13,7 @@ mod diff;
 mod dump;
 mod proxy;
 mod run;
+mod score;
 
 use std::path::{Path, PathBuf};
 
@@ -58,6 +60,13 @@ fn main() {
             let d = dump::dump(&store, run::parse_time(a(3)), run::parse_time(a(4)));
             println!("{}", serde_json::to_string_pretty(&d).unwrap());
         }
-        _ => eprintln!("usage: candid-lab pack|run|diff|dump …"),
+        "score" => {
+            let run = resolve("runs", a(2));
+            let (card, md) = score::score(&run, Path::new(a(3)));
+            std::fs::write(run.join("score.json"), serde_json::to_string_pretty(&card).unwrap()).unwrap();
+            std::fs::write(run.join("score.md"), &md).unwrap();
+            print!("{md}");
+        }
+        _ => eprintln!("usage: candid-lab pack|run|diff|dump|score …"),
     }
 }
