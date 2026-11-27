@@ -201,6 +201,11 @@ pub fn run(pack: &Path, exp_path: &Path, out: &Path) {
         let after = signature(&s);
         if after != before {
             idle = 0;
+        } else if candid_service::workflows::remote_in_flight() > 0 {
+            // Remote jobs still running on their own threads: wait for them (they need the store lock).
+            drop(s);
+            candid_service::workflows::wait_remote_job();
+            continue;
         } else {
             idle += 1;
             let t = now.load(Ordering::SeqCst);
@@ -210,6 +215,9 @@ pub fn run(pack: &Path, exp_path: &Path, out: &Path) {
         if ticks % 25 == 0 {
             eprintln!("tick {ticks}: {after} (calls/active/done/messages/items/episodes) {:.0}s", t2.elapsed().as_secs_f64());
         }
+    }
+    while candid_service::workflows::remote_in_flight() > 0 {
+        candid_service::workflows::wait_remote_job();
     }
     eprintln!("settled after {ticks} ticks in {:.0}s", t2.elapsed().as_secs_f64());
     let s = shared.lock().unwrap();

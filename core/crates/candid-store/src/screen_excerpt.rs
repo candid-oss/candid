@@ -516,6 +516,15 @@ impl TimelineStore {
         Ok(sha256_hex(&serde_json::to_vec(&json!([self.fingerprint_stored(frame)?, row.3]))?))
     }
 
+    /// The window a screenshot belongs to (app and title), for keeping one window's excerpts in order.
+    pub fn excerpt_window(&self, shot: &str) -> Result<Option<String>> {
+        self.db.first(
+            "SELECT COALESCE(app_name,'')||char(1)||COALESCE(title,'') FROM events WHERE event_id=?",
+            &[text(shot)],
+            |r| r.text(0),
+        )
+    }
+
     /// What the model sees for screenshot `shot`: the prompt, the text part (window, URL, OCR reference) and the
     /// image file. Shared by the job and by offline replays.
     pub fn excerpt_parts(&self, shot: &str) -> Result<Value> {

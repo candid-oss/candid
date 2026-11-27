@@ -239,6 +239,10 @@ pub(crate) struct QueueOutcome {
 /// Prepares due jobs in priority order and runs the first runnable one. The caller holds the background lane.
 pub(crate) fn run_queue(store: &SharedStore, on_start: &dyn Fn()) -> QueueOutcome {
     let mut outcome = QueueOutcome::default();
+    // All remote slots busy: nothing is claimed until one frees (its job's writes wake the worker again).
+    if remote_in_flight() >= REMOTE_PARALLEL {
+        return outcome;
+    }
     let request = {
         let s = lock(store);
         // Kinds that hit their daily limit this round; their remaining jobs are skipped without preparing.
@@ -269,6 +273,11 @@ pub(crate) fn run_queue(store: &SharedStore, on_start: &dyn Fn()) -> QueueOutcom
             // Check route/permissions before claiming. Waiting remains explicitly queued with a reason.
             match s.workflow_prepare(j) {
                 Ok(r) => {
+                    // Results that append in order (a chat window's frames, a conversation's items) wait while a job
+                    // for the same window or conversation is still running elsewhere.
+                    if order_key(&s, j, &r).is_some_and(|k| ORDERED_IN_FLIGHT.get_or_init(Default::default).lock().unwrap().contains(&k)) {
+                        continue;
+                    }
                     if let Some(reference) = r["provider"]["secret_ref"].as_str() {
                         if !SECRETS
                             .get_or_init(Default::default)
@@ -321,8 +330,92 @@ pub(crate) fn run_queue(store: &SharedStore, on_start: &dyn Fn()) -> QueueOutcom
     };
     let Some(r) = request else { return outcome };
     outcome.ran = true;
-    run_job(store, r, on_start);
+    if runs_remote(&r) {
+        spawn_remote(store, r, on_start);
+    } else {
+        run_job(store, r, on_start);
+    }
     outcome
+}
+
+/// Background jobs whose model is remote run on their own threads, this many at once: they spend no power on this
+/// Mac, so only the provider's rate limit argues for waiting. Jobs on a model on this Mac (loopback) and recordings
+/// (the local voice service) stay one at a time on the worker thread. See docs/specs/models.md#lanes.
+pub const REMOTE_PARALLEL: usize = 4;
+static REMOTE_IN_FLIGHT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Remote background jobs currently running on their own threads.
+pub fn remote_in_flight() -> usize {
+    REMOTE_IN_FLIGHT.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// Signalled whenever a remote job finishes.
+static REMOTE_DONE: OnceLock<(Mutex<u64>, std::sync::Condvar)> = OnceLock::new();
+
+/// Blocks until some remote job finishes, if any is running (drivers outside the service, e.g. the lab, call it
+/// instead of polling). Returns at once when none is running.
+pub fn wait_remote_job() {
+    let (count, signal) = REMOTE_DONE.get_or_init(Default::default);
+    let mut done = count.lock().unwrap();
+    let seen = *done;
+    while remote_in_flight() > 0 && *done == seen {
+        done = signal.wait(done).unwrap();
+    }
+}
+
+fn runs_remote(r: &Value) -> bool {
+    r["recording"] != true
+        && r["speech"] != true
+        && r["provider"]["base_url"].as_str().is_some_and(|u| !u.is_empty() && !candid_store::is_loopback(u))
+}
+
+/// Windows and conversations with a remote job running; see [`order_key`].
+static ORDERED_IN_FLIGHT: OnceLock<Mutex<std::collections::HashSet<String>>> = OnceLock::new();
+
+/// What a job's result is appended to in order: the window of a screenshot excerpt (app and title of its first
+/// frame), the conversation of an item extraction. Two jobs with the same key never run at the same time.
+fn order_key(s: &candid_store::TimelineStore, job: &Value, r: &Value) -> Option<String> {
+    match job["kind"].as_str()? {
+        "screen.excerpt" => {
+            let frame = r["frames"][0].as_str().or_else(|| job["input_ref"].as_str())?;
+            Some(format!("excerpt\u{1}{}", s.excerpt_window(frame).ok().flatten()?))
+        }
+        "items.extract" => Some(format!("items\u{1}{}", job["input_ref"].as_str()?)),
+        _ => None,
+    }
+}
+
+fn spawn_remote(store: &SharedStore, r: Value, on_start: &dyn Fn()) {
+    struct Slot(Option<String>);
+    impl Drop for Slot {
+        fn drop(&mut self) {
+            if let Some(k) = &self.0 {
+                ORDERED_IN_FLIGHT.get_or_init(Default::default).lock().unwrap().remove(k);
+            }
+            let (count, signal) = REMOTE_DONE.get_or_init(Default::default);
+            let mut done = count.lock().unwrap();
+            REMOTE_IN_FLIGHT.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+            *done += 1;
+            signal.notify_all();
+        }
+    }
+    on_start();
+    let key = order_key(&lock(store), &r["job"], &r);
+    if let Some(k) = &key {
+        ORDERED_IN_FLIGHT.get_or_init(Default::default).lock().unwrap().insert(k.clone());
+    }
+    REMOTE_IN_FLIGHT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let slot = Slot(key);
+    let (thread_store, job) = (store.clone(), r.clone());
+    let spawned = std::thread::Builder::new().name("candid-remote-job".into()).spawn(move || {
+        let _slot = slot;
+        crate::scheduling::background();
+        run_job(&thread_store, job, &|| {});
+    });
+    if spawned.is_err() {
+        // No thread: run it here, like a local job (the slot was released with the closure).
+        run_job(store, r, &|| {});
+    }
 }
 
 fn run_job(store: &SharedStore, r: Value, on_start: &dyn Fn()) {
@@ -535,6 +628,43 @@ mod tests {
     fn store() -> SharedStore {
         let root = std::env::temp_dir().join(format!("lanes-{}", candid_store::uuid_v4()));
         Arc::new(Mutex::new(candid_store::TimelineStore::open(&root, "candid/test", true, candid_store::fixtures::test_clock()).unwrap()))
+    }
+
+    #[test]
+    fn only_remote_model_jobs_leave_the_worker_thread() {
+        let remote = json!({"provider": {"base_url": "https://api.example.com/v1"}});
+        assert!(runs_remote(&remote));
+        for local in ["http://127.0.0.1:1234/v1", "http://localhost:11434", "http://[::1]:8080/v1"] {
+            assert!(!runs_remote(&json!({"provider": {"base_url": local}})), "{local}");
+        }
+        let mut recording = remote.clone();
+        recording["recording"] = json!(true);
+        assert!(!runs_remote(&recording));
+        let mut speech = remote.clone();
+        speech["speech"] = json!(true);
+        assert!(!runs_remote(&speech));
+        assert!(!runs_remote(&json!({"provider": {}})));
+    }
+
+    #[test]
+    fn one_window_or_conversation_at_a_time() {
+        let s = store();
+        let st = lock(&s);
+        let source = st.register_source("mac.desktop", "SYNTHETIC desktop", &candid_store::SourcePolicy::default()).unwrap();
+        let shot = |key: &str, title: &str| {
+            let mut e = candid_store::IngestEvent::new(key, "screen.shot", Some(1_799_992_800_000));
+            e.app_name = Some("微信".into());
+            e.title = Some(title.into());
+            st.ingest(&candid_store::IngestBatch::events(&source, vec![e])).unwrap();
+            st.raw_db().first("SELECT event_id FROM events WHERE source_key=?", &[candid_store::testing::rusqlite::types::Value::Text(key.into())], |r| r.get::<_, String>(0).unwrap()).unwrap().unwrap()
+        };
+        let (a1, a2, b) = (shot("a1", "张三"), shot("a2", "张三"), shot("b", "李四"));
+        let excerpt = |f: &str| order_key(&st, &json!({"kind": "screen.excerpt", "input_ref": f}), &json!({"frames": [f]}));
+        assert_eq!(excerpt(&a1), excerpt(&a2));
+        assert_ne!(excerpt(&a1), excerpt(&b));
+        let items = |c: &str| order_key(&st, &json!({"kind": "items.extract", "input_ref": c}), &json!({}));
+        assert_ne!(items("conv-1"), items("conv-2"));
+        assert_eq!(order_key(&st, &json!({"kind": "screen.summarize", "input_ref": "x"}), &json!({})), None);
     }
 
     #[test]

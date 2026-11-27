@@ -133,6 +133,7 @@ mod media_projection;
 
 pub mod workflows;
 mod feature_settings;
+pub use feature_settings::is_loopback;
 pub mod power;
 pub mod automation;
 pub mod screen_cleanup;
