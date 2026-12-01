@@ -115,14 +115,7 @@ struct RecordSettingsPage: View {
             }
             SettingsGroup(title: L("悬浮球")) {
                 SwitchRow(title: L("显示悬浮球"), isOn: $floating).disabled(session.isDemo)
-                let hotkeys = GlobalHotkeys.shared
-                SettingRow(title: L("按住说话的快捷键")) {
-                    MenuChoice(options: [(-1, L("关闭"))] + GlobalHotkeys.voiceKeys.enumerated().map { ($0.offset, $0.element.title) },
-                               selection: Binding(get: { hotkeys.voiceKeyIndex },
-                                                  set: { hotkeys.configureVoice($0 < 0 ? nil : GlobalHotkeys.voiceKeys[$0].binding) }))
-                    .disabled(session.isDemo)
-                }
-                if let error = hotkeys.errors[GlobalHotkeys.voiceID] { InlineMessage(kind: .error, text: error) }
+                FloatingBallShortcutChoice().disabled(session.isDemo)
             }
         }
         .task(id: TimelineService.shared.channel?.socketPath) {
