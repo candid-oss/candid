@@ -1,6 +1,6 @@
 # 重定规格总规划 v2
 
-**状态**：进行中。顶层决定已全部讨论完（第 8 节），接缝约定 v1 已写好；A 阶段的卡片可以派发。
+**状态**：进行中。顶层决定已讨论完，接缝约定 v1 已冻结。A 阶段正在并行执行，见[派活和验收进度](#dispatch-status)。
 
 **目标**：按新的产品理解（核心是人本身，Candid 认识用户并带来增量），把规格从上往下重新定一遍，并拆成可以交给多个 agent 并行完成的工作流，每个工作流的输入、产出、边界和验收都写清楚。
 **不做**：推倒重来。存储、入库协议、连接器、功耗闸门、权限与审计、对外契约这些底座保留，只在需要时扩展。
@@ -384,6 +384,28 @@ I1a（块）、I1b（事、观察与认识）、I2（AI 任务与运行时）、
 | 19 | 链路默认值：保留多久、回填多少、积压怎么办 | 已定 |
 | 20 | 先跑通：云端服务商和模型 | 已定：硅基流动；内部流程直接调模型接口 |
 | 21 | 接缝约定与派活 | 已定：见[接缝约定](respec-seams.md)和第 5、6 节 |
+
+<a id="dispatch-status"></a>
+
+### 8.1 派活和验收进度
+
+2026-12-02 从本地 `main` 的 `22f79c2` 派发 A 阶段，每张卡一个独立 Codex 会话和工作树。工作会话使用 GPT-6.2-sol，推理强度 high。
+
+| 卡片 | 分支 | 状态 |
+|---|---|---|
+| D1 记忆设计 | `codex/memory-design` | 进行中 |
+| D2 界面设计 | `codex/surfaces-design` | 进行中 |
+| D3 AI 任务设计 | `codex/ai-tasks-design` | 进行中 |
+| E1 链路稳健性 | `codex/pipeline-robust` | 进行中 |
+| E2 云端基线 | `codex/cloud-baseline` | 进行中，E7 合并后再做缓存重放 |
+| E3 设置与引导 | `codex/settings-onboarding` | 进行中，项目文件夹入口等 E5 合并 |
+| E4 主窗口与入口 | `codex/home-entries` | 进行中 |
+| E5 项目文件夹 | `codex/project-folders` | 进行中，第一张表结构卡 |
+| E6 AI 对话存储 | `codex/ai-chats-core` | 准备中，E5 合并后改表 |
+| E7 数据准确性 | `codex/data-accuracy` | 进行中 |
+| E8 日历接通 | `codex/calendar` | 进行中 |
+| E9 保留与清理 | `codex/retention` | 进行中 |
+| C1 设计交叉核对 | `codex/design-review` | 等 D1、D2、D3 提交 |
 
 <a id="decisions"></a>
 
