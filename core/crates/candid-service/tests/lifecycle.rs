@@ -9,6 +9,8 @@
 mod support;
 #[path = "support/snapshot.rs"]
 mod snapshot;
+#[path = "support/organization.rs"]
+mod organization;
 
 use candid_service::{background, McpShell, ToolCallError};
 use candid_store::testing::RowExt;
@@ -572,6 +574,10 @@ struct Stub {
 impl Stub {
     fn start() -> Stub {
         let rules: Value = serde_json::from_slice(&std::fs::read(snapshot::fixtures_dir().join("lifecycle/replies.json")).unwrap()).unwrap();
+        Self::with_rules(rules)
+    }
+
+    fn with_rules(rules: Value) -> Stub {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let port = listener.local_addr().unwrap().port();

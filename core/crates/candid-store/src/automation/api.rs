@@ -111,8 +111,8 @@ impl TimelineStore {
                 r["error"] = Value::Null;
                 self.db.transaction(|| {
                     self.db.execute(
-                        "UPDATE jobs SET state='queued',error_code=NULL WHERE job_id=?",
-                        &[text(r["id"].as_str().unwrap())],
+                        "UPDATE jobs SET state='queued',error_code=NULL,manual=CASE WHEN manual=0 THEN ? ELSE manual END WHERE job_id=?",
+                        &[int(crate::feature_settings::REQUESTED_AT_USUAL_PACE), text(r["id"].as_str().unwrap())],
                     )?;
                     self.automation_record(&r)
                 })?;

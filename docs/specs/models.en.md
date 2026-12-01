@@ -231,6 +231,7 @@ Jobs stay queued and resume when allowance returns. Screenshot excerpts have no 
 | Model missing or source not enabled | Wait with `waiting_model` |
 | Key not handed to the core, source not approved | Wait with `waiting_authorization` |
 | Over the feature limit / over the money limit | Wait with `waiting_feature_budget`, `waiting_budget`, `waiting_budget_cost_unknown` or a global budget reason from the preceding section |
+| Let Candid organize is paused | Automatic organization stays queued with `waiting_organization`. Resuming rechecks eligibility, power, authorization and budgets. [Organization setting](workflows.en.md#organization-setting) |
 | Feature off, source not in the allowed range, remote not allowed | `feature_disabled`, `waiting_feature_source`, `waiting_feature_remote`. Turning it on again restores only the jobs cancelled by that switch |
 | When the result returns, the source has changed, permission is revoked, or the configuration or feature setting has changed | Discard the result, record the call as `cancelled` |
 | At pre-check, the input no longer holds (the source is gone, the needed transcript is missing, and so on) | Void it (`cancelled`, with a reason), no retry |

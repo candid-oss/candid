@@ -615,6 +615,46 @@ fn agent_consent_is_local_only_and_scheduler_syncs_without_ledger_or_hub() {
 }
 
 #[test]
+fn organization_setting_is_app_local_persistent_and_publishes_changes() {
+    let f = fixture("organization");
+    let service = Service::start(&options(&f), |_| {}).unwrap();
+    let path = "/local/workflows";
+    let read = json!({"action":"organization"});
+    let disable = json!({"action":"set_organization", "enabled":false});
+    assert_eq!(call(&f.socket, "POST", path, read.clone()), (200, json!({"enabled":true})));
+    let (_, registration) = call(&f.socket, "POST", "/local/clients", json!({"name":"SYNTHETIC external"}));
+    let token = registration["token"].as_str().unwrap();
+    for body in [&read, &disable] {
+        let raw = body.to_string();
+        assert_eq!(loopback(service.port(), "POST", path, token, &raw).0, 403);
+        assert_eq!(local_request_with_token(&f.socket, path, token, raw.as_bytes()).0, 403);
+    }
+    assert_eq!(call(&f.socket, "POST", path, json!({"action":"set_organization", "enabled":"false"})).0, 400);
+    let mut events = subscribe(&f.socket);
+    let before = service.store.lock().unwrap().background_revision("workflows").unwrap();
+    assert_eq!(call(&f.socket, "POST", path, disable.clone()), (200, json!({"enabled":false,"changed":true})));
+    expect_event(&mut events, "power");
+    expect_event(&mut events, "data");
+    drop(events);
+    let after = service.store.lock().unwrap().background_revision("workflows").unwrap();
+    assert!(after > before);
+    assert_eq!(call(&f.socket, "POST", path, disable), (200, json!({"enabled":false,"changed":false})));
+    // Use the keyed write counter rather than the global workflows revision: the worker may settle unrelated scans.
+    assert_eq!(service.store.lock().unwrap().write_revision(&["store_meta:workflows.organization"]), 1);
+    let allows = |kind, manual| call(&f.socket, "POST", "/local/power", json!({"action":"allows", "kind":kind, "manual":manual})).1;
+    assert_eq!(allows("app.vision", false), json!({"allowed":false,"reason":"waiting_organization"}));
+    assert_eq!(allows("app.ocr", true), json!({"allowed":true,"reason":null}));
+    assert_eq!(allows("app.calendar_sync", false), json!({"allowed":true,"reason":null}));
+    service.stop();
+
+    let service = Service::start(&options(&f), |_| {}).unwrap();
+    assert_eq!(call(&f.socket, "POST", path, read.clone()), (200, json!({"enabled":false})));
+    assert_eq!(call(&f.socket, "POST", path, json!({"action":"set_organization", "enabled":true})), (200, json!({"enabled":true,"changed":true})));
+    assert_eq!(call(&f.socket, "POST", path, read), (200, json!({"enabled":true})));
+    service.stop();
+}
+
+#[test]
 fn native_management_is_local_and_external_records_are_read_only() {
     let f=fixture("native-api");
     let service=Service::start(&options(&f), |_|{}).unwrap();

@@ -267,7 +267,20 @@ The local channel (`/local/…`, plus `/health` and `/v1/…`) is served only on
 | `/local/pi/run` | GET | Current run state |
 | `/local/pi/model` | POST | Pi's model gateway: one chat completion with the model frozen for the run; accepts only Pi's run token |
 
-There are 34 `/local/…` paths (including `/local/events`), plus the three groups `/health` and `/v1/…`. Known gap: the command-type endpoints (`/local/models`, `/local/workflows`, `/local/automation`, `/local/screen`, `/local/media`, `/local/jobs`, `/local/records`, `/local/voiceprints`, `/local/connectors`) dispatch by `action`, and the action lists are in their own code and not listed here.
+There are 34 `/local/…` paths (including `/local/events`), plus the groups `/health` and `/v1/…`. Command endpoints dispatch by `action`, with the full action lists in their handlers.
+
+<a id="local-organization"></a>
+
+### Organization setting
+
+The app uses `POST /local/workflows` over the local socket to read and write the [organization setting](workflows.en.md#organization-setting). Both actions are app-only.
+
+| Request body | Response |
+|---|---|
+| `{"action":"organization"}` | `{"enabled":true}` or `{"enabled":false}` |
+| `{"action":"set_organization","enabled":false}` | `{"enabled":false,"changed":true}`. An identical setting returns `changed: false`. |
+
+Writes require a Boolean `enabled`. An invalid type returns 400. A change publishes `data` and `power` events.
 
 <a id="code"></a>
 

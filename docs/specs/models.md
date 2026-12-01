@@ -231,6 +231,7 @@ App 在本地通道发 `POST /local/models`，以 `{"action":"budget"}` 读取�
 | 缺模型或来源未启用 | 等待 `waiting_model` |
 | 密钥未交给核心、来源未批准 | 等待 `waiting_authorization` |
 | 超功能上限 / 超金额上限 | 等待 `waiting_feature_budget`、`waiting_budget`、`waiting_budget_cost_unknown` 或上节的全局额度原因 |
+| 「让 Candid 整理」关闭 | 自动整理留在队列，记 `waiting_organization`。开启后重验时间、电源、权限和额度。[整理总开关](workflows.md#organization-setting) |
 | 功能关闭、来源不在允许范围、不允许远程 | `feature_disabled`、`waiting_feature_source`、`waiting_feature_remote`；重新开启只恢复被这个开关取消的作业 |
 | 结果回来时来源已改变、权限撤销、配置或功能设置已变 | 丢弃结果，调用记 `cancelled` |
 | 预检时输入已不成立（来源没了、需要的转写没有等） | 作废（`cancelled`，带原因），不重试 |

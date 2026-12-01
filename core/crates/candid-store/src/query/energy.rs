@@ -23,7 +23,7 @@ impl TimelineStore {
         let rows = self.db.query(
             &format!(
                 "SELECT strftime('%Y-%m-%d', updated_ms/1000 + {offset}, 'unixepoch'), kind, COUNT(*), COALESCE(SUM(cpu_ms),0), COALESCE(SUM(wall_ms),0),
-                   COALESCE(SUM(CASE WHEN power_state='ac' THEN 0 ELSE cpu_ms END),0), SUM(manual)
+                   COALESCE(SUM(CASE WHEN power_state='ac' THEN 0 ELSE cpu_ms END),0), SUM(manual=1)
                  FROM jobs INDEXED BY jobs_updated WHERE updated_ms>=? AND updated_ms<? AND wall_ms IS NOT NULL GROUP BY 1,2 ORDER BY 1,2"
             ),
             &[int(ws), int(we)],

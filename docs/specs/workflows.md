@@ -128,6 +128,16 @@ Candid 同时是两样东西：
 
 调度、成本、幂等与恢复（队列、租约、预算、取消、`ai_calls`）见 [模型](models.md)；后台作业何时允许运行见[模型 · 何时花电](models.md#power)。
 
+<a id="organization-setting"></a>
+
+### 让 Candid 整理
+
+总开关存在 `store_meta` 的 `workflows.organization/1`。缺少该值的资料库默认开启，原有细项、来源、授权和预算继续生效。关闭后，核心固定流程的自动作业和自动技能保持排队，链路账的等待原因是 `waiting_organization`。开启时，现有设置变更事件唤醒队列并重新核对执行条件。证据采集、入库及规则投影继续进行。通过核心闸门申请的 App 后台截图识别也会等。连接器采集继续按自己的电源规则运行。
+
+手动发起的处理和技能沿用原来的电源、来源、模型授权和额度规则。普通手动入队沿用后台处理档位，「现在处理」继续按用户明确请求的电源规则执行。已发出的固定流程调用可以结算，核心在下一次调用前重新检查总开关。已领取的旧技能运行可结束。
+
+App 经[本地通道](query.md#local-organization)读写。核心新增的自动整理入口用 `TimelineStore::organization_allows(user_requested)` 核对这个条件。
+
 <a id="tasks-provenance"></a>
 
 ### 4.1 来源、权限与修订

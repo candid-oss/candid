@@ -75,6 +75,7 @@ fn reason(code: Option<&str>) -> &str {
             | "waiting_feature_remote"
             | "waiting_feature_source"
             | "waiting_feature_budget"
+            | "waiting_organization"
             | "waiting_global_budget"
             | "waiting_global_budget_cost_unknown"
             | "waiting_budget"
