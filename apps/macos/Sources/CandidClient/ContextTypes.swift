@@ -1,0 +1,185 @@
+import Foundation
+
+// App-side decoding for docs/plans/respec-seams.md#read. Keep wire shapes here so
+// views and their synthetic scenarios use the same decoding path.
+
+public enum ContextBackfillPhase: String, Decodable, Sendable {
+    case notStarted = "not_started"
+    case processingRecent = "processing_recent"
+    case preliminary, backfilling, complete
+}
+
+public struct ContextSourceProgress: Decodable, Identifiable, Sendable {
+    public let source: String
+    public let processed: Int
+    public let total: Int?
+    public let phase: String
+    public let reason: String?
+    public let needsUserAction: Bool
+    public var id: String { source }
+}
+
+public struct ContextColdStart: Decodable, Sendable {
+    public let state: ContextBackfillPhase
+    public let sources: [ContextSourceProgress]
+}
+
+public enum ContextAudience: String, Codable, CaseIterable, Sendable {
+    case onlyMe = "self"
+    case localAI = "local_ai"
+    case external
+}
+
+public enum ContextOwner: String, Codable, Sendable {
+    case me = "self"
+    case other
+}
+
+public enum ContextLoopState: String, Codable, Sendable {
+    case open, expired
+    case completed = "done"
+    case abandoned = "cancelled"
+}
+
+public struct ContextRef: Decodable, Hashable, Sendable {
+    public struct Span: Decodable, Hashable, Sendable {
+        public let start: Int
+        public let end: Int
+    }
+
+    public let id: String
+    public let kind: String
+    public let revision: Int
+    public let span: Span?
+}
+
+public struct ContextLoop: Decodable, Identifiable, Sendable {
+    public let id: String
+    public let owner: ContextOwner
+    public let counterpart: String?
+    public let what: String
+    public let since: Int64?
+    public let due: Int64?
+    public let state: ContextLoopState
+    public let refs: [ContextRef]
+}
+
+public struct ContextBlock: Decodable, Identifiable, Sendable {
+    public let id: String
+    public let start: Int64
+    public let end: Int64
+    public let main: String
+    public let refs: [ContextRef]
+}
+
+public enum ContextThreadState: String, Decodable, Sendable {
+    case active, stalled, closed
+}
+
+public struct ContextThread: Decodable, Identifiable, Sendable {
+    public let id: String
+    public let title: String
+    public let summary: String
+    public let detail: String?
+    public let state: ContextThreadState?
+    public let lastActive: Int64?
+    public let blocks: [ContextBlock]?
+    public let refs: [ContextRef]
+}
+
+public struct ContextNow: Decodable, Sendable {
+    public let thread: ContextThread?
+    public let loops: [ContextLoop]
+    public let gaps: [ContextGap]?
+}
+
+public struct ContextSchedule: Decodable, Identifiable, Sendable {
+    public let id: String
+    public let title: String
+    public let start: Int64
+    public let end: Int64?
+    public let briefing: String?
+    public let refs: [ContextRef]
+}
+
+public struct ContextChange: Decodable, Identifiable, Sendable {
+    public let id: String
+    public let summary: String
+    public let entries: [String]
+    public let canUndo: Bool
+}
+
+public struct ContextGap: Decodable, Identifiable, Sendable {
+    public let id: String
+    public let source: String?
+    public let start: Int64
+    public let end: Int64?
+    public let step: Int
+    public let reasonCode: String
+    public let filled: Bool
+    public let needsUserAction: Bool?
+}
+
+public struct ContextToday: Decodable, Sendable {
+    public let date: String
+    public let now: ContextNow?
+    public let waitingOnYou: [ContextLoop]?
+    public let waitingOnYouTotal: Int?
+    public let nearMeetings: [ContextSchedule]?
+    public let schedule: [ContextSchedule]
+    public let threads: [ContextThread]
+    public let changes: [ContextChange]
+    public let gaps: [ContextGap]
+    public let review: String?
+}
+
+public struct ContextPage<Item: Decodable & Sendable>: Decodable, Sendable {
+    public let items: [Item]
+    public let nextCursor: String?
+}
+
+public enum ContextEntryStatus: String, Decodable, Sendable {
+    case preliminary, stable, stale, corrected
+}
+
+public enum ContextEntryLevel: String, Encodable, Sendable {
+    case line, paragraph, evidence
+}
+
+public struct ContextEntry: Decodable, Identifiable, Sendable {
+    public let id: String
+    public let question: String
+    public let line: String
+    public let paragraph: String?
+    public let refs: [ContextRef]?
+    public let counterexamples: [ContextRef]?
+    public let status: ContextEntryStatus
+    public let audience: ContextAudience
+    public let version: Int
+    public let updatedAt: Int64
+    public let validFrom: Int64?
+    public let validTo: Int64?
+    public let confirmedAt: Int64?
+    public let method: String?
+}
+
+public struct ContextAttention: Decodable, Identifiable, Sendable {
+    public struct Option: Decodable, Identifiable, Sendable {
+        public let id: String
+        public let label: String
+    }
+
+    public let id: String
+    public let kind: String
+    public let text: String
+    public let expiresAt: Int64?
+    public let needsUserAction: Bool
+    public let refs: [ContextRef]
+    public let questionVersion: Int?
+    public let options: [Option]?
+}
+
+public struct ContextCollaborationProfile: Decodable, Equatable, Sendable {
+    public let text: String
+    public let version: Int
+}
