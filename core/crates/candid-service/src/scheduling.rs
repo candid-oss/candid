@@ -1,18 +1,21 @@
-//! Classify automatic synchronization and queued work for the OS energy scheduler.
+//! Classify queued work for the host scheduler and keep the job ledger on a per-thread CPU clock.
 //! Interactive request threads retain their existing priority.
-pub(crate) fn background() {
-    #[cfg(target_os = "macos")]
-    {
-        // Darwin pthread/qos.h: QOS_CLASS_BACKGROUND = 0x09, relative priority 0.
-        unsafe extern "C" {
-            fn pthread_set_qos_class_self_np(class: u32, relative_priority: i32) -> i32;
-        }
-        let result = unsafe { pthread_set_qos_class_self_np(0x09, 0) };
-        if result != 0 { eprintln!("background scheduling unavailable: {result}"); }
-    }
-}
+
+#[cfg(target_os = "macos")]
+#[path = "scheduling/macos.rs"]
+mod platform;
+#[cfg(windows)]
+#[path = "scheduling/windows.rs"]
+mod platform;
+
+#[cfg(any(target_os = "macos", windows))]
+pub(crate) use platform::background;
+
+#[cfg(not(any(target_os = "macos", windows)))]
+pub(crate) fn background() {}
 
 /// CPU time this thread has used, in milliseconds (the ledger of background jobs, power v1 §3.6).
+#[cfg(unix)]
 pub(crate) fn thread_cpu_ms() -> i64 {
     let mut t = libc::timespec { tv_sec: 0, tv_nsec: 0 };
     // SAFETY: clock_gettime writes into the timespec we own.
@@ -20,18 +23,16 @@ pub(crate) fn thread_cpu_ms() -> i64 {
     t.tv_sec as i64 * 1000 + t.tv_nsec as i64 / 1_000_000
 }
 
+#[cfg(windows)]
+pub(crate) use platform::thread_cpu_ms;
+
 /// One-off bulk work the user is waiting for (the library conversion): may use the performance cores, unlike
 /// `background`, which macOS keeps on the efficiency cores and throttles.
-pub(crate) fn utility() {
-    #[cfg(target_os = "macos")]
-    {
-        // Darwin pthread/qos.h: QOS_CLASS_UTILITY = 0x11.
-        unsafe extern "C" {
-            fn pthread_set_qos_class_self_np(class: u32, relative_priority: i32) -> i32;
-        }
-        let _ = unsafe { pthread_set_qos_class_self_np(0x11, 0) };
-    }
-}
+#[cfg(target_os = "macos")]
+pub(crate) use platform::utility;
+
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn utility() {}
 
 #[cfg(all(test, target_os = "macos"))]
 mod tests {

@@ -33,6 +33,7 @@ pub mod pi_memory;
 mod audio_chunks;
 /// WAV → AAC for processed recordings (data model v1 §9.4).
 pub mod audio_compaction;
+mod audio_platform;
 pub mod library_conversion;
 pub mod json_compaction;
 mod scheduling;

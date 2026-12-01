@@ -8,6 +8,10 @@ use std::{
     fs,
     io::{Read, Seek, SeekFrom},
 };
+
+mod audio_bounds;
+pub use audio_bounds::exact_compressed_audio_samples;
+
 fn bad(s: &str) -> TimelineError {
     TimelineError::InvalidInput(s.into())
 }
@@ -51,44 +55,9 @@ impl TimelineStore {
                 Some((rate, frames / align as u64)),
             ));
         }
-        // Core Audio is part of macOS, independent of Python or a model environment.
-        #[cfg(target_os = "macos")]
-        {
-            let output = std::process::Command::new("/usr/bin/afinfo")
-                .arg(&path)
-                .env("LC_ALL", "C")
-                .output()?;
-            if output.status.success() {
-                let info = String::from_utf8_lossy(&output.stdout);
-                // AAC (recordings compacted after processing) reports exact frames, priming and padding excluded, so
-                // sample coordinates stay as precise as with the original WAV.
-                let frames = info.lines().find_map(|l| {
-                    l.trim().strip_prefix("audio ")?.split_once(" valid frames")?.0.trim().parse::<u64>().ok()
-                });
-                let rate = info.lines().find_map(|l| {
-                    let format = l.trim().strip_prefix("Data format:")?;
-                    format.split(',').find(|p| p.trim().ends_with("Hz"))?.trim().trim_end_matches("Hz").trim().parse::<u32>().ok()
-                });
-                if let (Some(frames), Some(rate)) = (frames, rate) {
-                    if frames > 0 && rate > 0 {
-                        return Ok((frames as f64 / rate as f64, Some((rate, frames))));
-                    }
-                }
-                for line in info.lines() {
-                    if let Some(value) = line.trim().strip_prefix("estimated duration:") {
-                        if let Some(duration) = value
-                            .split_whitespace()
-                            .next()
-                            .and_then(|s| s.parse::<f64>().ok())
-                            .filter(|n| n.is_finite() && *n > 0.)
-                        {
-                            return Ok((duration, None));
-                        }
-                    }
-                }
-            }
-        }
-        Err(bad("无法核对原音时长，处理结果未提交"))
+        let bounds = audio_bounds::inspect_compressed_audio(&path)?
+            .ok_or_else(|| bad("无法核对原音时长，处理结果未提交"))?;
+        Ok((bounds.seconds, bounds.samples))
     }
     /// Only generated media projections may be revised in place; L0 desktop observations remain immutable.
     fn revise_media_projection(&self, source: &str, id: &str, e: &IngestEvent) -> Result<()> {

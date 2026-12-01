@@ -1,5 +1,5 @@
 //! Bounded processing copies, never edits to source audio. PCM WAV chunks preserve original sample coordinates.
-use candid_store::uuid_v4;
+use crate::audio_platform::{decode_mono_pcm, AudioCopy};
 use std::{
     fs::File,
     io::{Read, Seek, SeekFrom},
@@ -12,14 +12,7 @@ pub struct AudioChunks {
     pub frames: u64,
     pub rate: u32,
     pub align: u16,
-    temp: Option<PathBuf>,
-}
-impl Drop for AudioChunks {
-    fn drop(&mut self) {
-        if let Some(dir) = &self.temp {
-            let _ = std::fs::remove_dir_all(dir);
-        }
-    }
+    _processing_copy: Option<AudioCopy>,
 }
 fn inspect(path: &Path) -> Result<AudioChunks, String> {
     let mut f = File::open(path).map_err(|_| "missing_source")?;
@@ -73,64 +66,30 @@ fn inspect(path: &Path) -> Result<AudioChunks, String> {
         frames: bytes / align as u64,
         rate,
         align,
-        temp: None,
+        _processing_copy: None,
     })
 }
 impl AudioChunks {
     pub fn open(path: &Path) -> Result<Self, String> {
-        if let Ok(plan) = inspect(path) {
-            return Ok(plan);
-        }
-        #[cfg(target_os = "macos")]
-        {
-            use std::os::unix::fs::DirBuilderExt;
-            let dir = std::env::temp_dir().join(format!("candid-processing-{}", uuid_v4()));
-            std::fs::DirBuilder::new()
-                .mode(0o700)
-                .create(&dir)
-                .map_err(|_| "processing_copy_failed")?;
-            let output = dir.join("processing.wav");
-            let result = std::process::Command::new("/usr/bin/afconvert")
-                .args(["-f", "WAVE", "-d", "LEI16@16000", "-c", "1"])
-                .arg(path)
-                .arg(&output)
-                .output();
-            if !result.is_ok_and(|r| r.status.success()) {
-                let _ = std::fs::remove_dir_all(&dir);
-                return Err("audio_conversion_failed".into());
-            }
-            match inspect(&output) {
-                Ok(mut plan) => {
-                    plan.temp = Some(dir);
-                    Ok(plan)
-                }
-                Err(e) => {
-                    let _ = std::fs::remove_dir_all(&dir);
-                    Err(e)
-                }
-            }
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            Err("audio_conversion_unavailable".into())
+        inspect(path).or_else(|_| Self::from_processing_copy(path))
+    }
+
+    pub fn for_voice(path: &Path) -> Result<Self, String> {
+        let plan = Self::open(path)?;
+        if plan.rate == 16000 && plan.align == 2 && plan.fmt.get(..4) == Some(&[1, 0, 1, 0]) {
+            Ok(plan)
+        } else {
+            Self::from_processing_copy(path)
         }
     }
-    pub fn for_voice(path: &Path) -> Result<Self,String> {
-        let plan=Self::open(path)?;
-        if plan.rate==16000 && plan.align==2 && plan.fmt.get(..4)==Some(&[1,0,1,0]) {return Ok(plan);}
-        #[cfg(target_os="macos")]
-        {
-            use std::os::unix::fs::DirBuilderExt;
-            let dir=std::env::temp_dir().join(format!("candid-speaker-samples-{}",uuid_v4()));
-            std::fs::DirBuilder::new().mode(0o700).create(&dir).map_err(|_|"processing_copy_failed")?;
-            let output=dir.join("mono.wav");
-            let status=std::process::Command::new("/usr/bin/afconvert").args(["-f","WAVE","-d","LEI16@16000","-c","1"]).arg(path).arg(&output).status();
-            if !status.is_ok_and(|s|s.success()) {let _=std::fs::remove_dir_all(&dir);return Err("audio_conversion_failed".into());}
-            match inspect(&output) {Ok(mut plan)=>{plan.temp=Some(dir);Ok(plan)},Err(e)=>{let _=std::fs::remove_dir_all(&dir);Err(e)}}
-        }
-        #[cfg(not(target_os="macos"))]
-        {Err("audio_conversion_unavailable".into())}
+
+    fn from_processing_copy(path: &Path) -> Result<Self, String> {
+        let copy = decode_mono_pcm(path)?;
+        let mut plan = inspect(copy.path())?;
+        plan._processing_copy = Some(copy);
+        Ok(plan)
     }
+
     pub fn bytes(&self, start: u64, count: u64) -> Result<Vec<u8>, String> {
         if start + count > self.frames {
             return Err("chunk_bounds".into());
@@ -154,17 +113,39 @@ impl AudioChunks {
     }
 }
 
-#[cfg(all(test,target_os="macos"))]
+#[cfg(all(test, target_os = "macos"))]
 mod tests {
     use super::*;
+    use candid_store::uuid_v4;
+
     #[test]
     fn native_processing_copy_decodes_public_m4a_without_touching_original() {
-        let directory=std::env::temp_dir().join(format!("pw-convert-{}",uuid_v4()));std::fs::create_dir_all(&directory).unwrap();
-        let public=PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../data/asr/sample-zh.wav");
-        if !public.exists(){eprintln!("SKIP: public sample data/asr/sample-zh.wav not downloaded");return;}let source=directory.join("PUBLIC.m4a");
-        let result=std::process::Command::new("/usr/bin/afconvert").args(["-f","m4af","-d","aac@44100","-b","64000"]).arg(public).arg(&source).output().unwrap();assert!(result.status.success(),"public fixture conversion failed");
-        let digest=candid_store::sha256_hex_file(&source).unwrap();
-        {let plan=AudioChunks::open(&source).unwrap();assert_eq!(plan.rate,16000);assert!((4.0..4.5).contains(&(plan.frames as f64/plan.rate as f64)));assert!(plan.temp.is_some());let bytes=plan.bytes(0,plan.frames).unwrap();assert!(bytes.starts_with(b"RIFF"));}
-        assert_eq!(digest,candid_store::sha256_hex_file(&source).unwrap());std::fs::remove_dir_all(directory).unwrap();
+        let public = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../data/asr/sample-zh.wav");
+        if !public.exists() {
+            eprintln!("SKIP: public sample data/asr/sample-zh.wav not downloaded");
+            return;
+        }
+        let directory = std::env::temp_dir().join(format!("pw-convert-{}", uuid_v4()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let source = directory.join("PUBLIC.m4a");
+        let result = std::process::Command::new("/usr/bin/afconvert")
+            .args(["-f", "m4af", "-d", "aac@44100", "-b", "64000"])
+            .arg(public)
+            .arg(&source)
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "public fixture conversion failed");
+        let digest = candid_store::sha256_hex_file(&source).unwrap();
+        let converted_directory = {
+            let plan = AudioChunks::open(&source).unwrap();
+            assert_eq!(plan.rate, 16000);
+            assert!((4.0..4.5).contains(&(plan.frames as f64 / plan.rate as f64)));
+            assert_ne!(plan.path, source);
+            assert!(plan.bytes(0, plan.frames).unwrap().starts_with(b"RIFF"));
+            plan.path.parent().unwrap().to_owned()
+        };
+        assert!(!converted_directory.exists());
+        assert_eq!(digest, candid_store::sha256_hex_file(&source).unwrap());
+        std::fs::remove_dir_all(directory).unwrap();
     }
 }
