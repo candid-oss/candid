@@ -96,6 +96,7 @@ impl TimelineStore {
             if self.db.scalar("SELECT COUNT(*) FROM event_blobs WHERE sha256=?", &[text(&sha)])? == 0 {
                 if let Some((rel, size)) = self.db.first("SELECT rel_path,byte_count FROM blobs WHERE sha256=?", &[text(&sha)], |r| (r.text(0), r.int(1)))? {
                     self.db.execute("DELETE FROM blobs WHERE sha256=?", &[text(&sha)])?;
+                    self.db.execute("DELETE FROM store_meta WHERE key=?", &[text(format!("{}{}", crate::retention::RETRY_KEY, sha))])?;
                     files.push(self.root.join(rel));
                     self.record_change("blob", &sha, "delete")?;
                     count += 1;
@@ -211,7 +212,12 @@ impl TimelineStore {
         // children before parents so the parent FK never dangles mid-statement
         self.db.execute("PRAGMA defer_foreign_keys=ON", &[])?;
         for chunk in chunks_of(&all) {
-            self.db.execute(&format!("DELETE FROM events WHERE event_id IN ({})", placeholders(chunk.len())), &params(chunk))?;
+            let ph = placeholders(chunk.len());
+            let p = params(chunk);
+            let mut keys = vec![text(crate::retention::FINGERPRINT_KEY)];
+            keys.extend_from_slice(&p);
+            self.db.execute(&format!("DELETE FROM store_meta WHERE key IN (SELECT ?||event_id FROM events WHERE event_id IN ({ph}))"), &keys)?;
+            self.db.execute(&format!("DELETE FROM events WHERE event_id IN ({ph})"), &p)?;
         }
         report.events = all.len();
         for id in &all {

@@ -2,7 +2,7 @@
 
 **中文** · [English](data-model.en.md)
 
-**状态**：部分实现。分层、内容寻址去重、WebP 截图、录音 AAC、派生 JSON 压缩、截图预算和 v8 到 v10 的瘦身已实现；证据分级、精简记录、用量统计、策略表和日志保留期未实现。
+**状态**：部分实现。分层、内容寻址去重、媒体压缩、截图预算、90 天截图与日志留存和旧草稿清理已实现。证据分级、精简记录、用量统计和策略表未实现。
 
 本文规定数据的**骨架与策略**：分层、证据分级、保真度阶梯、去重、存储预算、省空间的存储方案、删除与压缩的连带关系、从 v8 起的升级路径。不规定具体表结构和字段，见 [存储规格](storage.md)；不规定整理层的流程，见 [整理层规格](curation.md)；不规定查询接口，见 [查询规格](query.md)。现状测量和验证结果见 [存储实测](../research/storage-measurements.md)。
 
@@ -93,7 +93,7 @@ OCR 和转写属于派生，不属于记录：它们由原件经模型生成，�
 
 | 类型 | 阶梯（从高到低） | 状态 |
 |---|---|---|
-| 截图 | 入库即为 WebP（见第 9 节） → 缩略图 → 只留文字（OCR 结果保留） → 只留记录元数据 | WebP 已实现；「只留文字」已实现（截图预算）；缩略图未实现；只留元数据未实现 |
+| 截图 | WebP 原件 → WebP 缩略图和已识别文字。存储预算不足时可提前转成仅文字。 | 已实现 |
 | 录音 | 处理用的 WAV（处理完即删） → AAC（见第 9 节） → 只留转写 → 只留记录元数据 | WAV 到 AAC 已实现；只留转写、只留元数据未实现 |
 | 附件、文档 | 原件 → 只留提取的文字 → 只留元数据 | 未实现 |
 | 派生 JSON | 结构化入表后删除文件；必须保留的用压缩格式存放 | 压缩存放已实现；入表后删除文件未实现 |
@@ -135,7 +135,7 @@ OCR 和转写属于派生，不属于记录：它们由原件经模型生成，�
    - OCR 在压缩前对原始画面做；存下来的图主要给人看，以及以后需要时再识别。App 把原始像素交给 `candid encode-webp`，核心静态链接 libwebp 编码。
    - 副屏、非焦点窗口再降分辨率（未验证）。
 2. **截图去重**：采集时的感知哈希去重，加上事后的相邻近似合并（未实现，见第 7 节）。
-3. **截图按年龄降级（默认开启）**：临时级 7 天后清理；普通级 30 天后降为缩略图，90 天后只留文字；关键级 90 天后降为缩略图。天数是策略，可在设置里改或关闭；超出存储上限时第 8 节的预算优先。（未实现：没有按年龄的自动降级；只有超出上限时的预算降级）
+3. **截图保留 90 天**。桌面采集切到直写后，核心按截图时间将满 90 天的 WebP、JPEG 和 PNG 原件换成最长边 512 像素的 WebP 缩略图，保留已识别的文字和事件引用。回看可显示缩略图。若解码或写入失败，保留原件，24 小时后重试。空间不足时仍按[截图预算](#budget)提前处理。
 4. **录音**：
    - 目前的实现：新的 Mac 录音先写 PCM WAV 并分片，转写和说话人分析读 WAV，处理完后核心把原件换成 AAC（`audio/mp4`，单声道，48 kbps，采样率为分片自身采样率且不低于 16 kHz）并删除 WAV；编码用系统 `afconvert`，在存储锁之外运行，换原件是一次原子替换。只处理导入时带 `compact_to` 的新分片（已实现）。
    - 设计目标：Mac 边录边写成 AAC（分片 MP4，每秒定稿一次），不再先写 WAV；意外退出时最后一个未定稿的片段之前都能恢复；磁盘上按 10 分钟一个分段，用户看不到分段。（部分实现：App 已有逐步写入的分片 AAC 迹象，边录边写和 10 分钟分段未验证）
@@ -147,7 +147,7 @@ OCR 和转写属于派生，不属于记录：它们由原件经模型生成，�
    - 证据定位只存段落编号和字符区间，不存正文。（已实现：`screen-selector/2`）
    - 同步进度只存位置，不存内容。（部分实现：AI 会话条目已有 `agent_session_entries`、`agent_file_counts` 两张检查点表；旧内联进度的转出和路径哈希去重未验证）
    - 派生 JSON 用压缩格式存放（已实现）：raw DEFLATE（RFC 1951），blob 的 mime 为 `application/json+deflate`，后缀 `.json.deflate`，`sha256` 是压缩后字节的哈希；新写入的即压缩，旧的由后台分批转换（`json_blobs.rs`、服务层 `json_compaction.rs`）。旧设计里写的「zstd」没有采用。派生 JSON 入表未实现。
-6. **日志保留期**：变更流在所有订阅方确认后压缩；访问日志超过 N 天后汇总成按天、按访问方的统计；AI 会话条目按来源的保留设置清理。（未实现：`changes`、`access_log` 只增不减；`sources.retention_days` 字段存在，清理逻辑未验证）
+6. **后台清理**。变更流、访问日志和模型调用记录保留 90 天。活动片段和汇总已被取代的草稿修订保留 30 天。录音及认识没有按年龄清理规则。后台作业 `store.retention` 由待清理记录的到期时间和相关库写入触发，按轻作业通过电源闸门，完成后记 CPU、墙钟时间和清理计数。
 7. **旧存储退役**：只保留一个数据根目录；旧桌面台账和旧媒体库在转换后删除，核心里对应的迁移和对账代码一并删除。（部分实现：台账已在作者本机移出资料库；`migration.rs`、`desktop.rs` 里的迁移与切换代码仍在，`durable.rs` 里的旧媒体表仍建）
 8. **WAL 上限**：SQLite 的 `journal_size_limit` 设为 64 MB，打开库和关闭时截断 WAL（已实现，`store.rs`）。
 
@@ -168,7 +168,7 @@ OCR 和转写属于派生，不属于记录：它们由原件经模型生成，�
 | | `extractions` | 承诺、请求、决定、问题、话题，带处理状态 | 未实现：整理层改以 `items` 系列表承载条目，见[人物与条目规格](people-items.md) |
 | | `evidence` | 统一证据链接表，取代各自的证据表 | 未实现：仍是 `episode_evidence` 和 `memory_sources` |
 | 存储治理 | `retention_policies`、`reductions`、`storage_usage` | 策略行、精简记录、用量汇总 | 未实现 |
-| 运行、访问与审计 | `jobs`、`job_checkpoints`、`changes`、`tombstones`、`clients`、`access_log`、`proposals`、`ai_providers`、`ai_models`、`ai_roles`、`ai_calls` | 沿用；墓碑原因增加 `compacted`；访问日志加保留期 | 已实现；`compacted` 原因和保留期未实现 |
+| 运行、访问与审计 | `jobs`、`job_checkpoints`、`changes`、`tombstones`、`clients`、`access_log`、`proposals`、`ai_providers`、`ai_models`、`ai_roles`、`ai_calls` | 沿用；墓碑原因增加 `compacted`；访问日志加保留期 | 已实现；日志 90 天；`compacted` 原因未实现 |
 | | `settings` | 小配置，取代 `store_meta` 的配置用途 | 未实现 |
 
 **待删除**：`media_migrations` 等旧迁移用的表；`record_audit`、`record_revisions`、`record_selected`、`digests` 等未启用的表，等到真正需要时按本文骨架重新加。（未实现：这些表仍由 `schema.rs`、`durable.rs` 创建）
@@ -215,6 +215,7 @@ OCR 和转写属于派生，不属于记录：它们由原件经模型生成，�
 | 派生 JSON 压缩 | `candid-store/src/json_blobs.rs`、`candid-service/src/json_compaction.rs` | `json_blobs.rs` 内单元测试 |
 | 录音压缩 | `candid-store/src/media_compaction.rs`、`candid-service/src/audio_compaction.rs` | `candid-service/tests/audio_compaction.rs` |
 | 截图预算 | `candid-store/src/screenshot_budget.rs`；入口 `candid-service/src/local.rs` 的 `/local/desktop/free-space` | `candid-store/tests/screenshot_budget.rs` |
+| 按年龄降级、旧草稿和日志清理 | `candid-store/src/retention.rs`、`candid-service/src/retention.rs` | `candid-service/tests/lifecycle.rs` |
 | 屏幕文字近似归并 | `candid-store/src/screen_cleanup.rs` | `candid-store/tests/screen_pipeline.rs` |
 | 删除顺序 | `candid-store/src/delete.rs` | `candid-store/tests/records.rs` 等（具体文件未验证） |
 | 采集时内容签名 | `apps/macos/Sources/DesktopCore/DesktopSamplingPolicy.swift` | 未验证 |
@@ -229,12 +230,10 @@ OCR 和转写属于派生，不属于记录：它们由原件经模型生成，�
 | 精简记录 `reductions` 与预演 | 未实现 | 第 6、11 节 |
 | 用量汇总 `storage_usage`、分类上限与界面参考 | 未实现 | 第 8 节 |
 | 策略行 `retention_policies` | 未实现 | 阈值现为代码常量 |
-| 截图按年龄降级、缩略图一级 | 未实现 | 第 9 节第 3 点 |
 | 截图感知哈希（`phash`）、`repeat_count`、事后近似截图合并 | 未实现 | 第 7 节 |
 | `chunk_families` 表 | 未实现 | 现有 SimHash 只在屏幕文字投影里用 |
 | `evidence` 统一证据表、`extractions` 表、`settings` 表 | 未实现 | 第 10 节 |
 | 墓碑原因 `compacted`，压缩后的「已压缩」引用标记 | 未实现 | 第 11 节 |
-| 日志保留期（变更流压缩、访问日志汇总、AI 会话条目清理） | 未实现 | 第 9 节第 6 点 |
 | 截屏片段输入迁入派生表 | 未实现 | 第 4、9 节 |
 | `screen.text` 记录内嵌证据改为引用 | 未实现 | 要先确认不影响记录指纹 |
 | AI 会话条目的路径和哈希只存一次、旧内联进度转出 | 未验证 | 实测直接逐行转出会让表从 82 MB 涨到 221 MB，必须先去掉重复 |

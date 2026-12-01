@@ -69,6 +69,7 @@ pub const JOB_CLASSES: &[JobClass] = &[
     core("screen.summarize", 3, None, Cost::ByModel),
     // Batches are re-checked against the current candidates when they run, so a long wait does no harm.
     core("people.judge", 3, None, Cost::ByModel),
+    core("store.retention", 3, None, Cost::Light),
     // Automatic skill runs: queued by the core, claimed and run by Pi with the agent_chat model.
     JobClass { kind: "agent.skill", priority: 3, max_age_ms: None, cost: Cost::ByModel, runner: Runner::Agent },
     // The app's own background work on screenshots; it asks the gate (`POST /local/power {"action":"allows"}`)

@@ -27,14 +27,12 @@ pub struct SourcePolicy {
     pub store_text: bool,
     pub store_media: bool,
     pub agent_visible: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub retention_days: Option<i64>,
     pub exclude: Exclude,
 }
 
 impl Default for SourcePolicy {
     fn default() -> Self {
-        SourcePolicy { version: 1, store_text: true, store_media: false, agent_visible: true, retention_days: None, exclude: Exclude::default() }
+        SourcePolicy { version: 1, store_text: true, store_media: false, agent_visible: true, exclude: Exclude::default() }
     }
 }
 

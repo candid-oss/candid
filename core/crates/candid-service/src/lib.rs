@@ -34,6 +34,7 @@ pub mod audio_compaction;
 pub mod library_conversion;
 pub mod json_compaction;
 mod scheduling;
+mod retention;
 
 pub mod voiceprints;
 

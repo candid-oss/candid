@@ -26,17 +26,26 @@ const SCREENSHOT_TOTALS: &str = "conversion.screenshots_webp";
 
 /// Decodes a JPEG and encodes it as WebP at the screenshot quality. Returns the WebP bytes, width and height.
 pub fn jpeg_to_webp(jpeg: &[u8]) -> std::result::Result<(Vec<u8>, u32, u32), String> {
+    let (w, h, pixels) = decode_jpeg_bgra(jpeg, usize::MAX)?;
+    let encoded = webp::encode_bgra(&pixels, w, h, w as usize * 4, webp::DEFAULT_QUALITY)?;
+    Ok((encoded, w, h))
+}
+
+pub(crate) fn decode_jpeg_bgra(jpeg: &[u8], max_pixels: usize) -> std::result::Result<(u32, u32, Vec<u8>), String> {
     use zune_jpeg::zune_core::{colorspace::ColorSpace, options::DecoderOptions};
     let options = DecoderOptions::default().jpeg_set_out_colorspace(ColorSpace::BGRA);
     let mut decoder = zune_jpeg::JpegDecoder::new_with_options(jpeg, options);
-    let pixels = decoder.decode().map_err(|e| format!("JPEG 无法解码：{e:?}"))?;
+    decoder.decode_headers().map_err(|e| format!("JPEG 无法解码：{e:?}"))?;
     let (w, h) = decoder.dimensions().ok_or("JPEG 没有尺寸")?;
+    if (w as usize).checked_mul(h as usize).is_none_or(|n| n > max_pixels) {
+        return Err("JPEG 超过尺寸上限".into());
+    }
+    let pixels = decoder.decode().map_err(|e| format!("JPEG 无法解码：{e:?}"))?;
     let (w, h) = (w as u32, h as u32);
     if pixels.len() < w as usize * h as usize * 4 {
         return Err("JPEG 像素不完整".into());
     }
-    let encoded = webp::encode_bgra(&pixels, w, h, w as usize * 4, webp::DEFAULT_QUALITY)?;
-    Ok((encoded, w, h))
+    Ok((w, h, pixels))
 }
 
 impl TimelineStore {

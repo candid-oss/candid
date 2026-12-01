@@ -17,6 +17,7 @@ mod people;
 pub use people::{PeopleCandidate, PeopleVerdict, BATCH as PEOPLE_JUDGE_BATCH, PersonCorrectionRequest, SELF_ENTITY};
 mod db;
 mod delete;
+pub mod retention;
 mod derived;
 mod speakers;
 pub mod recording_speakers;

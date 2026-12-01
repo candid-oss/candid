@@ -547,6 +547,10 @@ impl TimelineStore {
     }
 
     fn workflow_prepare_inner(&self, job: &Value) -> Result<Value> {
+        if job["kind"] == crate::retention::RETENTION_JOB {
+            self.feature_check(crate::retention::RETENTION_JOB, &Value::Null, None)?;
+            return Ok(json!({"job": job}));
+        }
         if job["kind"] == crate::RECORDING_JOB {return self.recording_prepare(job);}
         if job["kind"] == "screen.summarize" { return self.screen_prepare(job); }
         if job["kind"] == crate::screen_excerpt::JOB_KIND { return self.excerpt_prepare(job); }

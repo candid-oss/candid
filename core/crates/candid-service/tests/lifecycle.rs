@@ -819,3 +819,156 @@ fn lifecycle_chat_retention_waits_for_power_and_records_cpu() {
     drop(store);
     let _=std::fs::remove_dir_all(root);
 }
+
+#[test]
+fn retention_runs_at_the_deadline_and_resumes_when_power_allows() {
+    const DAY: i64 = 86_400_000;
+    let due = fixtures::FIXED_NOW_MS;
+    let before = due - 3_600_000;
+    let now = Arc::new(AtomicI64::new(before));
+    let root = fixtures::temp_root("retention-lifecycle");
+    let clock = {
+        let now = now.clone();
+        Clock::with(move || now.load(Ordering::SeqCst), Zone::named("Asia/Shanghai").unwrap())
+    };
+    let s = TimelineStore::open(&root, "candid/test", true, clock).unwrap();
+    s.power_declare(Some(true)).unwrap();
+    s.mark_desktop_direct(&json!({})).unwrap();
+    let old = due - 90 * DAY;
+    s.raw_db().script(&format!("INSERT INTO changes(at_ms,entity,entity_id,op) VALUES ({old},'event','SYNTHETIC old','insert');")).unwrap();
+    let src = s.register_source("mac.desktop", "SYNTHETIC", &SourcePolicy::new(true, true)).unwrap();
+    let client = s.internal_client("SYNTHETIC app", &ClientScope::unbounded()).unwrap();
+    let image = |seed: usize| {
+        let pixels: Vec<u8> = (0..1024 * 640).flat_map(|i| {
+            [(i / (17 + seed)) as u8, (i / 1024) as u8, (i / 5) as u8, 255]
+        }).collect();
+        webp::encode_bgra(&pixels, 1024, 640, 4096, 60.).unwrap()
+    };
+    let shared = image(0);
+    let unique = webp::for_model(image(1), "image/webp", true).0;
+    let shot = |s: &TimelineStore, key: &str, at: i64, bytes: &[u8]| {
+        let ext = if bytes.starts_with(b"\x89PNG") { "png" } else { "webp" };
+        let file = s.staging_directory().join(format!("{}.{ext}", uuid_v4()));
+        std::fs::write(&file, bytes).unwrap();
+        let mut e = IngestEvent::new(key, "screen.shot", Some(at));
+        e.title = Some("SYNTHETIC Retention".into());
+        if at <= due - 90 * DAY { e.parent_key = Some("old-window".into()); }
+        e.payload = json!({"pixel_w": 1024, "pixel_h": 640});
+        e.blobs.push(IngestBlob::new(file.to_str().unwrap(), &sha256_hex(bytes)));
+        e
+    };
+    let e = shot(&s, "old", old, &shared);
+    let e2 = shot(&s, "unique", old, &unique);
+    let recent = shot(&s, "recent", before, &shared);
+    let corrupt = shot(&s, "corrupt", old, &unique[..12]);
+    let window = IngestEvent::new("old-window", "window.focus", Some(old));
+    let capture = s.ingest(&IngestBatch::events(&src, vec![window, e, e2, recent, corrupt])).unwrap();
+    let mut ocr = IngestEvent::new("old-ocr", "image.text", Some(old));
+    ocr.parent_key = Some("unique".into());
+    ocr.payload = json!({"method":"ocr","image_event_id": capture.event_ids["unique"]});
+    ocr.text.push(IngestText::new("ocr", "SYNTHETIC recognized words"));
+    s.ingest(&IngestBatch::events(&src, vec![ocr])).unwrap();
+
+    // Old recording evidence and audio remain, even when older than both deadlines.
+    let recording_bytes = b"SYNTHETIC recording bytes";
+    let wav = s.staging_directory().join("synthetic.wav");
+    std::fs::write(&wav, recording_bytes).unwrap();
+    let mut recording = IngestEvent::new("recording", "audio.recording", Some(old - DAY));
+    recording.blobs.push(IngestBlob::new(wav.to_str().unwrap(), &sha256_hex(recording_bytes)));
+    s.ingest(&IngestBatch::events(&src, vec![recording])).unwrap();
+
+    s.raw_db().script(&format!("
+        INSERT INTO episodes(episode_id,rev,start_ms,end_ms,kind,status,producer,created_ms)
+        VALUES ('test',1,0,1,'activity','superseded','SYNTHETIC',{draft}),
+               ('test',2,0,1,'activity','confirmed','SYNTHETIC',{draft}),
+               ('test',3,0,1,'activity','edited','SYNTHETIC',{draft}),
+               ('test',4,0,1,'activity','draft','SYNTHETIC',{draft}),
+               ('test',5,0,1,'activity','superseded','user',{draft}),
+               ('test',6,0,1,'activity','superseded','SYNTHETIC',{draft}),
+               ('test',7,0,1,'activity','draft','SYNTHETIC',{draft});
+        INSERT INTO corrections VALUES('synthetic-confirm','episode','test','confirm','{{\"from_rev\":6}}',{draft});
+        INSERT INTO digests(digest_id,rev,level,start_ms,end_ms,body_json,status,producer,created_ms)
+        VALUES ('test',1,'day',0,1,'{{}}','superseded','SYNTHETIC',{draft}),
+               ('test',2,'day',0,1,'{{}}','draft','SYNTHETIC',{draft});
+        INSERT INTO access_log(log_id,at_ms,client_id,tool,params_json)
+        VALUES ('old',{old},'{client}','SYNTHETIC','{{}}'),
+               ('new',{before},'{client}','SYNTHETIC','{{}}');
+        INSERT INTO ai_calls(call_id,started_ms,feature,client,provider_id,model_id,destination,status)
+        VALUES ('old',{old},'SYNTHETIC','worker','local','local','on_device','ok'),
+               ('new',{before},'SYNTHETIC','worker','local','local','on_device','ok');
+    ", draft = due - 30 * DAY)).unwrap();
+    let s: workflows_store::Shared = Arc::new(Mutex::new(s));
+    let mut worker = background::Background::default();
+    drain(&s, &mut worker);
+    assert_eq!(worker.next_due(), Some(due));
+
+    // No writes occur during this virtual hour. The deadline itself runs the job.
+    let wake = background::Wake::default();
+    let mut idle = VirtualHour { now: now.clone(), end: due + 1, wakes: 0 };
+    background::run(&mut worker, &s, &wake, &mut idle, &|| {});
+    {
+        let s = s.lock().unwrap();
+        let db = s.raw_db();
+        assert_eq!(db.scalar("SELECT COUNT(*) FROM episodes WHERE episode_id='test' AND rev IN (2,3,4,5,6,7)", &[]).unwrap(), 6);
+        assert_eq!(db.scalar("SELECT COUNT(*) FROM episodes WHERE episode_id='test' AND rev=1", &[]).unwrap(), 0);
+        assert_eq!(db.scalar("SELECT COUNT(*) FROM digests WHERE digest_id='test' AND rev=2", &[]).unwrap(), 1);
+        assert_eq!(db.scalar("SELECT COUNT(*) FROM digests WHERE digest_id='test' AND rev=1", &[]).unwrap(), 0);
+        assert_eq!(db.scalar("SELECT COUNT(*) FROM access_log WHERE log_id='old'", &[]).unwrap(), 0);
+        assert_eq!(db.scalar("SELECT COUNT(*) FROM ai_calls WHERE call_id='old'", &[]).unwrap(), 0);
+        assert_eq!(db.scalar("SELECT COUNT(*) FROM changes WHERE entity_id='SYNTHETIC old'", &[]).unwrap(), 0);
+        assert_eq!(db.scalar("SELECT COUNT(*) FROM access_log WHERE log_id='new'", &[]).unwrap(), 1);
+        assert_eq!(db.scalar("SELECT COUNT(*) FROM ai_calls WHERE call_id='new'", &[]).unwrap(), 1);
+        assert_eq!(db.scalar("SELECT COUNT(*) FROM events WHERE kind='audio.recording'", &[]).unwrap(), 1);
+        assert_eq!(db.scalar("SELECT COUNT(*) FROM event_blobs JOIN events USING(event_id) WHERE kind='audio.recording' AND role='original'", &[]).unwrap(), 1);
+        assert_eq!(db.scalar("SELECT COUNT(*) FROM event_blobs JOIN events USING(event_id) WHERE kind='screen.shot' AND role='preview'", &[]).unwrap(), 2);
+        assert_eq!(db.scalar("SELECT COUNT(*) FROM event_blobs JOIN events USING(event_id) WHERE source_key='recent' AND role='original'", &[]).unwrap(), 1);
+        let activity = s.app_activity(&AppActivityRequest {id: "old-window".into(), ..Default::default()}, &client).unwrap().activity.unwrap();
+        let old_shot = activity.screenshots.iter().find(|a| a.id == "unique").unwrap();
+        assert_eq!(db.scalar("SELECT COUNT(*) FROM events JOIN event_blobs USING(event_id) WHERE source_key='corrupt' AND role='original'", &[]).unwrap(), 1);
+        assert_eq!(db.scalar("SELECT COUNT(*) FROM store_meta WHERE key GLOB 'retention.image_retry/*' AND CAST(value AS INTEGER)>0", &[]).unwrap(), 1);
+        let path = old_shot.image_path.as_ref().unwrap();
+        assert_eq!(webp::decode_rgb(&std::fs::read(path).unwrap()).map(|(w,h,_)| (w,h)), Some((512,320)));
+        assert_eq!((old_shot.image_width, old_shot.image_height), (Some(512), Some(320)));
+        let recognition = s.app_recognition(&AppRecognitionRequest {screenshot_id: "unique".into()}, &client).unwrap();
+        assert_eq!(recognition.screenshot_event_id, capture.event_ids["unique"]);
+        assert_eq!(recognition.results[0].text, "SYNTHETIC recognized words");
+        assert!(recognition.image_path.is_none());
+        assert!(s.app_media(&AppMediaRequest {sha256: vec![sha256_hex(&unique)]}, &client).unwrap().paths.is_empty());
+        let replay = shot(&s, "old", old, &shared);
+        assert_eq!(s.ingest(&IngestBatch::events(&src, vec![replay])).unwrap().duplicates, 1);
+
+        let accounted = db.first(
+            "SELECT cpu_ms,wall_ms FROM jobs WHERE kind='store.retention' AND state='done' AND power_state='ac'",
+            &[], |r| (r.opt_int(0),r.opt_int(1)),
+        ).unwrap().unwrap();
+        eprintln!("SYNTHETIC retention CPU/wall ms for two 1024×640 screenshots: {accounted:?}");
+        assert!(accounted.0.is_some() && accounted.1.is_some());
+
+        // A second old input arriving in manual mode queues one job and keeps its original.
+        s.power_set_pace("manual").unwrap();
+        s.ingest(&IngestBatch::events(&src, vec![shot(&s, "held", old, &unique)])).unwrap();
+    }
+    drain(&s, &mut worker);
+    {
+        let s = s.lock().unwrap();
+        assert_eq!(s.raw_db().scalar("SELECT COUNT(*) FROM jobs WHERE kind='store.retention' AND state='queued' AND error_code='waiting_manual'", &[]).unwrap(), 1);
+        s.power_set_pace("saver").unwrap();
+        s.power_declare(Some(false)).unwrap();
+    }
+    drain(&s, &mut worker);
+    {
+        let locked = s.lock().unwrap();
+        assert_eq!(locked.raw_db().scalar("SELECT COUNT(*) FROM jobs WHERE kind='store.retention' AND state='done' AND power_state='battery'", &[]).unwrap(), 1);
+        assert_eq!(locked.raw_db().scalar("SELECT COUNT(*) FROM events JOIN event_blobs USING(event_id) WHERE source_key='held' AND role='preview'", &[]).unwrap(), 1);
+    }
+
+    // Advancing the same worker to the deferred image deadline retries the bad input without unlinking it.
+    now.store(due + DAY, Ordering::SeqCst);
+    drain(&s, &mut worker);
+    let locked = s.lock().unwrap();
+    assert_eq!(locked.raw_db().scalar("SELECT COUNT(*) FROM jobs WHERE kind='store.retention' AND json_extract(output_ref,'$.deferred')=1", &[]).unwrap(), 2);
+    assert_eq!(locked.raw_db().scalar("SELECT COUNT(*) FROM events JOIN event_blobs USING(event_id) WHERE source_key='corrupt' AND role='original'", &[]).unwrap(), 1);
+    drop(locked);
+    drop(s);
+    let _ = std::fs::remove_dir_all(root);
+}

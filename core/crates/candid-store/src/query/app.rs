@@ -331,7 +331,12 @@ impl Row {
 }
 
 /// A screenshot's original `(sha256, path)` and its AX evidence path.
-type ShotFiles = (Option<(String, String)>, Option<String>);
+#[derive(Default)]
+struct ShotFiles {
+    original: Option<(String, String)>,
+    preview: Option<(String, String, Option<i64>, Option<i64>)>,
+    evidence: Option<String>,
+}
 
 /// An activity being assembled: indices into the loaded rows.
 #[derive(Default)]
@@ -474,27 +479,29 @@ impl TimelineStore {
         Ok(out)
     }
 
-    /// Original (and AX evidence) paths per screenshot event.
+    /// Original, retained preview and AX evidence paths per screenshot event.
     fn blobs_for(&self, ids: &[&str]) -> Result<HashMap<String, ShotFiles>> {
         let mut out: HashMap<String, ShotFiles> = HashMap::new();
         for chunk in ids.chunks(400) {
             let rows = self.db.query(
                 &format!(
-                    "SELECT eb.event_id,eb.role,b.sha256,b.rel_path,b.mime_type FROM event_blobs eb JOIN blobs b ON b.sha256=eb.sha256
-                    WHERE eb.event_id IN ({})",
+                    "SELECT eb.event_id,eb.role,b.sha256,b.rel_path,b.mime_type,b.pixel_w,b.pixel_h FROM event_blobs eb JOIN blobs b ON b.sha256=eb.sha256
+                    WHERE eb.event_id IN ({}) ORDER BY eb.event_id,b.sha256",
                     placeholders(chunk.len())
                 ),
                 &chunk.iter().map(|s| text(*s)).collect::<Vec<_>>(),
-                |r| (r.text(0), r.text(1), r.text(2), r.text(3), r.text(4)),
+                |r| (r.text(0), r.text(1), r.text(2), r.text(3), r.text(4), r.opt_int(5), r.opt_int(6)),
             )?;
-            for (id, role, sha, rel, mime) in rows {
+            for (id, role, sha, rel, mime, width, height) in rows {
                 let entry = out.entry(id).or_default();
                 let path = self.root.join(&rel).display().to_string();
                 if role == "original" {
-                    entry.0 = Some((sha, path));
+                    entry.original = Some((sha, path));
+                } else if role == "preview" && mime.starts_with("image/") {
+                    entry.preview = Some((sha, path, width, height));
                 } else if role == "derived" && (mime == crate::json_blobs::JSON_MIME || mime == crate::json_blobs::DEFLATE_JSON_MIME) {
                     // Compressed AX evidence keeps its `.json.deflate` suffix; the App inflates it.
-                    entry.1 = Some(path);
+                    entry.evidence = Some(path);
                 }
             }
         }
@@ -592,12 +599,17 @@ impl TimelineStore {
             if r.kind == "screenshot" {
                 record.image_width = num("pixel_w");
                 record.image_height = num("pixel_h");
-                if let Some((original, evidence)) = blobs.get(&r.event_id) {
-                    if let Some((sha, path)) = original {
+                if let Some(files) = blobs.get(&r.event_id) {
+                    if let Some((sha, path)) = &files.original {
                         record.image_hash = Some(sha.clone());
                         record.image_path = Some(path.clone());
+                    } else if let Some((sha, path, width, height)) = &files.preview {
+                        record.image_hash = Some(sha.clone());
+                        record.image_path = Some(path.clone());
+                        record.image_width = *width;
+                        record.image_height = *height;
                     }
-                    record.ax_evidence_path = evidence.clone();
+                    record.ax_evidence_path = files.evidence.clone();
                 }
                 if let Some(&p) = r.parent_event.as_deref().and_then(|p| by_event.get(p)) {
                     record.context = Self::context_of(&rows[p], &texts);
@@ -932,8 +944,8 @@ impl TimelineStore {
             }
             let files = self.blobs_for(&[event.as_str()])?.remove(&event).unwrap_or_default();
             Ok(AppRecognitionResponse {
-                image_path: files.0.map(|(_, p)| p),
-                ax_evidence_path: files.1,
+                image_path: files.original.map(|(_, p)| p),
+                ax_evidence_path: files.evidence,
                 screenshot_event_id: event,
                 image_hash: sha,
                 results,

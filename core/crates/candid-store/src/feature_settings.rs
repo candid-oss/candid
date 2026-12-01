@@ -122,6 +122,13 @@ impl TimelineStore {
         let settings = self.feature_settings()?;
         let p = &settings["items"][step];
         if p.is_null() {
+            // A local maintenance job has a queue cost but no model or user-facing feature entry.
+            if let Some((kind, manual)) = self.preparing.borrow().as_ref() {
+                let cost = crate::job_priority::job_cost(kind);
+                if cost == crate::job_priority::Cost::Light {
+                    self.power_allows(cost, *manual)?;
+                }
+            }
             return Ok(());
         }
         let denied = |reason: &str| TimelineError::Denied(reason.into());
