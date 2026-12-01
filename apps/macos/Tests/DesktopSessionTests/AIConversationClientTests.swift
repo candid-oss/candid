@@ -75,7 +75,8 @@ struct AIConversationClientTests {
 }
 
 extension AIConversationClientTests {
-    @MainActor @Test func migratedHistoryReadsFromCoreAndRetiresTheVerifiedFile() async throws {
+    @MainActor @Test(arguments: [false, true])
+    func migratedHistoryReadsFromCoreAndRetiresTheVerifiedFile(wasPreviouslySummarized: Bool) async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("e6-test-" + UUID().uuidString.prefix(8))
         defer { TestCore.finish(root); try? FileManager.default.removeItem(at: root) }
         let legacy = root.appendingPathComponent("legacy", isDirectory: true)
@@ -83,12 +84,29 @@ extension AIConversationClientTests {
         let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .appendingPathComponent("../../../../core/fixtures/ai-chats/legacy/7076C3B8-7B23-46D0-AE43-A262989A3B2B.json").standardizedFileURL
         let old = legacy.appendingPathComponent(fixture.lastPathComponent)
-        try FileManager.default.copyItem(at: fixture, to: old)
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        var archived = try decoder.decode(AIConversation.self, from: Data(contentsOf: fixture))
+        archived.messages[1].at = Date().addingTimeInterval(-31 * 86_400)
+        if wasPreviouslySummarized {
+            archived.messages[1].text = "【合成】会议确定了样例交付日期。[[s…"
+            archived.messages[1].summaryOnly = true
+            archived.messages[1].references = ["synthetic-meeting"]
+        }
+        try AIConversationStore(directory: legacy).save(archived)
         let channel = try #require(try await TestCore.ready(root, cutover: false).channel)
         let history = AIConversationHistory(legacyDirectory: legacy)
         try await history.refresh(channel, allowStandardMigration: false)
         let conversation = try await history.open(id, channel: channel)
-        #expect(conversation.messages.count == 5)
+        try #require(conversation.messages.count == 5)
+        let summary = conversation.messages[1]
+        #expect(summary.summaryOnly == true)
+        #expect(summary.text == "【合成】会议确定了样例交付日期。")
+        #expect(summary.references == ["synthetic-meeting"])
+        let rendered = AIMarkdownView.styled(AIMarkdown.citations(summary.replyMarkdown) { _ in "合成会议" })
+        #expect(String(rendered.characters).contains(summary.text))
+        #expect(!String(rendered.characters).contains("[["))
+        #expect(rendered.runs.compactMap(\.link).map(\.absoluteString) == ["candid-record://synthetic-meeting"])
         #expect(!FileManager.default.fileExists(atPath: old.path))
         try await history.rename(id, title: "【合成】已修改", channel: channel)
         #expect(try await history.open(id, channel: channel).title == "【合成】已修改")
