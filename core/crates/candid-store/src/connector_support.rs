@@ -27,6 +27,20 @@ pub struct ConnectorSource {
 }
 
 impl TimelineStore {
+    /// Resolves a file reference for the private connector API. The caller checks current consent before reading.
+    pub fn project_file_reference(&self, event_id: &str) -> Result<Option<(String, String)>> {
+        self.db.first(
+            "SELECT e.source_id,json_extract(e.payload_json,'$.relative_path') FROM events e
+             JOIN sources s ON s.source_id=e.source_id WHERE e.event_id=? AND e.kind='project.file_change'
+             AND s.kind='project.folder' AND json_type(e.payload_json,'$.relative_path')='text'
+             AND json_extract(e.payload_json,'$.root_identity.dev')=json_extract(s.config_json,'$.root_identity.dev')
+             AND json_extract(e.payload_json,'$.root_identity.ino')=json_extract(s.config_json,'$.root_identity.ino')",
+            &[text(event_id)],
+            |r| (r.text(0), r.text(1)),
+        )
+    }
+
+
     pub fn connector_sources(&self, kinds: &[&str]) -> Result<Vec<ConnectorSource>> {
         let mut all = self.db.query(
             "SELECT source_id,kind,display_name,account_ref,secret_ref,config_json,policy_json,status,last_sync_ms,last_error,

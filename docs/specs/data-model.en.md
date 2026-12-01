@@ -186,7 +186,7 @@ Only the tables, key fields and status are listed. The field-level list is whate
 
 ## 12. Upgrading from v8
 
-A released version may carry a v8 library, so the core's transactional upgrade chain is kept (v8 → v9 → …). Each step runs automatically when the library is opened and rolls back on failure (`schema_upgrade.rs`, test `candid-store/tests/schema_upgrade.rs`). The current version is 12. v11 and v12 belong to the curated layer and the item tables and are outside this document.
+A released version may carry a v8 library, so the core's transactional upgrade chain is kept (v8 → v9 → …). Each step runs automatically when the library is opened and rolls back on failure (`schema_upgrade.rs`, test `candid-store/tests/schema_upgrade.rs`). The current version is 14.
 
 | Version | Content | Status |
 |---|---|---|
@@ -196,6 +196,12 @@ A released version may carry a v8 library, so the core's transactional upgrade c
 | Old desktop ledger | Moved out of the library after a byte-by-byte check shows no difference | Done on the author's machine; the matching migration and reconciliation code is still to be deleted (not implemented) |
 
 Measured space changes from the upgrades are in [Storage measurements](../research/storage-measurements.md). Steps not yet done: turn the evidence embedded in `screen.text` records into references (this is part of the record itself, so first confirm it does not affect the record fingerprint); store the path and hash of AI session entries only once; the tables and curation jobs for tiers, fidelity, reduction records and usage statistics. These are listed in the open-items table below.
+
+<a id="schema-history"></a>
+
+### Schema history
+
+Version history: v2 adds `ai.prompt`, `ai.work` and `agent_event_revisions`; v3 the durable queue and media tables (`durable.rs`); v4 mail and browser-history source kinds, the `quoted` field, the `source_deleted` tombstone reason, and `browser.visit`; v5 the derived-layer `digests`, `entities`, `entity_aliases`, `entity_mentions` and `jobs.feature`; v6 query indexes and the `background_revisions` change counter; v7 the source `mac.system_audio`; v8 the two Agent session checkpoint tables and the media projection change counter; v9 removes the write-only screen-episode revisions, and episode inputs are stored as references; v10 changes evidence locators to `screen-selector/2` (restored on read); v11 the curated-layer tables (see [Curation](curation.en.md)); v13 the energy ledger on jobs (`cpu_ms`, `wall_ms`, `power_state`, `manual`); v12 the Agent session and item tables (see [Curation](curation.en.md), [People and items](people-items.en.md)). v14 adds project folders and file change events.
 
 <a id="code"></a>
 

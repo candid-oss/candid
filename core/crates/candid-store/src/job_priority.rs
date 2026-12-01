@@ -28,6 +28,8 @@ pub enum Runner {
     Core,
     /// The macOS app (kinds start with `app.`); it asks the core's gate before running.
     App,
+    /// An event from a consented file connector.
+    Connector,
     /// Pi runs it after claiming it from the automation queue.
     Agent,
 }
@@ -74,6 +76,7 @@ pub const JOB_CLASSES: &[JobClass] = &[
     // Screenshot analysis or OCR through the 「图像理解」/「文字识别」 role's model.
     app("app.vision", Cost::ByModel),
     app("app.calendar_sync", Cost::Light),
+    JobClass { kind: "connector.project_scan", priority: 3, max_age_ms: None, cost: Cost::Light, runner: Runner::Connector },
 ];
 
 /// Priority used for a kind the table does not know. Such jobs are not picked up by the worker at all.

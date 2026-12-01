@@ -350,3 +350,19 @@ fn source_removals_and_payload_revisions_commit_with_the_batch() {
     assert!(fx.store.ingest(&bad).is_err());
     assert_eq!(fx.store.cursor(&fx.source, "mail").unwrap().as_deref(), Some("c2"));
 }
+
+#[test]
+fn project_change_ingest_requires_a_relative_metadata_only_reference() {
+    let root = candid_store::fixtures::temp_root("project-ingest");
+    let store = TimelineStore::open(&root, "synthetic-project", true, candid_store::fixtures::test_clock()).unwrap();
+    let id = store.register_source("project.folder", "SYNTHETIC project", &SourcePolicy::default()).unwrap();
+    let mut event = IngestEvent::new("synthetic-write", "project.file_change", Some(1));
+    event.payload = serde_json::json!({"relative_path":"../outside.md","operation":"modified","root_identity":{"dev":1,"ino":2}});
+    assert!(store.ingest(&IngestBatch { source_id:id.clone(), events:vec![event.clone()], ..Default::default() }).is_err());
+    event.payload["relative_path"] = serde_json::json!("docs/example.md");
+    let batch = IngestBatch { source_id:id, events:vec![event], ..Default::default() };
+    assert_eq!(store.ingest(&batch).unwrap().inserted, 1);
+    assert_eq!(store.ingest(&batch).unwrap().duplicates, 1);
+    drop(store);
+    std::fs::remove_dir_all(root).unwrap();
+}

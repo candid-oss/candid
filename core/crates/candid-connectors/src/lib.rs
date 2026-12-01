@@ -3,6 +3,7 @@
 //! store lock: plan (locked) → read (unlocked) → commit (locked, one transaction with the cursor).
 pub mod browser;
 pub mod mail;
+pub mod project;
 
 use mail::config::MailConfig;
 use candid_store::{ConnectorSource, IngestBatch, IngestCursor, SourcePolicy, TimelineError, TimelineStore};
@@ -12,7 +13,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Mutex, OnceLock};
 
-pub const SOURCE_KINDS: [&str; 3] = ["mail.apple", "mail.imap", "browser.history"];
+pub const SOURCE_KINDS: [&str; 4] = ["mail.apple", "mail.imap", "browser.history", project::KIND];
 const DRY_RUN_LIMIT: usize = 5000;
 
 /// A failed command: HTTP-ish status and a bounded code (no message text, no source content).
@@ -85,13 +86,16 @@ pub fn describe() -> Value {
         {"kind": "browser.history", "display_name": "浏览器历史", "browsers": browser::BROWSERS,
          "permissions": ["full_disk_access (Safari)"], "event_kinds": ["browser.visit"], "thread_kinds": [],
          "formats": ["safari-history/1", "chrome-history/1"], "default_config": browser::BrowserConfig::default(),
-         "default_policy": default_policy("browser.history"), "read_only": true, "import": "disabled"}
+         "default_policy": default_policy("browser.history"), "read_only": true, "import": "disabled"},
+        {"kind": project::KIND, "display_name": "项目文件夹", "permissions": ["folder_consent"],
+         "event_kinds": ["project.file_change"], "thread_kinds": [], "default_policy": default_policy(project::KIND),
+         "read_only": true, "import": "enabled_after_authorize"}
     ])
 }
 
 /// Mail text is stored for the user; external clients only see it when granted this source explicitly.
 fn default_policy(kind: &str) -> SourcePolicy {
-    SourcePolicy { store_text: kind != "browser.history", store_media: false, agent_visible: false, ..Default::default() }
+    SourcePolicy { store_text: !["browser.history", project::KIND].contains(&kind), store_media: false, agent_visible: false, ..Default::default() }
 }
 
 // MARK: Status
@@ -159,6 +163,7 @@ pub fn command(store: &Shared, v: &Value, scratch: &Path) -> Result<Value, Failu
             set_secrets(values);
             Ok(json!({"saved": values.len()}))
         }
+        "authorize" if v["kind"] == project::KIND => project::authorize(store, v),
         "authorize" => authorize(store, v),
         "update" => update(store, v),
         "revoke" => {
@@ -170,6 +175,9 @@ pub fn command(store: &Shared, v: &Value, scratch: &Path) -> Result<Value, Failu
             Ok(json!({"revoked": true, "deleted_events": deleted}))
         }
         "dry_run" => dry_run(store, v, scratch),
+        "project_sync" => project::sync(store, v),
+        "project_catalog" => project::catalog(store, v),
+        "project_read" => project::read(store, v),
         "mail_scope" => mail_scope(store, v),
         "mail_recent" => mail_recent(store, v),
         "mail_body" => mail_body(store, v),
@@ -230,6 +238,10 @@ fn update(store: &Shared, v: &Value) -> Result<Value, Failure> {
     let src = s.connector_source(id)?.filter(|c| SOURCE_KINDS.contains(&c.kind.as_str())).ok_or_else(|| Failure::new(404, "unknown_source"))?;
     if src.status == "revoked" {
         return Err(Failure::new(409, "source_revoked"));
+    }
+    if src.kind == project::KIND {
+        drop(s);
+        return project::update(store, id, v);
     }
     let config = validated(&src.kind, &v["config"])?;
     if src.kind == "mail.imap" && config["imap"]["host"] != src.config["imap"]["host"] {
@@ -422,6 +434,9 @@ fn sync_with(store: &Shared, only: Option<&str>, scratch: &Path, respect_backoff
     };
     let mut summary = SyncSummary::default();
     for src in sources {
+        if src.kind == project::KIND {
+            continue;
+        }
         if only.is_some_and(|o| o != src.source_id) {
             continue;
         }
@@ -482,6 +497,11 @@ fn dry_run(store: &Shared, v: &Value, scratch: &Path) -> Result<Value, Failure> 
         }
         None => (None, v["kind"].as_str().ok_or_else(|| Failure::new(400, "kind"))?.to_string()),
     };
+    if kind == project::KIND {
+        let config = v.get("config").filter(|v| !v.is_null()).or_else(|| src.as_ref().map(|s| &s.config))
+            .ok_or_else(|| Failure::new(400, "invalid_project_config"))?;
+        return project::dry_run(store, config);
+    }
     // A `config` in the request previews that scope instead of the stored one (nothing is saved).
     let override_config = v.get("config").is_some_and(|c| !c.is_null());
     let config = match &src {
