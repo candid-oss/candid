@@ -87,8 +87,9 @@ pub const AUDIO_COMPACTION: Trigger = Trigger { name: "audio_compaction", reads:
 pub const AUDIO_COMPACTION_NEW: Trigger = Trigger { name: "audio_compaction", reads: &["media_objects"] };
 
 /// The service's own steps (the store's scans are [`candid_store::background::SCANS`]).
+const CONTEXT_CUT: Trigger = Trigger { name: "context_cut", reads: &["block_dirty", SETTINGS, "store_meta:power."] };
 const CHAT_RETENTION: Trigger = Trigger { name: "chat_retention", reads: &["ai_chat_messages", "store_meta:power."] };
-pub const STEPS: &[Trigger] = &[JOB_QUEUE, VOICE_CLEANUP, AUDIO_COMPACTION, CHAT_RETENTION];
+pub const STEPS: &[Trigger] = &[JOB_QUEUE, VOICE_CLEANUP, AUDIO_COMPACTION, CHAT_RETENTION, CONTEXT_CUT];
 
 /// Whether a write to `table` can give some step work: only those wake the thread (an audit row of an App query
 /// does not).
@@ -128,6 +129,7 @@ impl Background {
                 on_start();
             }
         }
+        self.context_cut(store, outside);
         let queue = {
             let s = lock(store);
             let stamp = Gate::stamp(&s, &JOB_QUEUE, outside.wrapping_add(crate::workflows::authorization_revision()));
@@ -168,8 +170,43 @@ impl Background {
         let now = s.clock.now_ms();
         self.gate.scans_due(&s)
             || self.gate.is_due(&JOB_QUEUE, Gate::stamp(&s, &JOB_QUEUE, outside.wrapping_add(crate::workflows::authorization_revision())), now)
+            || self.gate.is_due(&CONTEXT_CUT, Gate::stamp(&s, &CONTEXT_CUT, outside), now)
             || self.gate.is_due(&CHAT_RETENTION, Gate::stamp(&s, &CHAT_RETENTION, outside), now)
             || self.gate.is_due(&VOICE_CLEANUP, Gate::stamp(&s, &VOICE_CLEANUP, 0), now)
+    }
+
+    fn context_cut(&mut self, store: &SharedStore, outside: u64) {
+        let s = lock(store);
+        let stamp = Gate::stamp(&s, &CONTEXT_CUT, outside);
+        let now = s.clock.now_ms();
+        if !self.gate.is_due(&CONTEXT_CUT, stamp, now) { return; }
+        let mut due = None;
+        if s.organization_allows(false).is_ok()
+            && s.power_allows(candid_store::job_priority::job_cost(candid_store::context_blocks::CUT_JOB_KIND), false).is_ok()
+        {
+            let started = std::time::Instant::now();
+            let cpu = crate::scheduling::thread_cpu_ms();
+            let run = (|| {
+                let seeded = s.seed_context_backfill()?;
+                let day = s.context_dirty_day()?;
+                if let Some((day, _)) = day.filter(|(_, due)| *due <= now) {
+                    s.refresh_context_blocks(day)?;
+                    s.context_cut_account(day, crate::scheduling::thread_cpu_ms() - cpu, started.elapsed().as_millis() as i64)?;
+                } else if seeded {
+                    s.context_cut_account(0, crate::scheduling::thread_cpu_ms() - cpu, started.elapsed().as_millis() as i64)?;
+                }
+                s.context_dirty_day()
+            })();
+            match run {
+                Ok(Some((_, next))) => due = Some(next),
+                Err(error) => {
+                    eprintln!("后台：跨来源切块 {}", error.message());
+                    due = Some(now + FALLBACK.as_millis() as i64);
+                }
+                _ => {}
+            }
+        }
+        self.gate.ran(&CONTEXT_CUT, Gate::stamp(&s, &CONTEXT_CUT, outside), due);
     }
 
     fn chat_retention(&mut self, store: &SharedStore, outside: u64) {

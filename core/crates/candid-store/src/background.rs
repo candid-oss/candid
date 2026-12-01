@@ -76,6 +76,10 @@ pub const SCANS: &[Scan] = &[
         run: TimelineStore::screen_scan,
     },
     Scan {
+        trigger: Trigger { name: "context_read_scan", reads: &[SETTINGS, "blocks", "block_dirty", "jobs", "episodes"] },
+        run: TimelineStore::context_read_scan,
+    },
+    Scan {
         trigger: Trigger { name: "automation_scan", reads: &[SETTINGS, "jobs", "events", "episodes", "media_objects", "media_parts", "store_meta:automation."] },
         run: |s| {
             s.automation_scan()?;

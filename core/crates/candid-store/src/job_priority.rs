@@ -69,6 +69,8 @@ pub const JOB_CLASSES: &[JobClass] = &[
     core_organization("workflow.", 2, None, Cost::ByModel),
     // P3: can wait for a quiet moment or the next day.
     core_organization("screen.summarize", 3, None, Cost::ByModel),
+    core_organization("context.read", 3, None, Cost::ByModel),
+    JobClass { kind: "context.cut", priority: 3, max_age_ms: None, cost: Cost::Light, runner: Runner::Maintenance, organization: true },
     // Batches are re-checked against the current candidates when they run, so a long wait does no harm.
     core_organization("people.judge", 3, None, Cost::ByModel),
     JobClass { kind: "store.retention", priority: 3, max_age_ms: None, cost: Cost::Light, runner: Runner::Core, organization: false },
