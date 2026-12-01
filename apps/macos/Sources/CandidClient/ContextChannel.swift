@@ -9,6 +9,18 @@ public struct ContextRead<Response: Decodable & Sendable>: Encodable, Sendable {
     private var state: String?
     private var entries: [String]?
     private var level: ContextEntryLevel?
+    private var kind: String?
+    private var revision: Int?
+    private var revision_fingerprint: String?
+    private var span: ReferenceSpan?
+
+    private struct ReferenceSpan: Encodable, Sendable {
+        let start: Int
+        let end: Int
+        let unit: String?
+        let field: String?
+        let chunk_ord: Int?
+    }
 
     private init(action: String) { self.action = action }
 
@@ -46,6 +58,19 @@ public struct ContextRead<Response: Decodable & Sendable>: Encodable, Sendable {
         request.entries = entries
         request.level = level
         request.cursor = cursor
+        return request
+    }
+
+    public static func reference(_ ref: ContextRef) -> Self where Response == ContextReferenceResult {
+        var request = Self(action: "context_reference")
+        request.id = ref.id
+        request.kind = ref.kind
+        request.revision = ref.revision
+        request.revision_fingerprint = ref.revisionFingerprint
+        if let span = ref.span {
+            request.span = ReferenceSpan(start: span.start, end: span.end, unit: span.unit,
+                                         field: span.field, chunk_ord: span.chunkOrd)
+        }
         return request
     }
 

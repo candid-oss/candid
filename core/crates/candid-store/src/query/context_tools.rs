@@ -20,6 +20,7 @@ pub const READ_ACTIONS: &[&str] = &[
     "about_me",
     "collaboration_profile",
     "context_search",
+    "context_reference",
     "attention",
     "ledger",
     "coldstart",
@@ -34,6 +35,8 @@ pub const WRITE_ACTIONS: &[&str] = &[
     "loop_state",
     "audience",
 ];
+
+pub const V17_FEEDBACK_ACTIONS: &[&str] = &["note", "deny", "correct", "undo", "audience"];
 
 pub struct ContextRequest {
     action: &'static str,
@@ -167,6 +170,10 @@ pub struct ContextAccess<'a> {
 }
 
 impl ContextAccess<'_> {
+    pub(crate) fn reader(&self) -> ContextAudience {
+        self.reader
+    }
+
     pub fn allows(&self, audience: ContextAudience) -> bool {
         self.reader <= audience
     }

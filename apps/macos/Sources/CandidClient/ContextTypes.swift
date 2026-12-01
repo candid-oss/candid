@@ -16,7 +16,7 @@ public struct ContextSourceProgress: Decodable, Identifiable, Sendable {
     public let phase: String
     public let reason: String?
     public let needsUserAction: Bool
-    public var id: String { source }
+    public var id: String { "\(source):\(phase)" }
 }
 
 public struct ContextColdStart: Decodable, Sendable {
@@ -45,19 +45,35 @@ public struct ContextRef: Decodable, Hashable, Sendable {
     public struct Span: Decodable, Hashable, Sendable {
         public let start: Int
         public let end: Int
+        public let unit: String?
+        public let field: String?
+        public let chunkOrd: Int?
     }
 
     public let id: String
     public let kind: String
     public let revision: Int
+    public let revisionFingerprint: String?
     public let span: Span?
 
-    public init(id: String, kind: String, revision: Int, span: Span? = nil) {
+    public init(id: String, kind: String, revision: Int, revisionFingerprint: String? = nil, span: Span? = nil) {
         self.id = id
         self.kind = kind
         self.revision = revision
+        self.revisionFingerprint = revisionFingerprint
         self.span = span
     }
+}
+
+public struct ContextReferenceResult: Decodable, Sendable {
+    public enum Status: String, Decodable, Sendable { case available, unavailable }
+    public let status: Status
+    public let reason: String?
+    public let source: String?
+    public let time: Int64?
+    public let title: String?
+    public let excerpt: String?
+    public let refs: [ContextRef]?
 }
 
 public struct ContextLoop: Decodable, Identifiable, Sendable {
@@ -75,7 +91,7 @@ public struct ContextBlock: Decodable, Identifiable, Sendable {
     public let id: String
     public let start: Int64
     public let end: Int64
-    public let main: String
+    public let main: String?
     public let refs: [ContextRef]
 }
 

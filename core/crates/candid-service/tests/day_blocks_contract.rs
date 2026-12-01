@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 
 const DAY: i64 = 86_400_000;
 const HOUR: i64 = 3_600_000;
+static PI_TEST: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 struct Root(PathBuf);
 
@@ -93,6 +94,7 @@ fn block_service() -> (Root, PathBuf, Service) {
 
 #[test]
 fn day_blocks_projects_the_same_revisions_for_each_authorized_view() {
+    let _pi_guard = PI_TEST.lock().unwrap();
     let (_root, socket, service) = block_service();
     let clock = Clock::default();
     let date = clock.zone.local(clock.now_ms()).date().pred_opt().unwrap();
@@ -392,6 +394,15 @@ fn published_evidence_distinguishes_revisions_of_the_same_source_record() {
     let before_fingerprint = before_ref["revision_fingerprint"].as_str().unwrap();
     assert_eq!(before_ref["id"], event_id);
     assert_eq!(before_ref["revision"], 1);
+    let resolve = |citation: &Value| {
+        let mut request = citation.clone();
+        request["action"] = json!("context_reference");
+        let (status, response) = call(&socket, "/local/context", request);
+        assert_eq!(status, 200, "{response}");
+        response
+    };
+    assert_eq!(resolve(before_ref)["status"], "available");
+    assert_eq!(resolve(before_ref)["excerpt"], "SYNTHETIC revision-source");
 
     let after_fingerprint = {
         let store = service.store.lock().unwrap();
@@ -449,5 +460,235 @@ fn published_evidence_distinguishes_revisions_of_the_same_source_record() {
     assert_eq!(after_ref["revision"], 2);
     assert_eq!(after_ref["revision_fingerprint"], after_fingerprint);
     assert_ne!(after_fingerprint, before_fingerprint);
+    assert_eq!(resolve(before_ref), json!({"status":"unavailable","reason":"reference_unavailable"}));
+    assert_eq!(resolve(after_ref)["status"], "available");
+    let mut forged = before_ref.clone();
+    forged["revision"] = after_ref["revision"].clone();
+    assert_eq!(resolve(&forged)["status"], "unavailable");
+    let mut without_fingerprint = after_ref.clone();
+    without_fingerprint.as_object_mut().unwrap().remove("revision_fingerprint");
+    assert_eq!(resolve(&without_fingerprint)["status"], "unavailable");
+
+    let external = {
+        let store = service.store.lock().unwrap();
+        let scope = ClientScope { sources: vec![source], ..ClientScope::unbounded() };
+        store.register_client("SYNTHETIC exact reference", "mcp", &scope, None).unwrap()
+    };
+    let token = external.token.as_deref().unwrap();
+    assert_eq!(bearer_call(&socket, token, "/v1/context_reference", after_ref).1, resolve(after_ref));
+    service.store.lock().unwrap().update_scope(&external.client_id, &ClientScope {
+        sources: vec!["not-a-granted-source".into()], ..ClientScope::unbounded()
+    }).unwrap();
+    assert_eq!(bearer_call(&socket, token, "/v1/context_reference", after_ref).1["status"], "unavailable");
+    service.stop();
+}
+
+fn publish_memory(
+    store: &TimelineStore, worker: &str, source: &str, date: &str, at: i64,
+    entry: &str, audience: candid_store::memory_rules::Audience,
+) -> candid_store::memory_store::MemoryReceipt {
+    use candid_store::{
+        context_blocks::{DayBlocksRequest, EvidenceRef}, memory_rules::*, memory_store::*,
+    };
+    let event_key = format!("SYNTHETIC-{entry}");
+    let mut event = IngestEvent::new(&event_key, "ai.turn", Some(at));
+    event.actor = "self".into();
+    event.payload = json!({"role":"user"});
+    event.text.push(IngestText::new("body", &event_key));
+    store.ingest(&IngestBatch::events(source, vec![event])).unwrap();
+    let event = store.event_id(source, &event_key).unwrap().unwrap();
+    store.refresh_context_blocks(at.div_euclid(DAY) * DAY).unwrap();
+    let day = store.day_blocks(&DayBlocksRequest {date: date.into(), ..Default::default()}, worker).unwrap();
+    let row = day["blocks"].as_array().unwrap().iter().find(|block| {
+        block["refs"].as_array().unwrap().iter().any(|r| r["id"] == event)
+    }).unwrap();
+    let block: BlockRevision = serde_json::from_value(row.clone()).unwrap();
+
+    let observation = format!("obs:{entry}");
+    let thread = format!("thread:{entry}");
+    let lease = store.start_memory_run(worker, &MemoryPlan {
+        runtime_config: "SYNTHETIC rules".into(), destination: MemoryDestination::OnDevice,
+        blocks: vec![block.clone()], inputs: vec![],
+        writes: [ObjectKey::Entry(entry.into()), ObjectKey::Observation(observation.clone()),
+                 ObjectKey::Thread(thread.clone())].into_iter()
+            .map(|object| MemoryWrite {object, revision: None}).collect(),
+        progress: Some(MemoryBatchProgress {
+            source: source.into(), phase: MemoryPhase::Recent, cursor: at,
+            input_keys: vec![event.clone()], total: None, settled: true,
+        }),
+    }, 1_000).unwrap();
+    let reference = store.memory_run_references(worker, &lease).unwrap().into_iter()
+        .find(|r| r.id == event).unwrap();
+    let claim = Assertion { statement: event_key.clone(), refs: vec![reference.clone()] };
+    store.stage_memory(worker, &lease, MemoryProposal::Observe { observation: ObservationCandidate {
+        id: observation.clone(), kind: ObservationKind::Event,
+        claim: ClaimKey { about: "self".into(), predicate: "prepared".into(),
+            scene: "synthetic project".into(), value: entry.into() },
+        statement: event_key.clone(), entries: vec![entry.into()], valid_from: at, valid_to: None,
+        confirmed_at: at, confidence: Confidence::High, refs: vec![reference.clone()], audience,
+    }}).unwrap();
+    store.stage_memory(worker, &lease, MemoryProposal::ThreadUpsert { thread: ThreadDraft {
+        id: thread.clone(), title: event_key.clone(), state: None, line: claim.clone(),
+        paragraph: vec![claim], people: vec![], pending: vec![],
+    }}).unwrap();
+    store.stage_memory(worker, &lease, MemoryProposal::ThreadLink { thread,
+        block: BlockLink { block, refs: vec![reference] },
+    }).unwrap();
+    let cited = Assertion { statement: event_key, refs: vec![EvidenceRef {
+        id: observation, kind: "observation".into(), revision: "staged".into(), span: None,
+    }] };
+    store.stage_memory(worker, &lease, MemoryProposal::EntryUpsert { entry: EntryDraft {
+        id: entry.into(), question: "SYNTHETIC What are you doing?".into(),
+        line: cited.clone(), paragraph: vec![cited], audience,
+    }}).unwrap();
+    store.finish_memory_run(worker, &FinishMemoryRun {
+        run_id: lease.run_id.clone(), attempt: lease.attempt,
+        change_note: Some(format!("SYNTHETIC finished {entry}")),
+    }).unwrap()
+}
+
+#[test]
+fn published_memory_uses_the_same_wire_and_live_authority_in_app_mcp_and_pi() {
+    use candid_store::memory_rules::Audience;
+
+    let _pi_guard = PI_TEST.lock().unwrap();
+    let (_root, socket, service) = block_service();
+    let clock = Clock::default();
+    let date = clock.zone.local(clock.now_ms()).date().pred_opt().unwrap();
+    let start = clock.zone.day_start(date);
+    let date = date.to_string();
+    let (worker, shared, alternate, external, initial_change) = {
+        let store = service.store.lock().unwrap();
+        let source = |label| store.register_source("mac.desktop", label, &SourcePolicy::new(true, false)).unwrap();
+        let shared = source("SYNTHETIC shared memory source");
+        let alternate = source("SYNTHETIC alternate memory source");
+        let worker = store.internal_client("SYNTHETIC memory worker", &ClientScope {
+            writes: vec!["memory".into()], ..ClientScope::unbounded()
+        }).unwrap();
+        let initial = publish_memory(&store, &worker, &shared, &date, start + HOUR, "A1", Audience::External);
+        publish_memory(&store, &worker, &alternate, &date, start + 2*HOUR, "A2", Audience::External);
+        publish_memory(&store, &worker, &shared, &date, start + 3*HOUR, "A3", Audience::External);
+        publish_memory(&store, &worker, &shared, &date, start + 4*HOUR, "A4", Audience::LocalAi);
+        let external = store.register_client("SYNTHETIC external", "mcp", &ClientScope {
+            sources: vec![shared.clone(), alternate.clone()], ..ClientScope::unbounded()
+        }, None).unwrap();
+        (worker, shared, alternate, external, initial.change_id.unwrap())
+    };
+    let home = |action: &str, mut request: Value| {
+        request["action"] = json!(action);
+        call(&socket, "/local/context", request)
+    };
+    let endpoint = format!("http://127.0.0.1:{}", service.port());
+    let api = ServiceClient::new(&endpoint, external.token.as_deref().unwrap()).with_route(Route::Direct);
+    let shell = McpShell::new("synthetic", Box::new(move |tool, bytes| api.call(tool, bytes)));
+    let mcp_call = |tool, arguments| {
+        let request = json!({"jsonrpc":"2.0","id":1,"method":"tools/call",
+            "params":{"name":tool,"arguments":arguments}});
+        serde_json::from_str::<Value>(&shell.handle(&request.to_string()).unwrap()).unwrap()["result"].clone()
+    };
+    let owner = home("about_me", json!({"level":"evidence"})).1;
+    assert_eq!(item_ids(&owner).len(), 4);
+    let external_page = mcp_call("about_me", json!({"level":"evidence"}));
+    assert_eq!(external_page["isError"], false, "{external_page}");
+    let external_page = &external_page["structuredContent"];
+    let external_ids = item_ids(external_page);
+    assert_eq!(external_ids.len(), 3);
+    assert!(!external_ids.contains(&"A4"));
+    let entry = |page: &Value, id| page["items"].as_array().unwrap().iter()
+        .find(|item| item["id"] == id).unwrap().clone();
+    assert_eq!(entry(&owner, "A1"), entry(external_page, "A1"));
+    assert_eq!(home("about_me", json!({"entries":["A1"]})).1["items"][0].get("refs"), None);
+    let cite = entry(external_page, "A1")["refs"][0].clone();
+    assert_eq!(cite["kind"], "observation");
+    let excerpt = home("context_reference", cite.clone()).1;
+    assert_eq!(excerpt["excerpt"], "SYNTHETIC-A1");
+    assert_eq!(mcp_call("context_reference", cite)["structuredContent"], excerpt);
+    assert!(excerpt["refs"][0]["revision_fingerprint"].is_string());
+    let thread = home("work_thread", json!({"id":"thread:A1"})).1;
+    assert_eq!(thread["blocks"].as_array().unwrap().len(), 1);
+    assert_eq!(thread, mcp_call("work_thread", json!({"id":"thread:A1"}))["structuredContent"]);
+    assert_eq!(item_ids(&home("work_threads", json!({})).1).len(), 4);
+    let coldstart = home("coldstart", json!({})).1;
+    assert_eq!(coldstart["state"], "preliminary");
+    assert_eq!(coldstart["sources"].as_array().unwrap().len(), 2);
+
+    let config = json!({
+        "version":1,
+        "providers":[{"provider_id":"synthetic","name":"Synthetic","api":"openai-chat",
+            "base_url":"http://127.0.0.1:1/v1","destination":"on_device","enabled":true}],
+        "models":[{"provider_id":"synthetic","model_id":"synthetic"}],
+        "roles":[{"role":"agent_chat","model":{"provider_id":"synthetic","model_id":"synthetic"}}]
+    });
+    assert_eq!(call(&socket, "/local/models", json!({"action":"save","config":config})).0, 200);
+    let (status, pi) = call(&socket, "/local/pi/start", json!({"run_id":"synthetic-memory","sources":[shared]}));
+    assert_eq!(status, 200, "{pi}");
+    let token = pi["token"].as_str().unwrap();
+    let (status, pi_page) = bearer_call(&socket, token, "/v1/about_me", &json!({"level":"evidence"}));
+    assert_eq!(status, 200, "{pi_page}");
+    assert_eq!(item_ids(&pi_page).len(), 2);
+    assert_eq!(entry(&pi_page, "A1"), entry(external_page, "A1"));
+    assert_eq!(bearer_call(&socket, token, "/v1/correct", &json!({"target":"A1","text":"SYNTHETIC"})).0, 403);
+    assert_eq!(call(&socket, "/local/pi/stop", json!({})).0, 200);
+
+    let page_one = mcp_call("about_me", json!({"limit":1}));
+    let cursor = page_one["structuredContent"]["next_cursor"].clone();
+    assert!(cursor.is_string());
+    let continuation = json!({"limit":1,"cursor":cursor});
+    assert_eq!(home("about_me", continuation.clone()).0, 400);
+    let next = mcp_call("about_me", continuation.clone());
+    assert_eq!(next["isError"], false, "{next}");
+    {
+        let store = service.store.lock().unwrap();
+        publish_memory(&store, &worker, &shared, &date, start + 5*HOUR, "A5", Audience::External);
+        store.update_scope(&external.client_id, &ClientScope {
+            sources: vec![shared.clone()], writes: vec!["audience".into()], ..ClientScope::unbounded()
+        }).unwrap();
+    };
+    let first_id = page_one["structuredContent"]["items"][0]["id"].as_str().unwrap();
+    let expected = external_ids.iter().copied()
+        .skip_while(|id| *id != first_id).skip(1).filter(|id| *id != "A2")
+        .take(1).collect::<Vec<_>>();
+    let next = mcp_call("about_me", continuation);
+    assert_eq!(item_ids(&next["structuredContent"]), expected);
+    assert_eq!(mcp_call("correct", json!({"target":"A1","text":"SYNTHETIC not authorized"}))["isError"], true);
+    assert_eq!(mcp_call("audience", json!({"target":"A1","level":"self"}))["isError"], false);
+    assert_eq!(mcp_call("audience", json!({"target":"A1","level":"external"}))["isError"], true);
+    assert_eq!(entry(&home("about_me", json!({})).1, "A1")["audience"], "self");
+    assert_eq!(mcp_call("about_me", json!({"entries":["A1"]}))["structuredContent"], json!({"items":[],"next_cursor":null}));
+    assert_eq!(home("note", json!({"kind":"statement","content":"SYNTHETIC private self note","target":"A1"})).0, 200);
+    assert_eq!(call(&socket, "/local/clients", json!({"name":"SYNTHETIC invalid","context_writes":["memory"]})).0, 400);
+    let (status, granted) = call(&socket, "/local/clients",
+        json!({"name":"SYNTHETIC note writer","context_writes":["note"]}));
+    assert_eq!(status, 200, "{granted}");
+    let grant_token = granted["token"].as_str().unwrap();
+    assert_eq!(bearer_call(&socket, grant_token, "/local/clients",
+        &json!({"name":"SYNTHETIC scope escalation","context_writes":["correct"]})).0, 403);
+    assert_eq!(bearer_call(&socket, grant_token, "/v1/note",
+        &json!({"kind":"statement","content":"SYNTHETIC approved note"})).0, 200);
+    assert_eq!(bearer_call(&socket, grant_token, "/v1/note",
+        &json!({"kind":"statement","content":"SYNTHETIC hidden note","target":"A1"})).0, 403);
+    assert_eq!(call(&socket, "/local/clients/revoke", json!({"client_id":granted["client_id"]})).0, 200);
+    assert_eq!(bearer_call(&socket, grant_token, "/v1/note",
+        &json!({"kind":"statement","content":"SYNTHETIC revoked note"})).0, 401);
+    assert_eq!(home("correct", json!({"target":"A1","text":"SYNTHETIC pinned wording"})).0, 200);
+    let (status, reverted) = home("undo", json!({"change_note":initial_change}));
+    assert_eq!(status, 200, "{reverted}");
+    assert!(!reverted["restored"].as_array().unwrap().iter().any(|row| row["id"] == "A1"));
+    let updated = entry(&home("about_me", json!({"level":"evidence"})).1, "A1");
+    assert_eq!(updated["status"], "corrected");
+    assert_eq!(updated["line"], "SYNTHETIC pinned wording");
+    assert_eq!(home("context_reference", updated["refs"][0].clone()).1["excerpt"], updated["line"]);
+    assert_eq!(mcp_call("context_reference", updated["refs"][0].clone())["structuredContent"]["status"], "unavailable");
+    assert_eq!(home("deny", json!({"target":"A1"})).0, 200);
+    assert_eq!(home("about_me", json!({"entries":["A1"]})).1, json!({"items":[],"next_cursor":null}));
+
+    let store = service.store.lock().unwrap();
+    let unredacted: i64 = store.raw_db().scalar(
+        "SELECT COUNT(*) FROM access_log WHERE tool IN ('note','correct') AND params_json LIKE '%SYNTHETIC%'", &[],
+    ).unwrap();
+    assert_eq!(unredacted, 0);
+    store.set_source_status(&alternate, "revoked", None).unwrap();
+    drop(store);
+    assert_eq!(home("work_thread", json!({"id":"thread:A2"})).0, 404);
     service.stop();
 }

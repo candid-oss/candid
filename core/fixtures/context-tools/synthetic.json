@@ -11,6 +11,7 @@
     {"action": "about_me", "entries": ["A2"], "level": "line"},
     {"action": "collaboration_profile"},
     {"action": "context_search", "q": "synthetic"},
+    {"action": "context_reference", "id": "synthetic-event", "kind": "screen.text", "revision": 1},
     {"action": "attention"},
     {"action": "ledger", "date": "today"},
     {"action": "coldstart"}

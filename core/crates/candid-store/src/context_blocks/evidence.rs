@@ -4,6 +4,7 @@ use crate::{
     query::core::ClientContext,
     ClientScope, TimelineStore,
 };
+use rusqlite::Row;
 use serde_json::{json, Value};
 
 struct Event {
@@ -116,26 +117,13 @@ impl TimelineStore {
         };
         let mut departure = None;
         let mut covered = BTreeMap::new();
-        let (messages, excerpts) = self.context_curated(window, &ctx)?;
+        let (messages, excerpts) = self.context_curated(Some(window), None, &ctx)?;
         for entry in messages.iter().chain(&excerpts) {
             for id in &entry.raw_event_ids {
                 covered.insert(id.clone(), entry.reference.kind.as_str());
             }
         }
-        let rows = self.db.query(&sql, &args, |r| Event {
-            id: r.text(0),
-            source_id: r.text(1),
-            source_kind: r.text(2),
-            kind: r.text(3),
-            start: r.int(4),
-            end: r.opt_int(5),
-            uncertainty: r.opt_int(6).unwrap_or(0).max(0) as u64,
-            actor: r.text(7),
-            thread: r.opt_text(8),
-            parent: r.opt_text(9),
-            url: r.opt_text(10),
-            payload: serde_json::from_str(&r.text(11)).unwrap_or_default(),
-        })?;
+        let rows = self.db.query(&sql, &args, event_row)?;
         for row in rows {
             match row.kind.as_str() {
                 "coverage.gap" if row.source_kind == "mac.desktop" => {
@@ -356,16 +344,22 @@ impl TimelineStore {
 
     fn context_curated(
         &self,
-        window: TimeRange,
+        window: Option<TimeRange>,
+        target: Option<(&str, &str)>,
         ctx: &ClientContext,
     ) -> Result<(Vec<Evidence>, Vec<Evidence>)> {
         let mut messages = Vec::new();
         let mut excerpts = Vec::new();
-        let args = &[int(window.start_ms), int(window.end_ms)];
+        let filter = |kind, key, at| match (target, window) {
+            (Some((found, id)), _) if found == kind => (format!("{key}=?"), vec![text(id)]),
+            (_, Some(window)) => (format!("{at}>=? AND {at}<?"), vec![int(window.start_ms), int(window.end_ms)]),
+            _ => ("0".into(), vec![]),
+        };
+        let (message_filter, args) = filter("message", "m.message_id", "m.sent_ms");
         for (id, at, actor, sender, body, conv, kind) in self.db.query(
-            "SELECT m.message_id,m.sent_ms,m.actor,m.sender,m.text,m.conversation_id,c.kind FROM messages m JOIN conversations c USING(conversation_id)
-             WHERE m.sent_ms>=? AND m.sent_ms<? AND c.kind<>'meeting' ORDER BY m.sent_ms,m.message_id",
-            args, |r| (r.text(0),r.int(1),r.text(2),r.opt_text(3),r.text(4),r.text(5),r.text(6))
+            &format!("SELECT m.message_id,m.sent_ms,m.actor,m.sender,m.text,m.conversation_id,c.kind FROM messages m JOIN conversations c USING(conversation_id)
+             WHERE ({message_filter}) AND c.kind<>'meeting' ORDER BY m.sent_ms,m.message_id"),
+            &args, |r| (r.text(0),r.int(1),r.text(2),r.opt_text(3),r.text(4),r.text(5),r.text(6))
         )? {
             let deps = self.context_curated_sources("message_sources","message_id",&id)?;
             if deps.is_empty() || self.context_event_ids(ctx,&deps,false)? != deps { continue; }
@@ -392,9 +386,10 @@ impl TimelineStore {
                 raw_event_ids:deps,
             });
         }
+        let (excerpt_filter, args) = filter("excerpt", "excerpt_id", "start_ms");
         for (id, at, title, url, body) in self.db.query(
-            "SELECT excerpt_id,start_ms,title,url,text FROM excerpts WHERE start_ms>=? AND start_ms<? ORDER BY start_ms,excerpt_id",
-            args, |r| (r.text(0),r.int(1),r.opt_text(2),r.opt_text(3),r.text(4))
+            &format!("SELECT excerpt_id,start_ms,title,url,text FROM excerpts WHERE {excerpt_filter} ORDER BY start_ms,excerpt_id"),
+            &args, |r| (r.text(0),r.int(1),r.opt_text(2),r.opt_text(3),r.text(4))
         )? {
             let deps = self.context_curated_sources("excerpt_sources","excerpt_id",&id)?;
             if deps.is_empty() || self.context_event_ids(ctx,&deps,false)? != deps { continue; }
@@ -407,6 +402,81 @@ impl TimelineStore {
             });
         }
         Ok((messages, excerpts))
+    }
+
+    /// Opens an exact retained revision using the same current evidence and dependencies as block
+    /// construction. Missing, out-of-scope and replaced sources all use the same wire result.
+    pub(crate) fn context_fingerprinted_evidence(
+        &self, id: &str, kind: &str, revision: i64, fingerprint: &str,
+        span: Option<&EvidenceSpan>, client: &str,
+    ) -> Result<Option<Value>> {
+        if fingerprint.len() != 64 || !fingerprint.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Ok(None);
+        }
+        let snapshot = self.db.conn.unchecked_transaction()
+            .map_err(|err| crate::TimelineError::Database(err.to_string()))?;
+        let resolve = || {
+            let Some((ctx, false)) = self.load_client(client)? else { return Ok(None) };
+            if matches!(kind, "message" | "excerpt") {
+                let (messages, excerpts) = self.context_curated(None, Some((kind, id)), &ctx)?;
+                let found = messages.into_iter().chain(excerpts).next().filter(|e|
+                    revision == 1 && span.is_none() && e.reference.revision == fingerprint
+                );
+                let Some(found) = found else { return Ok(None) };
+                let body = if kind == "message" {
+                    self.db.first("SELECT text FROM messages WHERE message_id=?", &[text(id)], |r| r.text(0))?
+                } else {
+                    self.db.first("SELECT text FROM excerpts WHERE excerpt_id=?", &[text(id)], |r| r.text(0))?
+                };
+                let Occurrence::Point {at_ms, ..} = found.occurrence else { return Ok(None) };
+                return Ok(Some(json!({"status":"available", "source":found.source, "time":at_ms,
+                    "excerpt":body.map(|s| s.chars().take(1200).collect::<String>())})));
+            }
+
+            let deps = self.context_curated_sources("events", "event_id", id)?;
+            if deps.is_empty() || self.context_event_ids(&ctx, &deps, false)? != deps {
+                return Ok(None);
+            }
+            let row = self.db.first(
+                &format!("SELECT {EVENT_COLUMNS} FROM events e JOIN sources s USING(source_id)
+                    WHERE e.event_id=? AND e.kind=? AND e.start_ms IS NOT NULL AND e.time_basis<>'imported'
+                    AND COALESCE(json_extract(e.payload_json,'$.native_hidden'),0)=0"),
+                &[text(id), text(kind)], event_row,
+            )?;
+            let Some(row) = row else { return Ok(None) };
+            let numbered_revision = row.payload["revision"].as_i64().filter(|&n| n > 0).unwrap_or(1);
+            let at = row.start;
+            if revision != numbered_revision { return Ok(None); }
+            let Some(evidence) = self.context_raw_evidence(row, &ctx)? else { return Ok(None) };
+            if evidence.reference.revision != fingerprint {
+                return Ok(None);
+            }
+            let mut time = at;
+            let fields = match (span, evidence.reference.span.as_ref()) {
+                (None, None) => self.paragraphs(&[id.into()], &ctx, None)?.into_iter()
+                    .take(3).map(|r| r.text).collect::<Vec<_>>(),
+                (Some(EvidenceSpan::AudioMs {start, end}), Some(EvidenceSpan::AudioMs {start: from, end: to}))
+                    if from <= start && start < end && end <= to => {
+                        time = at.saturating_add(i64::try_from(start - from).unwrap_or(i64::MAX));
+                        // The transcript belongs to the whole segment. A clipped reference can
+                        // identify the time interval but cannot present the full transcript.
+                        if (start, end) == (from, to) {
+                            self.paragraphs(&[id.into()], &ctx, Some(&vec!["transcript".into()]))?
+                                .into_iter().map(|r| r.text).collect()
+                        } else { vec![] }
+                    }
+                _ => return Ok(None),
+            };
+            let mut summary = self.summaries(&[id.into()], &ctx)?;
+            let Some(summary) = summary.remove(id) else { return Ok(None) };
+            let title = summary.title.or_else(|| summary.app.and_then(|app| app.name));
+            let excerpt: String = fields.join("\n\n").chars().take(1200).collect();
+            Ok(Some(json!({"status":"available", "source":evidence.source, "time":time,
+                "title": title, "excerpt": (!excerpt.is_empty()).then_some(excerpt)})))
+        };
+        let result = resolve();
+        snapshot.commit().map_err(|err| crate::TimelineError::Database(err.to_string()))?;
+        result
     }
 
     fn context_curated_sources(
@@ -526,5 +596,22 @@ fn source_kind(event: &str, source: &str) -> &'static str {
         "app.focus" | "window.focus" | "screen.text" => "screen",
         _ if source == "mac.desktop" => "screen",
         _ => "event",
+    }
+}
+
+fn event_row(r: &Row) -> Event {
+    Event {
+        id: r.text(0),
+        source_id: r.text(1),
+        source_kind: r.text(2),
+        kind: r.text(3),
+        start: r.int(4),
+        end: r.opt_int(5),
+        uncertainty: r.opt_int(6).unwrap_or(0).max(0) as u64,
+        actor: r.text(7),
+        thread: r.opt_text(8),
+        parent: r.opt_text(9),
+        url: r.opt_text(10),
+        payload: serde_json::from_str(&r.text(11)).unwrap_or_default(),
     }
 }

@@ -1,5 +1,6 @@
 //! App-only bindings for core context projections (docs/specs/query.md#local-channel).
 
+use crate::catalog;
 use crate::http::{HttpRequest, HttpResponse};
 use crate::local::Core;
 use crate::router::{describe, lock, run_tool, store_error};
@@ -21,12 +22,15 @@ pub(crate) fn handle(core: &Core, request: &HttpRequest) -> HttpResponse {
         Err(error) => return store_error(&error),
     };
     let action = command.action();
-    match action {
-        // Both names reuse the scoped and audited /v1 query.
-        "ledger" | "day_blocks" => {
-            let args = serde_json::to_vec(command.args()).expect("JSON object serializes");
-            run_tool(&lock(&core.store), action, &args, &core.internal_client)
-        }
-        _ => HttpResponse::error(404, "unknown_tool", "当前版本没有提供这个上下文操作。"),
+    // ContextRequest includes the legacy person name. Its v2 relationship expansion
+    // is independent of the existing /v1/person interface.
+    if action == "person" || catalog::tool(action).is_none() {
+        return HttpResponse::error(404, "unknown_tool", "当前版本没有提供这个上下文操作。");
     }
+    let args = serde_json::to_vec(command.args()).expect("JSON object serializes");
+    let response = run_tool(&lock(&core.store), action, &args, &core.internal_client);
+    if command.writes() && response.status == 200 {
+        core.feed.announce("data");
+    }
+    response
 }

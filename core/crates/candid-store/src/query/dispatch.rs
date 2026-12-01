@@ -21,8 +21,8 @@ impl From<TimelineError> for ToolCallFailure {
 }
 
 /// Names of the query tools (timeline-v1 §5.2).
-pub const TOOL_NAMES: [&str; 25] =
-    ["day", "find", "person", "items", "conversations", "conversation", "evidence", "source_query", "records", "agent", "status", "overview", "search", "timeline", "context", "get_event", "episodes", "episode", "thread", "media", "usage", "energy_summary", "propose", "ledger", "day_blocks"];
+pub const TOOL_NAMES: [&str; 35] =
+    ["day", "find", "person", "items", "conversations", "conversation", "evidence", "source_query", "records", "agent", "status", "overview", "search", "timeline", "context", "get_event", "episodes", "episode", "thread", "media", "usage", "energy_summary", "propose", "ledger", "day_blocks", "work_threads", "work_thread", "about_me", "coldstart", "context_reference", "note", "deny", "correct", "undo", "audience"];
 
 /// The App's own read tools (internal client only, never listed in the catalog or MCP).
 pub const APP_TOOL_NAMES: [&str; 10] =
@@ -70,6 +70,10 @@ impl TimelineStore {
             }
         }
         if tool=="records" {let args:Value=decode(body)?;let id=args["id"].as_str().filter(|s|!s.is_empty()).ok_or_else(||TimelineError::InvalidInput("缺少修订编号".into()))?;return value(self.record_revision(id,client_id)?);}
+        if super::memory_context::available(tool) {
+            let request = super::context_tools::ContextRequest::from_tool(tool, decode(body)?)?;
+            return value(self.memory_context(&request, client_id)?);
+        }
         match tool {
             "day" => value(self.day(&decode(body)?, client_id)?),
             "day_blocks" => value(self.day_blocks_wire(&decode(body)?, client_id)?),

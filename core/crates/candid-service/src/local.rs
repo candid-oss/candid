@@ -296,6 +296,8 @@ struct NewClient {
     name: String,
     #[serde(default)]
     agents: Vec<String>,
+    #[serde(default)]
+    context_writes: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -782,6 +784,9 @@ impl Core {
                 Err(e) => store_error(&e),
             },
             ("POST", "/local/clients") => {
+                if request.headers.contains_key("authorization") {
+                    return HttpResponse::error(403, "internal_only", "登记许可只供 Candid App 使用。");
+                }
                 let req: NewClient = match decode(request, "登记访问方") {
                     Ok(r) => r,
                     Err(e) => return e,
@@ -793,8 +798,15 @@ impl Core {
                 if req.agents.iter().any(|a| !candid_store::agents::AGENTS.contains(&a.as_str())) {
                     return HttpResponse::error(400, "invalid_input", "不支持的 AI 会话来源。");
                 }
+                let supported = candid_store::context_tools::V17_FEEDBACK_ACTIONS;
+                if req.context_writes.iter().any(|write| !supported.contains(&write.as_str())) {
+                    return HttpResponse::error(400, "invalid_input", "不支持的上下文写权限。");
+                }
                 let mut scope = crate::serve::default_scope();
                 scope.agents = req.agents;
+                scope.writes = req.context_writes;
+                scope.writes.sort_unstable();
+                scope.writes.dedup();
                 let reg = match lock(&self.store).register_client(name, "mcp", &scope, None) {
                     Ok(r) => r,
                     Err(e) => return store_error(&e),

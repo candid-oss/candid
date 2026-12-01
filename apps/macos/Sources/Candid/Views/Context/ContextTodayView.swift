@@ -319,7 +319,7 @@ private struct ContextThreadDetail: View {
                     HairlineDivider()
                     Text(ContextDates.timestamp(block.start), format: .dateTime.month().day().hour().minute())
                         .typography(.secondary, digits: true).foregroundStyle(.secondary)
-                    Text(block.main).typography(.headline)
+                    if let main = block.main { Text(main).typography(.headline) }
                     if !block.refs.isEmpty {
                         DisclosureRow(L("查看依据")) {
                             ContextEvidenceList(refs: block.refs, access: evidence, openReview: openReview)

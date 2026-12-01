@@ -106,7 +106,14 @@ pub fn run(pack: &Path, exp_path: &Path, out: &Path) {
         let id = model.as_str().unwrap();
         roles.push(json!({"role": role, "model": {"provider_id": "lab", "model_id": id}, "fallback_json": [], "limits_json": {"timeout_ms": 120000, "max_output_tokens": 4096}}));
         if !models.iter().any(|m| m["model_id"] == id) {
-            models.push(json!({"provider_id": "lab", "model_id": id, "modalities_json": ["text", "image"]}));
+            let metadata = &exp["models"][id];
+            let mut model = json!({"provider_id": "lab", "model_id": id, "modalities_json": ["text", "image"]});
+            for field in ["context_window", "cost_json"] {
+                if let Some(value) = metadata.get(field) {
+                    model[field] = value.clone();
+                }
+            }
+            models.push(model);
         }
     }
     // `remote`: the provider looks like a remote service to the store (not 127.0.0.1/localhost), so remote-only
@@ -117,6 +124,10 @@ pub fn run(pack: &Path, exp_path: &Path, out: &Path) {
         "provider_id": "lab", "name": "lab", "api": "openai-chat", "base_url": format!("http://{host}:{port}/v1"),
         "destination": "self_hosted", "enabled": true, "headers_json": {}}]});
     store.model_command(&json!({"action": "save", "config": config})).expect("save model config");
+    if let Some(limit) = exp.get("limit_usd") {
+        store.model_command(&json!({"action": "set_budget", "limit_usd": limit}))
+            .expect("set the core's global daily limit_usd (requires the E1 budget API)");
+    }
 
     if remote {
         let mut automation = serde_json::to_value(store.automation_config().unwrap()).unwrap();
@@ -222,6 +233,11 @@ pub fn run(pack: &Path, exp_path: &Path, out: &Path) {
     eprintln!("settled after {ticks} ticks in {:.0}s", t2.elapsed().as_secs_f64());
     let s = shared.lock().unwrap();
     let dump = crate::dump::dump(&s, from, until);
+    for (state, count) in dump["jobs"].as_object().into_iter().flatten() {
+        if state.ends_with("queued waiting_global_budget") || state.ends_with("queued waiting_global_budget_cost_unknown") {
+            eprintln!("{count} jobs still waiting: {state}");
+        }
+    }
     std::fs::write(out.join("dump.json"), serde_json::to_string_pretty(&dump).unwrap()).unwrap();
     std::fs::write(out.join("report.md"), crate::dump::report(&dump, &out.join("calls.jsonl"))).unwrap();
     eprintln!("wrote {}", out.display());
