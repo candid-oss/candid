@@ -26,27 +26,26 @@
 //! | `/local/pi/*`, agent tools | the attached Pi agent: run start/stop, model gateway, in-store writes ([`crate::pi`]) |
 
 use crate::catalog;
-use crate::http::{read_request, write_response, HttpRequest, HttpResponse, MAX_BODY};
+use crate::http::{read_request, write_response, Conn, HttpRequest, HttpResponse, MAX_BODY};
 use crate::router::{bearer, lock, run_tool, store_error, SharedStore};
 use candid_store::{IngestBatch, SourcePolicy, TimelineStore, APP_TOOL_NAMES};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::io::Write;
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
-use std::os::unix::io::AsRawFd;
-use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
-use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
+
+mod feed;
+mod memory_pressure;
+mod unix;
+
+pub use feed::Feed;
+pub use memory_pressure::release_memory;
+pub use unix::{bind_private, default_socket, local_request, LocalServer, MAX_SOCKET_PATH};
 
 /// Name of the App's internal client.
 pub const APP_CLIENT_NAME: &str = "Candid App";
-/// Longest socket path macOS accepts is 103 bytes; keep a margin.
-pub const MAX_SOCKET_PATH: usize = 100;
-const MAX_SUBSCRIBERS: usize = 8;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Verification {
@@ -94,72 +93,6 @@ impl Default for SyncStatus {
             capture_mode: "ledger".into(),
             cutover: None,
             cutover_error: None,
-        }
-    }
-}
-
-/// Subscribers of `GET /local/events`. A subscriber that cannot take a line within a second is dropped.
-/// Publishing `data` or `power` also wakes the background thread ([`crate::background`]); the thread itself
-/// announces without waking.
-#[derive(Default)]
-pub struct Feed {
-    subscribers: Mutex<Vec<UnixStream>>,
-    seq: AtomicU64,
-    wake: Arc<crate::background::Wake>,
-}
-
-impl Feed {
-    fn line(&self, kind: &str) -> Vec<u8> {
-        let seq = self.seq.fetch_add(1, Ordering::SeqCst) + 1;
-        let mut out = serde_json::to_vec(&json!({"type": kind, "seq": seq})).unwrap_or_default();
-        out.push(b'\n');
-        out
-    }
-
-    fn subscribe(&self, mut stream: UnixStream) {
-        let mut subs = self.subscribers.lock().unwrap_or_else(|p| p.into_inner());
-        if subs.len() >= MAX_SUBSCRIBERS {
-            write_response(&mut stream, &HttpResponse::error(503, "busy", "订阅数已满。"));
-            return;
-        }
-        let _ = stream.set_write_timeout(Some(Duration::from_secs(1)));
-        let head = b"HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nCache-Control: no-store\r\nConnection: keep-alive\r\n\r\n";
-        let hello = self.line("hello");
-        if stream.write_all(head).and_then(|_| stream.write_all(&hello)).and_then(|_| stream.flush()).is_ok() {
-            subs.push(stream);
-        }
-    }
-
-    /// Sends `{"type": kind, "seq": n}` to every subscriber; `data` wakes the background thread and `power` makes it
-    /// look at waiting jobs again.
-    pub fn publish(&self, kind: &str) {
-        match kind {
-            "data" => self.wake.wake(),
-            "power" => self.wake.invalidate(),
-            _ => {}
-        }
-        self.announce(kind);
-    }
-
-    /// The background thread's wake signal.
-    pub fn wake(&self) -> &Arc<crate::background::Wake> {
-        &self.wake
-    }
-
-    /// Sends `{"type": kind, "seq": n}` without waking anything (the background thread reporting its own work).
-    pub fn announce(&self, kind: &str) {
-        let line = self.line(kind);
-        let mut subs = self.subscribers.lock().unwrap_or_else(|p| p.into_inner());
-        subs.retain_mut(|s| s.write_all(&line).and_then(|_| s.flush()).is_ok());
-    }
-
-    pub fn subscriber_count(&self) -> usize {
-        self.subscribers.lock().map(|s| s.len()).unwrap_or(0)
-    }
-
-    pub fn close_all(&self) {
-        for s in self.subscribers.lock().unwrap_or_else(|p| p.into_inner()).drain(..) {
-            let _ = s.shutdown(std::net::Shutdown::Both);
         }
     }
 }
@@ -256,19 +189,6 @@ impl Core {
     }
 }
 
-/// Returns memory freed by a mirroring pass or a verification to the system, so the idle helper does not keep the
-/// first sync's peak (macOS keeps freed pages in the malloc zones otherwise).
-pub fn release_memory() {
-    #[cfg(target_os = "macos")]
-    {
-        extern "C" {
-            fn malloc_zone_pressure_relief(zone: *mut std::ffi::c_void, goal: usize) -> usize;
-        }
-        // SAFETY: a null zone means all zones; goal 0 means as much as possible.
-        unsafe { malloc_zone_pressure_relief(std::ptr::null_mut(), 0) };
-    }
-}
-
 pub(crate) fn now_ms() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
 }
@@ -328,7 +248,7 @@ impl Core {
     /// Wakes the background thread and has it look at waiting jobs again. For changes outside the library (power
     /// state, authorization, an explicit request); writes to the library wake it on their own.
     pub fn wake_background(&self) {
-        self.feed.wake.invalidate();
+        self.feed.wake().invalidate();
     }
 
     pub fn status(&self) -> SyncStatus {
@@ -1031,7 +951,7 @@ fn register_source_once(store: &TimelineStore, kind: &str, name: &str, policy: &
 }
 
 /// Serves one accepted connection.
-fn serve_connection(core: &Core, mut stream: UnixStream) {
+fn serve_connection(core: &Core, mut stream: impl Conn + Send + 'static) {
     let request = match read_request(&mut stream) {
         None => return,
         Some(Ok(r)) => r,
@@ -1039,142 +959,10 @@ fn serve_connection(core: &Core, mut stream: UnixStream) {
     };
     if request.path.split('?').next() == Some("/local/events") && request.method == "GET"
         && !crate::pi_memory::is_memory_token(&bearer(&request)) {
-        let _ = stream.set_read_timeout(None);
+        let _ = stream.read_timeout(None);
         core.feed.subscribe(stream);
         return;
     }
     let response = core.handle(&request);
     write_response(&mut stream, &response);
-}
-
-/// Creates the socket's directory 0700 when missing and refuses a directory others can write or another user owns.
-fn private_parent(path: &Path) -> std::io::Result<()> {
-    let dir = path.parent().unwrap_or(Path::new("."));
-    if !dir.exists() {
-        std::fs::create_dir_all(dir)?;
-        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
-        return Ok(());
-    }
-    let meta = std::fs::metadata(dir)?;
-    // SAFETY: getuid has no preconditions.
-    let uid = unsafe { libc::getuid() };
-    if meta.uid() != uid {
-        return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, format!("{} 不属于当前用户", dir.display())));
-    }
-    if meta.mode() & 0o077 != 0 {
-        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
-    }
-    Ok(())
-}
-
-/// Binds the socket 0600. A socket file nobody answers on is stale and replaced; a live one means another core is
-/// running (`AddrInUse`).
-pub fn bind_private(path: &Path) -> std::io::Result<UnixListener> {
-    if path.as_os_str().len() > MAX_SOCKET_PATH {
-        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, format!("套接字路径过长（{} 字节）", path.as_os_str().len())));
-    }
-    private_parent(path)?;
-    if std::fs::symlink_metadata(path).is_ok() {
-        if UnixStream::connect(path).is_ok() {
-            return Err(std::io::Error::new(std::io::ErrorKind::AddrInUse, "另一个核心进程正在运行"));
-        }
-        std::fs::remove_file(path)?;
-    }
-    // No umask juggling (it is process-wide): the directory is already 0700, so nobody else can reach the socket in
-    // the moment before it is narrowed to 0600.
-    let listener = UnixListener::bind(path)?;
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
-    Ok(listener)
-}
-
-/// The Unix-socket server: one accept thread and a fixed pool of workers.
-pub struct LocalServer {
-    pub path: PathBuf,
-    stop: Arc<AtomicBool>,
-    accept: Option<JoinHandle<()>>,
-    workers: Vec<JoinHandle<()>>,
-    inode: u64,
-}
-
-impl LocalServer {
-    pub fn start(listener: UnixListener, path: &Path, workers: usize, core: Arc<Core>) -> std::io::Result<LocalServer> {
-        let inode = std::fs::metadata(path).map(|m| m.ino()).unwrap_or(0);
-        let stop = Arc::new(AtomicBool::new(false));
-        let (tx, rx) = mpsc::channel::<UnixStream>();
-        let rx = Arc::new(Mutex::new(rx));
-        let mut pool = Vec::new();
-        for i in 0..workers.max(1) {
-            let (rx, core) = (rx.clone(), core.clone());
-            pool.push(std::thread::Builder::new().name(format!("candid-local-{i}")).spawn(move || loop {
-                let next = rx.lock().map(|r| r.recv());
-                match next {
-                    Ok(Ok(stream)) => serve_connection(&core, stream),
-                    _ => break,
-                }
-            })?);
-        }
-        let stop_flag = stop.clone();
-        // Waits in poll(2) with a timeout rather than a blocking accept: a stop must not depend on reaching the socket
-        // file, which may already be gone (a deleted run directory) when the App goes away.
-        let fd = listener.as_raw_fd();
-        let accept = std::thread::Builder::new().name("candid-local-accept".into()).spawn(move || {
-            while !stop_flag.load(Ordering::SeqCst) {
-                let mut pfd = libc::pollfd { fd, events: libc::POLLIN, revents: 0 };
-                // SAFETY: one valid pollfd for the listener, which this thread owns.
-                let ready = unsafe { libc::poll(&mut pfd, 1, 500) };
-                if ready <= 0 || stop_flag.load(Ordering::SeqCst) {
-                    continue;
-                }
-                if let Ok((s, _)) = listener.accept() {
-                    if tx.send(s).is_err() {
-                        break;
-                    }
-                }
-            }
-        })?;
-        Ok(LocalServer { path: path.to_path_buf(), stop, accept: Some(accept), workers: pool, inode })
-    }
-
-    /// Stops accepting, finishes running requests and removes the socket file if it is still ours.
-    pub fn stop(&mut self) {
-        if self.stop.swap(true, Ordering::SeqCst) {
-            return;
-        }
-        let _ = UnixStream::connect(&self.path); // wakes the accept loop at once when the file is still there
-        if let Some(a) = self.accept.take() {
-            let _ = a.join();
-        }
-        for w in self.workers.drain(..) {
-            let _ = w.join();
-        }
-        if std::fs::metadata(&self.path).map(|m| m.ino()).ok() == Some(self.inode) {
-            let _ = std::fs::remove_file(&self.path);
-        }
-    }
-}
-
-impl Drop for LocalServer {
-    fn drop(&mut self) {
-        self.stop();
-    }
-}
-
-/// A minimal client for the local channel (tests and scripts; the App has its own in Swift).
-pub fn local_request(socket: &Path, method: &str, path: &str, body: &[u8]) -> std::io::Result<(u16, Vec<u8>)> {
-    use std::io::Read;
-    let mut s = UnixStream::connect(socket)?;
-    s.set_read_timeout(Some(Duration::from_secs(120)))?;
-    let head = format!("{method} {path} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
-    s.write_all(head.as_bytes())?;
-    s.write_all(body)?;
-    let mut raw = Vec::new();
-    s.read_to_end(&mut raw)?;
-    let split = raw.windows(4).position(|w| w == b"\r\n\r\n").ok_or_else(|| std::io::Error::other("bad response"))?;
-    let status = String::from_utf8_lossy(&raw[..split]).split(' ').nth(1).and_then(|v| v.parse().ok()).unwrap_or(0);
-    Ok((status, raw[split + 4..].to_vec()))
-}
-
-/// The default socket for a run directory.
-pub fn default_socket(run_dir: &Path) -> PathBuf {
-    run_dir.join("core.sock")
 }

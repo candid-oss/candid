@@ -16,6 +16,8 @@ The Rust core owns the timeline: storage, ingest, queries, permissions and audit
 
 Dependencies are MIT/Apache-2.0 compatible (plus ISC, BSD, Zlib, Unicode-3.0, CDLA-Permissive-2.0 and unmodified MPL-2.0 `option-ext`). SQLite is bundled.
 
+The App channel routes requests and publishes changes independently of the transport. The Unix adapter owns socket permissions, acceptance and shutdown. The CLI's process watcher owns the OS-specific parent exit and signal handling.
+
 ## Build and test
 
 Requires Rust 1.88+. Run from `core/`:
@@ -83,6 +85,8 @@ Rust 核心负责时间线的一切：存储、入库、查询、权限与审计
 | `candid-connectors` | 采集型连接器（本机「邮件」数据、IMAP），只经入库接口写入 |
 | `candid-metrics` | 基于合成样例或只读时间线的离线每日指标 |
 | `candid-cli` | `candid` 命令，含 `serve` |
+
+App 本地通道的请求分发和变更推送共用一套实现。Unix 适配器持有套接字，负责权限、接收连接和关闭。命令行的进程监视模块负责系统信号与父进程退出。
 
 **构建与测试**（需 Rust 1.88+，在 `core/` 下执行）：`cargo build --release -p candid-cli`、`cargo test --workspace`。部分服务测试使用仓库根目录 `data/` 下的公开语音样例，缺失时跳过，获取方式见 [services/voice](../services/voice/README.md)。
 

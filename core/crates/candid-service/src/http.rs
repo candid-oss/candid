@@ -146,18 +146,6 @@ impl Conn for TcpStream {
     }
 }
 
-impl Conn for std::os::unix::net::UnixStream {
-    fn read_timeout(&self, t: Option<Duration>) -> std::io::Result<()> {
-        self.set_read_timeout(t)
-    }
-    fn write_timeout(&self, t: Option<Duration>) -> std::io::Result<()> {
-        self.set_write_timeout(t)
-    }
-    fn close(&self) {
-        let _ = self.shutdown(Shutdown::Both);
-    }
-}
-
 /// Reads one request within [`CONNECTION_DEADLINE`]. `None`: the client went away or never finished; `Err`: a
 /// response to send instead (malformed or too large).
 pub fn read_request<S: Conn>(stream: &mut S) -> Option<Result<HttpRequest, HttpResponse>> {
