@@ -143,30 +143,24 @@ final class FakeAgenda: SystemAgenda, @unchecked Sendable {
         #expect(groups.tomorrow == 1)
     }
 
-    @Test func narrowLayoutSwitchesToChatOnAskAndMarksUnreadAnswers() async {
-        #expect(!AIPageLayout.isSplit(899) && AIPageLayout.isSplit(900))
+    @Test func askingFromTheAgendaAttachesOneContextItemToTheConversation() async {
         let agent = FakeChatAgent()
         agent.script = [.assistantMessage("好的。"), .settled(aborted: false)]
         let model = AIPageModel(agenda: FakeAgenda(), channel: { nil }, agent: agent, store: AIConversationStore(directory: Self.folder("layout")),
                                 now: { Self.noon }, remoteAllowed: { false }, mediaList: { [] })
         let item = AIContextItem(id: "event:1", kind: "日程", title: "14:00 报价")
-        model.isSplit = true
         model.ask(item)
-        #expect(model.tab == .today, "both columns are visible: nothing to switch")
         #expect(model.context == [item])
         model.ask(item)
         #expect(model.context.count == 1, "the same item is not added twice")
 
-        model.isSplit = false
         model.removeContext(item)
+        #expect(model.context.isEmpty)
         model.ask(item)
-        #expect(model.tab == .chat)
         model.draft = "会前要点"
-        model.show(.today)
         await model.send()
-        #expect(model.chatUnread, "an answer while 今天 is shown gets the dot")
-        model.show(.chat)
-        #expect(!model.chatUnread)
+        #expect(model.conversation.messages.first?.context == [item])
+        #expect(model.conversation.messages.last?.text == "好的。")
     }
 
     @Test func toolResultsBecomeWriteAndProposalCards() {
@@ -458,7 +452,7 @@ final class FakeAgenda: SystemAgenda, @unchecked Sendable {
 
         // A skill that needs input runs with what the user writes.
         await model.runSkill(skills[1])
-        #expect(model.pendingSkill != nil && model.tab == .chat)
+        #expect(model.pendingSkill?.id == "references-replies")
         model.draft = "怎么回复请假"
         await model.send()
         #expect(agent.prompts.last?.contains("用户补充：怎么回复请假") == true && model.isRunning(.skill("references-replies")))
@@ -728,10 +722,9 @@ final class FakeAgenda: SystemAgenda, @unchecked Sendable {
     await model.newConversation()
     await model.open(model.history.first { $0.title.hasPrefix("14:00") } ?? model.history[0])
     _ = NSApplication.shared
-    let session = DesktopSession(dataRoot: root.appendingPathComponent("session"))
-    for (name, width) in [("split", 1180.0), ("narrow", 760.0), ("skills", 1180.0), ("history", 1180.0)] {
+    for (name, width) in [("today", 1180.0), ("narrow", 760.0), ("skills", 1180.0), ("history", 1180.0)] {
         for dark in [false, true] {
-            let content = AIHomeView(session: session, model: model, showingSkills: name == "skills", showingHistory: name == "history")
+            let content = AIHomeView(model: model, showingSkills: name == "skills", showingHistory: name == "history")
                 .frame(width: width, height: 820)
                 .environment(\.colorScheme, dark ? .dark : .light)
                 .background(dark ? Color.black : Color(white: 0.95))
@@ -750,5 +743,4 @@ final class FakeAgenda: SystemAgenda, @unchecked Sendable {
             window.close()
         }
     }
-    #expect(model.isSplit, "the last render was wide")
 }

@@ -1,27 +1,27 @@
 import SwiftUI
 import CandidLocalization
 
-/// The AI page's left column 「今天」 (agent-platform-v1 §4.2, mockup ④): 日程, 提醒, 待你处理, 回顾, and a footer line for
-/// jobs. Agenda items are read-only context; the agent proposes changes for the user to approve.
+/// The agenda, reminders, proposals, and daily review shown on Today.
 struct AITodayColumn: View {
     @Bindable var model: AIPageModel
-    @ViewState private var jobsOpen = false
     @ViewState private var reviewOpen = false
+    @ViewState private var jobsOpen = false
+    @ViewState private var workflows = WorkflowControlModel()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VStack(spacing: 0) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Space.s) {
-                    scheduleCard
-                    remindersCard
-                    waitingCard
-                    reviewCard
-                    if let problem = model.problems["core"] { InlineMessage(kind: .error, text: problem) }
-                }
-                .padding(.bottom, Space.s)
-            }
-            .scrollIndicators(.hidden)
+        VStack(alignment: .leading, spacing: Space.s) {
+            scheduleCard
+            remindersCard
+            waitingCard
+            reviewCard
             jobsLine
+            if let problem = model.problems["core"] { InlineMessage(kind: .error, text: problem) }
+        }
+        .task(id: [TimelineService.shared.jobsVersion, TimelineService.shared.phase == .ready ? 1 : 0]) {
+            guard TimelineService.shared.phase == .ready else { return }
+            do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
+            await workflows.refreshJobs()
         }
     }
 
@@ -167,7 +167,7 @@ struct AITodayColumn: View {
         AIRecordRef(eventID: s.event_id, kind: s.kind, start: s.start, title: s.title).label.replacingOccurrences(of: "^", with: "来自", options: .regularExpression)
     }
 
-    static func dayTime(_ date: Date) -> String {
+    nonisolated static func dayTime(_ date: Date) -> String {
         let f = DateFormatter(); f.locale = Locale(identifier: "zh_CN"); f.dateFormat = L("M月d日 HH:mm")
         return f.string(from: date)
     }
@@ -283,7 +283,7 @@ struct AITodayColumn: View {
                     .lineLimit(reviewOpen ? nil : 4)
                     .frame(maxHeight: reviewOpen ? nil : 96, alignment: .top).clipped()
                 HStack(spacing: Space.xxs) {
-                    Text(review.producer.hasPrefix("pi") ? "Pi 草稿" : "AI 草稿").typography(.caption, .semibold).foregroundStyle(Palette.ai)
+                    Text(L("AI 草稿")).typography(.caption, .semibold).foregroundStyle(Palette.ai)
                     Spacer(minLength: 0)
                     ChipButton(title: reviewOpen ? L("收起") : L("展开"), systemImage: reviewOpen ? "chevron.up" : "chevron.down") { withAnimation(Motion.spring) { reviewOpen.toggle() } }
                     ChipButton(title: L("问 AI"), systemImage: "sparkle") { model.ask(AIContextItem(id: "review:" + review.digest_id, kind: L("回顾"), title: String(review.text.prefix(30)), detail: review.digest_id)) }
@@ -307,35 +307,27 @@ struct AITodayColumn: View {
             .disabled(model.turnRunning && !model.isRunning(.skill("daily-review")))
     }
 
-    // MARK: Jobs
 
-    private var jobsLine: some View {
-        let active = model.activeJobs, failed = model.failedJobs
-        return VStack(alignment: .leading, spacing: Space.xs) {
+    @ViewBuilder private var jobsLine: some View {
+        let active = workflows.jobs.filter { ["queued", "running"].contains($0.state) }
+        let failed = workflows.jobs.filter { $0.state == "failed" }
+        if !active.isEmpty || !failed.isEmpty {
             HStack(spacing: Space.xs) {
-                if active.isEmpty && failed.isEmpty {
-                    StatusDot(state: .off, text: L("没有正在处理的任务"))
-                } else {
-                    StatusDot(state: failed.isEmpty ? .on : .attention,
-                              text: (active.isEmpty ? "" : L("正在处理 %@ 项", active.count) + (active.first.map { " · " + $0.title } ?? ""))
-                                + (failed.isEmpty ? "" : (active.isEmpty ? "" : L("，")) + L("%@ 项失败", failed.count)))
-                }
+                let counts = [active.isEmpty ? nil : L("正在处理 %@ 项", active.count),
+                              failed.isEmpty ? nil : L("%@ 项失败", failed.count)].compactMap { $0 }
+                StatusDot(state: failed.isEmpty ? .on : .attention, text: counts.joined(separator: L("，")))
                 Spacer(minLength: 0)
-                if !(active.isEmpty && failed.isEmpty) {
-                    ChipButton(title: jobsOpen ? L("收起") : L("详情"), systemImage: jobsOpen ? "chevron.down" : "chevron.up") { withAnimation(Motion.spring) { jobsOpen.toggle() } }
+                ChipButton(title: jobsOpen ? L("收起") : L("详情"), systemImage: jobsOpen ? "chevron.up" : "chevron.down") {
+                    withAnimation(reduceMotion ? nil : Motion.spring) { jobsOpen.toggle() }
                 }
             }
-            if jobsOpen && !(active.isEmpty && failed.isEmpty) {
-                InlinePanel {
-                    ScrollView {
-                        jobsRows(active + failed)
-                    }
-                    .frame(height: min(192, CGFloat(active.count + failed.count) * 44))
-                }
+            if jobsOpen {
+                InlinePanel { jobsRows(active + failed) }
+                    .task { await workflows.refresh() }
             }
         }
-        .padding(.top, Space.xs)
     }
+
     private func jobsRows(_ jobs: [WorkflowControlModel.Job]) -> some View {
         LazyVStack(alignment: .leading, spacing: Space.xs) {
             ForEach(Array(jobs.enumerated()), id: \.element.id) { index, job in
@@ -343,17 +335,16 @@ struct AITodayColumn: View {
                 HStack(spacing: Space.xs) {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(job.title).typography(.body)
-                        Text(model.workflows.sourceName(job) + (job.state == "failed" ? " · " + job.status : ""))
+                        Text(workflows.sourceName(job) + (job.state == "failed" ? " · " + job.status : ""))
                             .typography(.caption).foregroundStyle(job.state == "failed" ? Palette.warning : .secondary).lineLimit(2)
                     }
                     Spacer(minLength: 0)
-                    if job.state == "failed" { ChipButton(title: L("重试"), systemImage: "arrow.clockwise", emphasized: true) { Task { await model.retry(job) } } }
-                    else { HStack(spacing: Space.xxs) { ProgressView().controlSize(.mini); ChipButton(title: L("取消")) { Task { await model.cancel(job) } } }.help(L("取消后不再保存返回结果。正在运行的模型可能继续处理。")) }
+                    if job.state == "failed" { ChipButton(title: L("重试"), systemImage: "arrow.clockwise", emphasized: true) { Task { await workflows.command("restart", job: job) } } }
+                    else { HStack(spacing: Space.xxs) { ProgressView().controlSize(.mini); ChipButton(title: L("取消")) { Task { await workflows.command("cancel", job: job) } } }.help(L("取消后不再保存返回结果。正在运行的模型可能继续处理。")) }
                 }
             }
         }
     }
-
 }
 
 /// One line of the 日程 or 提醒 card: time or a check circle, title, detail; 「问 AI」 on hover (always on the current

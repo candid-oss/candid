@@ -1,15 +1,16 @@
 import AppKit
 import Foundation
 
-/// QA only, enabled by `--qa-snapshot-dir DIR`. Polls DIR/request for one line:
-/// `ballshot NAME` renders the floating ball and its panel; `shot NAME` renders this app's own window into DIR/NAME.png (no screen
-/// capture permission involved); other lines are posted as `qaCommand` for the
-/// views to apply (`page timeline`, `mode rhythm`, `open`, `close`, `step 1`, `search 预算`, `settings data`).
+/// QA only, enabled by `--qa-snapshot-dir DIR`. Views handle navigation such as `page today`, `page review`,
+/// `page about-me`, `page review-media`, and `settings data`. The `shot NAME`, `ballshot NAME`, and
+/// `menushot NAME` commands render app-owned views to DIR/NAME.png without screen recording permission.
 @MainActor enum QASnapshot {
     static let command = Notification.Name("Candid.qaCommand")
     /// A QA instance renders while hidden; it must not pause timeline loading.
     static var isActive: Bool { timer != nil }
     private static var timer: Timer?
+    private static var handlingRequest = false
+    static weak var statusItem: StatusItemController?
 
     static func startIfRequested(arguments: [String] = ProcessInfo.processInfo.arguments) {
         // `--qa-floating-dir` drives the floating ball the same way, keeping the real model settings.
@@ -23,25 +24,39 @@ import Foundation
 
     private static func poll(_ directory: URL) {
         let request = directory.appendingPathComponent("request")
-        guard let text = try? String(contentsOf: request, encoding: .utf8) else { return }
+        guard !handlingRequest, let text = try? String(contentsOf: request, encoding: .utf8) else { return }
         try? FileManager.default.removeItem(at: request)
-        for line in text.split(separator: "\n").map({ $0.trimmingCharacters(in: .whitespaces) }) where !line.isEmpty {
-            if line.hasPrefix("shot ") {
-                let name = String(line.dropFirst(5)).replacingOccurrences(of: "/", with: "_")
-                write(directory.appendingPathComponent(name + ".png"))
-            } else if line.hasPrefix("ballshot ") {
-                let name = String(line.dropFirst(9)).replacingOccurrences(of: "/", with: "_")
-                FloatingControl.shared.snapshot(to: directory.appendingPathComponent(name + ".png"))
-            } else {
-                NotificationCenter.default.post(name: command, object: line)
+        handlingRequest = true
+        Task {
+            defer { handlingRequest = false }
+            for line in text.split(separator: "\n").map({ $0.trimmingCharacters(in: .whitespaces) }) where !line.isEmpty {
+                let parts = line.split(separator: " ", maxSplits: 1)
+                if parts.count == 2, ["shot", "ballshot", "menushot"].contains(parts[0]) {
+                    let name = parts[1].replacingOccurrences(of: "/", with: "_")
+                    let output = directory.appendingPathComponent(name + ".png")
+                    switch parts[0] {
+                    case "ballshot": FloatingControl.shared.snapshot(to: output)
+                    case "menushot": statusItem?.snapshot(to: output)
+                    default: write(output)
+                    }
+                } else {
+                    NotificationCenter.default.post(name: command, object: line)
+                    // Let SwiftUI commit the navigation before a following screenshot in the same request.
+                    try? await Task.sleep(for: .milliseconds(400))
+                }
             }
         }
     }
 
     private static func write(_ url: URL) {
         guard let window = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil && $0.frame.width > 600 }),
-              let view = window.contentView?.superview ?? window.contentView,
-              let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+              let view = window.contentView?.superview ?? window.contentView else { return }
+        write(view: view, to: url)
+    }
+
+    static func write(view: NSView, to url: URL) {
+        view.layoutSubtreeIfNeeded()
+        guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
         view.cacheDisplay(in: view.bounds, to: rep)
         try? rep.representation(using: .png, properties: [:])?.write(to: url)
     }

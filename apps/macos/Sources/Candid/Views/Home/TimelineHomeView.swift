@@ -5,7 +5,7 @@ import SwiftUI
 
 enum TimelineMode: Hashable { case episodes, rhythm }
 
-/// Home page. Order of information: the day (title + one fact line), the
+/// The review timeline. Order of information: the day (title + one fact line), the
 /// moment under the playhead (cards / ring), then evidence on demand
 /// (detail). The playhead is the single source of "where am I".
 struct TimelineHomeView: View {
@@ -15,6 +15,8 @@ struct TimelineHomeView: View {
     /// Set by other pages (library, assistant) to show a moment here.
     @Binding var pendingJump: Date?
     var autofocus = true
+    var openLibrary: (() -> Void)? = nil
+    var importMedia: (() -> Void)? = nil
     @ViewState private var mediaSearch = TimelineMediaSearch()
 
     @ViewState private var interactions = AIInteractionTimeline()
@@ -271,8 +273,20 @@ struct TimelineHomeView: View {
     // MARK: Header
 
     private var header: some View {
-        DayHeader(date: session.selectedDate, factLine: factLine, showsModes: !scene.isEmpty, mode: $mode, jumper: jumper,
-                  onShift: shiftDay, onPick: pick(day:))
+        HStack(alignment: .bottom, spacing: Space.s) {
+            DayHeader(date: session.selectedDate, factLine: factLine, showsModes: !scene.isEmpty, mode: $mode, jumper: jumper,
+                      onShift: shiftDay, onPick: pick(day:))
+            if let openLibrary {
+                ChipButton(title: L("资料"), systemImage: "tray", action: openLibrary)
+            }
+            if let importMedia {
+                ChipButton(title: L("导入"), systemImage: "square.and.arrow.down", action: importMedia)
+                    .keyboardShortcut("o", modifiers: .command)
+                    .help(L("导入录音或图片（⌘O）"))
+                    .accessibilityIdentifier("review-import")
+                    .disabled(media?.canCapture != true)
+            }
+        }
     }
 
     private var factLine: String {

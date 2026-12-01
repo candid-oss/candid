@@ -22,23 +22,38 @@ import SwiftUI
     private var panelHeight: CGFloat = 200
     private var assistant: FloatingAssistant?
     private var outsideClicks: Any?
-    private var hotkeyObserver: NSObjectProtocol?
     private var screenObserver: NSObjectProtocol?
     private var qaObserver: NSObjectProtocol?
     private var docked: Edge?
     private var revealed = false
+    private var persistentVisibility = false
+    private var watchingData = false
+    var reopenMainWindow: (() -> Void)?
     enum Edge: String { case left, right }
 
     var isVisible: Bool { ball?.isVisible == true }
 
     func setVisible(_ visible: Bool, session: DesktopSession, media: MediaWorkspaceStore) {
+        persistentVisibility = visible
         guard visible else { closePanel(); ball?.orderOut(nil); return }
+        showBall(session: session, media: media)
+        Task { await assistant?.refresh() }
+    }
+
+    func toggleFromShortcut(session: DesktopSession, media: MediaWorkspaceStore) {
+        if panel?.isVisible == true { closePanel(); return }
+        showBall(session: session, media: media)
+        openPanel(focus: true)
+    }
+
+    private func showBall(session: DesktopSession, media: MediaWorkspaceStore) {
+        guard !isVisible else { return }
         let assistant = FloatingAssistant.shared(session: session, media: media)
         self.assistant = assistant
         if ball == nil { makeBall(assistant) }
+        applyAppearance()
         restorePosition()
         ball?.orderFrontRegardless()
-        Task { await assistant.refresh() }
         watchData()
     }
 
@@ -53,7 +68,7 @@ import SwiftUI
         host.frame = NSRect(x: 0, y: 0, width: size, height: size)
         host.onClick = { [weak self] in self?.togglePanel() }
         host.onHoldBegan = { [weak self] in
-            guard let self, let assistant = self.assistant, assistant.voiceEnabled else { return false }
+            guard let self, let assistant = self.assistant, assistant.voiceEnabled, !assistant.session.isDemo else { return false }
             assistant.beginVoice(); return true
         }
         host.onHoldEnded = { [weak self] in self?.assistant?.endVoice() }
@@ -62,13 +77,6 @@ import SwiftUI
         host.onHover = { [weak self] inside in self?.hover(inside) }
         window.contentView = host
         self.ball = window; self.host = host
-        hotkeyObserver = NotificationCenter.default.addObserver(forName: .candidVoiceHotkey, object: nil, queue: .main) { [weak self] note in
-            let down = note.object as? Bool ?? false
-            MainActor.assumeIsolated {
-                guard let self, self.isVisible, let assistant = self.assistant else { return }
-                if down { assistant.beginVoice() } else { assistant.endVoice() }
-            }
-        }
         qaObserver = NotificationCenter.default.addObserver(forName: QASnapshot.command, object: nil, queue: .main) { [weak self] note in
             let line = note.object as? String ?? ""
             MainActor.assumeIsolated { self?.qa(line) }
@@ -87,6 +95,17 @@ import SwiftUI
         window.hidesOnDeactivate = false
         window.isMovable = false
         window.isReleasedWhenClosed = false
+    }
+
+    private func applyAppearance() {
+        let preference = UserDefaults.standard.string(forKey: "console.appearance")
+        let forceDark = ProcessInfo.processInfo.arguments.contains("--dark")
+        let appearance: NSAppearance?
+        if forceDark || preference == "dark" { appearance = NSAppearance(named: .darkAqua) }
+        else if preference == "light" { appearance = NSAppearance(named: .aqua) }
+        else { appearance = nil }
+        ball?.appearance = appearance
+        panel?.appearance = appearance
     }
 
     // MARK: Position and docking
@@ -178,6 +197,7 @@ import SwiftUI
             window.contentView = hosting
             panel = window
         }
+        applyAppearance()
         assistant.expanded = true
         placePanel()
         if panel?.isVisible != true {
@@ -195,6 +215,7 @@ import SwiftUI
         assistant?.expanded = false
         assistant?.showingSettings = false
         panel?.orderOut(nil)
+        if !persistentVisibility { ball?.orderOut(nil) }
         if let outsideClicks { NSEvent.removeMonitor(outsideClicks) }
         outsideClicks = nil
         if docked != nil { applyDock(animated: true) }
@@ -237,11 +258,15 @@ import SwiftUI
 
     /// The pending count follows the core: re-read when its data changes.
     private func watchData() {
+        guard !watchingData else { return }
+        watchingData = true
         withObservationTracking { _ = TimelineService.shared.dataVersion } onChange: { [weak self] in
             Task { @MainActor in
-                guard let self, self.isVisible else { return }
-                await self.assistant?.refresh()
+                guard let self else { return }
+                self.watchingData = false
+                guard self.isVisible else { return }
                 self.watchData()
+                await self.assistant?.refresh()
             }
         }
     }

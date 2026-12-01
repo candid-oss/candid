@@ -9,6 +9,7 @@ struct MediaWorkspaceView: View {
     @Bindable var store: MediaWorkspaceStore
     /// Jumps to the record's moment on the home timeline.
     var showInTimeline: ((Date) -> Void)? = nil
+    var backToReview: (() -> Void)? = nil
     @ViewState private var importing = false
     @ViewState private var confirmDiscard = false
     @ViewState private var deleting: MediaLibraryRecord?
@@ -57,12 +58,7 @@ struct MediaWorkspaceView: View {
         .task(id: store.records.first?.id) {
             if store.selectedID == nil, store.selectedRecordingID == nil, store.draft == nil, let newest = store.records.max(by: { $0.displayedDate < $1.displayedDate }) { store.selectedID = newest.id }
         }
-        .fileImporter(isPresented: $importing, allowedContentTypes: [.audio, .png, .jpeg, .webP]) { result in
-            switch result {
-            case .success(let url): Task { await store.importFile(url) }
-            case .failure(let error): store.error = error.localizedDescription
-            }
-        }
+        .mediaFileImporter(isPresented: $importing, store: store)
         .dropDestination(for: URL.self) { urls, _ in
             guard store.canCapture, urls.count == 1, let file = urls.first, file.isFileURL else { return false }
             Task { await store.importFile(file) }
@@ -78,7 +74,10 @@ struct MediaWorkspaceView: View {
 
     private var header: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text(L("资料")).typography(.display)
+            if let backToReview {
+                ChromeButton(systemImage: "chevron.left", help: L("返回时间线"), action: backToReview)
+            }
+            Text(L("资料")).typography(.display).accessibilityAddTraits(.isHeader)
             Text(store.isDemo ? L("%@ 条 · 合成样例", store.records.count) : L("%@ 条", store.records.count + store.pendingRecordingCount))
                 .typography(.headline).foregroundStyle(.secondary)
             Spacer()
@@ -338,6 +337,7 @@ struct MediaRecordView: View {
     let store: MediaWorkspaceStore
     let requestDelete: () -> Void
     var showInTimeline: ((Date) -> Void)? = nil
+    var backToReview: (() -> Void)? = nil
     /// The home timeline detail already shows title and time.
     var showsHeader = true
     var editRequest: UUID? = nil
@@ -571,4 +571,15 @@ private struct MediaImagePreview: View {
 func mediaTime(_ seconds: Double) -> String {
     let whole = max(0, Int(seconds.rounded(.down)))
     return String(format: "%d:%02d", whole / 60, whole % 60)
+}
+
+extension View {
+    func mediaFileImporter(isPresented: Binding<Bool>, store: MediaWorkspaceStore) -> some View {
+        fileImporter(isPresented: isPresented, allowedContentTypes: [.audio, .png, .jpeg, .webP]) { result in
+            switch result {
+            case .success(let url): Task { await store.importFile(url) }
+            case .failure(let error): store.error = error.localizedDescription
+            }
+        }
+    }
 }
