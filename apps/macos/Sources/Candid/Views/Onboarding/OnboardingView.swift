@@ -55,6 +55,8 @@ struct OnboardingView: View {
     @ViewState private var agents = AgentConnectionsModel()
     @ViewState private var modelsReady = false
     @ViewState private var starting = false
+    @ViewState private var organizationStartFailed = false
+    private let organization = OrganizationControl.shared
     @ViewState private var connecting = false
 
     private var visibleApps: [DesktopApplication] {
@@ -86,6 +88,10 @@ struct OnboardingView: View {
             }
             .frame(maxHeight: .infinity)
             HairlineDivider().padding(.vertical, Space.m)
+            if organizationStartFailed {
+                InlineMessage(kind: .error, text: L("未能暂停自动整理，请重试。"))
+                    .padding(.bottom, Space.xs)
+            }
             footer
         }
         .padding(Space.page)
@@ -96,6 +102,7 @@ struct OnboardingView: View {
         .onReceive(DistributedNotificationCenter.default().publisher(for: Notification.Name("com.apple.accessibility.api"))) { _ in refreshPermissions() }
         .onAppear(perform: refreshPermissions)
         .onChange(of: model.preset) { _, _ in refreshPermissions() }
+        .onChange(of: model.step) { _, _ in organizationStartFailed = false }
         .onReceive(NotificationCenter.default.publisher(for: QASnapshot.command)) { note in
             guard session.isDemo, ContextPreview.shared.canDrive, let line = note.object as? String else { return }
             switch line {
@@ -177,7 +184,7 @@ struct OnboardingView: View {
                     .disabled(connecting)
             case .history:
                 PrimaryButton(title: L("开始记录"), isDefault: true) { Task { await start() } }
-                    .disabled(starting || !session.isReady)
+                    .disabled(starting || !session.isReady || (model.recordsOnly && organization.busy))
             }
         }
     }
@@ -188,17 +195,19 @@ struct OnboardingView: View {
 
     private func advance() {
         guard !connecting, !starting else { return }
-        switch model.step {
-        case .capture: model.step = .ai
-        case .ai: model.step = .history
-        case .history: break
-        }
+        organizationStartFailed = false
+        model.advance(modelsReady: modelsReady)
     }
 
     private func start() async {
         guard !starting, session.isReady else { return }
         starting = true
         defer { starting = false }
+        organizationStartFailed = false
+        guard await model.prepareRecording(organization: organization) else {
+            organizationStartFailed = true
+            return
+        }
         if !session.isDemo {
             await model.apply(session: session, media: media)
             // Only history the user accepted is enabled. Prior authorizations stay as the user set them.

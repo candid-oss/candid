@@ -136,6 +136,8 @@ The switch is stored as `workflows.organization/1` in `store_meta`. Libraries wi
 
 Explicitly requested workflows and skills keep their existing power, source, model authorization and budget checks. A regular manual enqueue still follows the selected background pace. Run Now keeps its existing user-requested power behavior. A fixed-workflow call already sent can settle, and the core rechecks the switch before the next call. Existing skill runs already claimed can finish.
 
+Settings → AI → Let Candid Organize shows the value confirmed by the core. If you choose Record Only for Now in the guide, Start Recording first pauses automatic organization. Continuing through the guide with a configured model keeps the library’s current setting. The app rereads the setting from the core after a failed save.
+
 The app reads and writes the setting through the [local channel](query.en.md#local-organization). New core organization entry points use `TimelineStore::organization_allows(user_requested)` to check it.
 
 <a id="tasks-provenance"></a>

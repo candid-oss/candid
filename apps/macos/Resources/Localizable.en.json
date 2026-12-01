@@ -2624,5 +2624,10 @@
  "这次提问来自悬浮球，发送时刻为 %@（%@）。需要即时背景时，先查这个时刻附近的记录。如果提问明确指定了别的时间，按提问使用那个时间。": "This question was sent from the floating panel at %@ (%@). When immediate context is needed, first look up records near that time. If the question specifies a different time, use that time.",
  "问 %@ 的记录": "Ask about %@",
  "问这一天": "Ask about this day",
- "提问日期": "Question Date"
+ "提问日期": "Question Date",
+ "让 Candid 整理": "Let Candid organize",
+ "关闭后继续记录，自动整理等你再次开启。你仍可手动处理。": "Recording continues while automatic organization waits for you to turn it back on. You can still start processing manually.",
+ "无法读取自动整理状态。": "Could not read the automatic organization setting.",
+ "无法确认已保存自动整理设置。": "Could not confirm that the automatic organization setting was saved.",
+ "未能暂停自动整理，请重试。": "Could not pause automatic organization. Try again."
 }

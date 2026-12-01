@@ -225,6 +225,7 @@ struct HomeRootView: View {
         let samples = contextPreview.samples
         let route = String(describing: page)
         let isRecording = session.isRecording
+        let organizationEnabled = OrganizationControl.shared.enabled
         let rawActivities = session.timelineEvents.count
         let rawReferenceVisible = session.timelineEvents.contains { $0.id == ContextSamples.rawRecordID }
         let openReference = contextReview?.reference.id
@@ -234,6 +235,7 @@ struct HomeRootView: View {
             let attention = try? await samples.channel.read(.attention)
             QASnapshot.writeContextStatus([
                 "page": route, "recording": isRecording, "model_configured": samples.scenario.modelConfigured,
+                "organization_enabled": organizationEnabled as Any? ?? NSNull(),
                 "raw_activities": rawActivities, "raw_reference_visible": rawReferenceVisible,
                 "open_reference": openReference as Any? ?? NSNull(),
                 "open_loops": loops?.items.count as Any? ?? NSNull(),

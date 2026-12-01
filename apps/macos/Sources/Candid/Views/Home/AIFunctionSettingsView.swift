@@ -8,6 +8,7 @@ struct AIFunctionSettingsView: View {
     @ViewState private var models: ModelSettingsModel
     @ViewState private var budget = ModelBudgetModel()
     private let power = BackgroundPower.shared
+    private let organization = OrganizationControl.shared
     private let onOpenPricing: () -> Void
     var isDemo: Bool
     private let refreshOnAppear: Bool
@@ -28,15 +29,48 @@ struct AIFunctionSettingsView: View {
                     QuietButton(title: L("查看报价设置"), emphasized: true, action: onOpenPricing)
                 }
             }
+            organizationSetting
             ModelBudgetSettings(model: budget, isDemo: isDemo)
             BackgroundPaceSettings(showsEnergy: false).disabled(isDemo)
             BackgroundEnergyLine(cost: cost)
         }
-        .task(id: TimelineService.shared.channel?.socketPath) { if refreshOnAppear { await models.loadUsage(days: 1) } }
+        .task(id: TimelineService.shared.channel?.socketPath) {
+            guard refreshOnAppear else { return }
+            async let setting: Void = organization.refresh()
+            await models.loadUsage(days: 1)
+            await setting
+        }
+        .onReceive(NotificationCenter.default.publisher(for: QASnapshot.command)) { note in
+            guard isDemo, QASnapshot.isActive, let command = note.object as? String,
+                  command == "organization on" || command == "organization off" else { return }
+            Task { await organization.setEnabled(command == "organization on") }
+        }
         .onReceive(NotificationCenter.default.publisher(for: ModelSettingsModel.configChanged)) { _ in models.reload() }
         .refresh(on: TimelineService.shared.jobsVersion, debounce: .seconds(2)) {
             if refreshOnAppear { await power.refresh() }
         }
+    }
+
+    @ViewBuilder private var organizationSetting: some View {
+        let title = L("让 Candid 整理")
+        let detail = L("关闭后继续记录，自动整理等你再次开启。你仍可手动处理。")
+        if let confirmed = organization.enabled {
+            SwitchRow(title: title, detail: detail, isOn: Binding(
+                get: { organization.enabled ?? confirmed },
+                set: { enabled in Task { await organization.setEnabled(enabled) } }
+            ))
+            .disabled(organization.busy)
+            .accessibilityIdentifier("candid.settings.organization")
+        } else {
+            SettingRow(title: title, detail: detail) {
+                if organization.busy {
+                    ProgressView().controlSize(.small)
+                } else {
+                    QuietButton(title: L("重试")) { Task { await organization.refresh() } }
+                }
+            }
+        }
+        if let problem = organization.problem { InlineMessage(kind: .error, text: problem) }
     }
 
     private var recoveryDetail: String {
