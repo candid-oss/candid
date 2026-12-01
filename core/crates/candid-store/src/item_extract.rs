@@ -4,7 +4,7 @@
 //! [`crate::items`] checks and applies.
 //!
 //! * **Trigger** (`items_scan`, rules only): a chat with no new message for 10 minutes and no queued screenshot
-//!   excerpt of its own; an important mail; a recording that finished (meeting transcript). The first scan after the
+//!   excerpt of its own; a non-bulk mail with stored content; a recording that finished (meeting transcript). The first scan after the
 //!   feature is switched on only looks at what arrives afterwards.
 //! * **Job** (`items.extract`, P1): `input_ref` is the conversation. The new messages are everything after the
 //!   conversation's cursor (at most 40 at a time), so a job that waited for the daily limit simply covers more.
@@ -55,6 +55,25 @@ const WEEKDAYS: [&str; 7] = ["周一", "周二", "周三", "周四", "周五", "
 
 /// Messages the model may read: they have a source and none of them is protected.
 const READABLE: &str = "EXISTS (SELECT 1 FROM message_sources s WHERE s.message_id=m.message_id) AND NOT EXISTS (SELECT 1 FROM message_sources s JOIN events e ON e.event_id=s.event_id WHERE s.message_id=m.message_id AND e.sensitivity='protected')";
+
+/// Screen out bulk mail even in a thread with a qualifying message. Explicitly important older records
+/// may have only a subject; other mail must have a stored body. Older outgoing mail may lack a level.
+const MAIL_CONTENT: &str = "e.kind='mail.message'
+    AND COALESCE(json_extract(e.payload_json,'$.list'),0)=0
+    AND COALESCE(json_extract(e.payload_json,'$.automated'),0)=0
+    AND COALESCE(json_extract(e.payload_json,'$.level_basis'),'') NOT IN ('builtin:list','builtin:automated','builtin:noreply')
+    AND (json_extract(e.payload_json,'$.level')='important' OR (
+        (json_extract(e.payload_json,'$.level')='normal'
+          OR (m.actor='self' AND json_extract(e.payload_json,'$.level') IS NULL))
+        AND EXISTS (SELECT 1 FROM event_text t JOIN text_chunks c USING(chunk_id)
+                    WHERE t.event_id=e.event_id AND t.field='body' AND trim(c.text)<>'')))";
+
+fn extractable_mail(trigger: bool) -> String {
+    // Normal outgoing mail supplies context. Explicitly important sent mail keeps its existing trigger.
+    let direction = if trigger { "AND (m.actor<>'self' OR json_extract(e.payload_json,'$.level')='important')" } else { "" };
+    format!("EXISTS (SELECT 1 FROM message_sources s JOIN events e USING(event_id)
+        WHERE s.message_id=m.message_id AND {MAIL_CONTENT} {direction})")
+}
 
 type MessageRow = (i64, String, i64, String, Option<String>, String);
 
@@ -115,14 +134,16 @@ impl TimelineStore {
         let mut due_at = |t: i64| next_due = Some(next_due.map_or(t, |n: i64| n.min(t)));
         for (conversation, max_seq, last, kind) in rows {
             let cursor = self.extract_cursor(&conversation)?;
-            if max_seq <= cursor || self.automation_get(&format!("{QUEUED}{conversation}"))?.as_i64() == Some(max_seq) {
+            let batch = json!([cursor, max_seq]);
+            let queued_batch = self.automation_get(&format!("{QUEUED}{conversation}"))?;
+            if max_seq <= cursor || queued_batch == batch || queued_batch.as_i64() == Some(max_seq) {
                 continue;
             }
             let ready = match kind.as_str() {
                 "chat" => now - last >= CHAT_IDLE_MS && !busy.contains(&conversation),
                 "meeting" => now - last >= MEETING_SETTLE_MS,
                 "mail" => self.db.scalar(
-                    "SELECT COUNT(*) FROM messages m JOIN message_sources s ON s.message_id=m.message_id JOIN events e ON e.event_id=s.event_id WHERE m.conversation_id=? AND m.seq>? AND json_extract(e.payload_json,'$.level')='important'",
+                    &format!("SELECT EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id=? AND m.seq>? AND {READABLE} AND {})", extractable_mail(true)),
                     &[text(&conversation), int(cursor)],
                 )? > 0,
                 _ => false,
@@ -137,7 +158,7 @@ impl TimelineStore {
             }
             let version = self.extract_version(&conversation, cursor, max_seq)?;
             self.job_command(&json!({"action":"enqueue","kind":JOB_KIND,"feature":FEATURE,"input_ref":conversation,"config_version":version}))?;
-            self.automation_put(&format!("{QUEUED}{conversation}"), &json!(max_seq))?;
+            self.automation_put(&format!("{QUEUED}{conversation}"), &batch)?;
             queued += 1;
         }
         Ok(json!({"changed": queued > 0, "queued": queued, "next_due_ms": next_due}))
@@ -170,28 +191,29 @@ impl TimelineStore {
         let Some((kind, app, title)) = self.db.first("SELECT kind,app,title FROM conversations WHERE conversation_id=?", &[text(conversation)], |r| (r.text(0), r.opt_text(1), r.opt_text(2)))? else {
             return Ok(None);
         };
+        let eligible = if kind == "mail" { extractable_mail(false) } else { "1".into() };
         let columns = "m.seq,m.message_id,m.sent_ms,m.actor,m.sender,m.text";
         let row = |r: &rusqlite::Row| -> MessageRow { (r.int(0), r.text(1), r.int(2), r.text(3), r.opt_text(4), r.text(5)) };
         let new: Vec<MessageRow> = self.db.query(
-            &format!("SELECT {columns} FROM messages m WHERE m.conversation_id=? AND m.seq>? AND {READABLE} ORDER BY m.seq LIMIT ?"),
+            &format!("SELECT {columns} FROM messages m WHERE m.conversation_id=? AND m.seq>? AND {READABLE} AND {eligible} ORDER BY m.seq LIMIT ?"),
             &[text(conversation), int(cursor), int(MAX_NEW)],
             row,
         )?;
         let Some(first) = new.first() else { return Ok(None) };
         let first_seq = first.0;
         let mut context: Vec<MessageRow> = self.db.query(
-            &format!("SELECT {columns} FROM messages m WHERE m.conversation_id=? AND m.seq<? AND {READABLE} ORDER BY m.seq DESC LIMIT ?"),
+            &format!("SELECT {columns} FROM messages m WHERE m.conversation_id=? AND m.seq<? AND {READABLE} AND {eligible} ORDER BY m.seq DESC LIMIT ?"),
             &[text(conversation), int(first_seq), int(CONTEXT)],
             row,
         )?;
         context.reverse();
-        // Mail arrives in any order; the model reads each part in the order things were said.
+        // Ingest sequence advances the cursor even when an older bubble or mail arrived last.
+        let max_seq = new.last().map(|m| m.0).unwrap_or(cursor);
         let mut new = new;
         new.sort_by_key(|m| (m.2, m.0));
         context.sort_by_key(|m| (m.2, m.0));
-        // Where the cursor stops this batch, the next one starts; a batch cut short reads only up to its last message.
-        let max_seq = new.last().map(|m| m.0).unwrap_or(cursor);
-        let counterpart = self.conversation_counterpart(conversation)?;
+        let is_group = kind == "chat" && title.as_deref().is_some_and(|t| crate::screen_excerpt::chat_has_member_count(app.as_deref().unwrap_or(""), t));
+        let counterpart = if is_group { None } else { self.conversation_counterpart(conversation)? };
         let who = |m: &MessageRow| -> String {
             match (m.3.as_str(), m.4.as_deref().filter(|s| !s.is_empty())) {
                 ("self", _) => "我".to_string(),

@@ -203,7 +203,7 @@ After mail is connected, not every mail can be processed. There must be filter r
 |---|---|
 | Ignore (`ignore`) | Not ingested |
 | Metadata only (`metadata`) | Visible on the timeline (such as sender, subject, time, thread, position in the source); body text is not stored and is read live from the source when opened |
-| Normal (`normal`) | Body text is ingested and full-text searchable, with no extraction |
+| Normal (`normal`) | Body text is ingested and full-text searchable, with [item extraction](people-items.en.md#item-extract) for eligible mail |
 | Important (`important`) | Goes into extraction and digests (see [Curation](curation.en.md)) |
 
 Levelling has four layers in order. By design all connectors share it. For now only mail implements it (`decide` in `mail/config.rs`):

@@ -62,6 +62,27 @@ fn chat_frames_merge_into_one_conversation_without_repeats() {
 }
 
 #[test]
+fn older_frames_insert_between_known_messages_and_preserve_first_capture() {
+    let fx = Fx::make("excerpt-backfill");
+    let now = 1_799_992_800_000;
+    let later = shot(&fx, "later", now + 30_000, "synthetic");
+    let earlier = shot(&fx, "earlier", now, "synthetic");
+    let first = ("other", "", "先把合成设计稿的大纲放到共享目录");
+    let middle = ("me", "", "我把合成测试的说明补到首页");
+    let last = ("other", "", "然后再一起核对合成数据集的条数");
+    let frame = chat("合成项目（１２）", &[first, middle, ("me", "", "以下为新消息"), last]);
+    fx.store.excerpt_write(&later, &chat("合成项目", &[first, last]), "test-vlm").unwrap();
+    assert_eq!(fx.store.excerpt_write(&earlier, &frame, "test-vlm").unwrap()["appended"], 1);
+    assert_eq!(fx.store.excerpt_write(&earlier, &frame, "test-vlm").unwrap()["appended"], 0);
+    assert_eq!(fx.texts("SELECT text FROM messages ORDER BY sent_ms,seq"), [first.2, middle.2, last.2]);
+    assert_eq!(fx.scalar("SELECT MIN(sent_ms) FROM messages"), now);
+    assert_eq!(fx.scalar("SELECT MAX(sent_ms) FROM messages"), now + 2);
+    assert_eq!(fx.texts("SELECT title FROM conversations"), ["合成项目（１２）"]);
+    fx.store.people_sync().unwrap();
+    assert_eq!(fx.scalar("SELECT COUNT(*) FROM messages WHERE actor='other' AND sender_entity_id IS NOT NULL"), 0);
+}
+
+#[test]
 fn model_output_needs_the_derived_scope() {
     let fx = Fx::make("excerpt-scope");
     let a = shot(&fx, "a", 1_799_992_800_000, "x");

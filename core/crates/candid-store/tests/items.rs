@@ -410,17 +410,21 @@ fn mail(fx: &Fx, key: &str, at: i64, level: &str) {
 }
 
 #[test]
-fn important_mail_and_finished_recordings_are_queued() {
+fn ordinary_mail_queues_immediately_and_bulk_or_metadata_mail_does_not() {
     let (fx, now) = moving("items-mail");
     enable(&fx.store);
     fx.store.items_scan().unwrap();
-    mail(&fx, "normal-mail", FIXED_NOW_MS, "normal");
+    mail(&fx, "metadata-mail", FIXED_NOW_MS, "metadata");
+    let mut bulk = IngestEvent::new("bulk-mail", "mail.message", Some(FIXED_NOW_MS));
+    bulk.payload = json!({"level":"normal","list":true,"direction":"in"});
+    bulk.text = vec![IngestText::new("body", "SYNTHETIC bulk mail")];
+    fx.store.ingest(&IngestBatch::events(&fx.source, vec![bulk])).unwrap();
     fx.store.curated_sync().unwrap();
-    assert_eq!(fx.store.items_scan().unwrap()["queued"], 0, "ordinary mail is not read");
-    mail(&fx, "important-mail", FIXED_NOW_MS + 1000, "important");
+    assert_eq!(fx.store.items_scan().unwrap()["queued"], 0, "bulk and metadata mail stay out");
+    mail(&fx, "normal-mail", FIXED_NOW_MS + 1000, "normal");
     now.fetch_add(1000, Ordering::SeqCst);
     fx.store.curated_sync().unwrap();
-    assert_eq!(fx.store.items_scan().unwrap()["queued"], 1, "no waiting for important mail");
+    assert_eq!(fx.store.items_scan().unwrap()["queued"], 1, "ordinary mail with body queues immediately");
     let input = fx.store.items_preview(&fx.texts("SELECT input_ref FROM jobs WHERE kind='items.extract'")[0], 5).unwrap();
     assert!(input["content"].as_str().unwrap().contains("邮件"), "{input}");
 }

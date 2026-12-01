@@ -219,3 +219,20 @@ fn recording_messages_carry_speaker_names_and_follow_relabels() {
     assert_eq!(after[0], "张伟|0");
     assert_eq!(fx.scalar("SELECT COUNT(DISTINCT sender_entity_id) FROM messages WHERE sender='李娜'"), 1);
 }
+
+#[test]
+fn confirmed_recording_owner_is_self_in_item_input_until_unlabelled() {
+    let (fx, id) = recording();
+    fx.store.curated_sync().unwrap();
+    let count = || fx.scalar("SELECT COUNT(*) FROM messages WHERE actor='self'");
+    assert_eq!(count(), 0);
+    fx.store.media_command(&json!({"action":"speaker","id":id,"speaker":"说话人 2","name":"我"})).unwrap();
+    fx.store.curated_sync().unwrap();
+    assert_eq!(count(), 1);
+    let conversation = fx.texts("SELECT conversation_id FROM conversations WHERE kind='meeting'");
+    let preview = fx.store.items_preview(&conversation[0], 20).unwrap();
+    assert!(preview["content"].as_str().unwrap().contains(" 我："));
+    fx.store.media_command(&json!({"action":"speaker","id":id,"speaker":"说话人 2","anonymous":true})).unwrap();
+    fx.store.curated_sync().unwrap();
+    assert_eq!(count(), 0);
+}

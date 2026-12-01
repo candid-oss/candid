@@ -19,7 +19,7 @@ pub(crate) const PROJECTION: &str = "projection/1";
 const CURSOR: &str = "curated.cursor/1";
 const MEDIA_REVISION: &str = "curated.media_revision/1";
 const PROMPT_REVISION: &str = "curated.prompt_revision/1";
-const SPEAKER_REVISION: &str = "curated.speaker_revision/1";
+const SPEAKER_REVISION: &str = "curated.speaker_revision/2";
 const BATCH: i64 = 2000;
 
 /// The conversations table, under a name of its own so the v12 upgrade can rebuild it (kind gained `agent`).
@@ -173,11 +173,11 @@ pub(crate) fn upgrade_v12(db: &crate::db::Db) -> Result<()> {
     db.script("INSERT INTO conversations_v12 SELECT * FROM conversations; DROP TABLE conversations; ALTER TABLE conversations_v12 RENAME TO conversations; CREATE INDEX IF NOT EXISTS conversations_last ON conversations(last_ms);")?;
     db.script(DDL)?;
     // New sources (agent prompts, screen text) project from the beginning; rows that exist are skipped.
-    db.script("DELETE FROM store_meta WHERE key IN ('curated.cursor/1','curated.prompt_revision/1','curated.speaker_revision/1','curated.screen_cursor/1')")
+    db.script("DELETE FROM store_meta WHERE key IN ('curated.cursor/1','curated.prompt_revision/1','curated.speaker_revision/1','curated.speaker_revision/2','curated.screen_cursor/1')")
 }
 
 /// (sender, person entity) of each segment of a recording, by start second.
-type SpeakerLabels = std::collections::HashMap<String, (Option<String>, Option<String>)>;
+type SpeakerLabels = std::collections::HashMap<String, (Option<String>, Option<String>, bool)>;
 
 /// A message to write, with the events it came from.
 pub(crate) struct NewMessage<'a> {
@@ -215,25 +215,26 @@ impl TimelineStore {
             return Ok(0);
         }
         let rows = self.db.query(
-            "SELECT m.message_id,json_extract(e.payload_json,'$.native_projection_owner'),json_extract(e.payload_json,'$.start_seconds'),m.sender,m.sender_entity_id \
+            "SELECT m.message_id,json_extract(e.payload_json,'$.native_projection_owner'),json_extract(e.payload_json,'$.start_seconds'),m.sender,m.sender_entity_id,m.actor \
              FROM messages m JOIN events e ON e.event_id=substr(m.message_id,4) WHERE m.conversation_id GLOB 'rec:*' AND m.message_id GLOB 'ev:*' AND m.producer=?",
             &[text(PROJECTION)],
-            |r| (r.text(0), r.opt_text(1), r.get::<_, Option<f64>>(2).unwrap_or(None), r.opt_text(3), r.opt_text(4)),
+            |r| (r.text(0), r.opt_text(1), r.get::<_, Option<f64>>(2).unwrap_or(None), r.opt_text(3), r.opt_text(4), r.text(5)),
         )?;
         let mut labels: std::collections::HashMap<String, SpeakerLabels> = Default::default();
         let mut updates = vec![];
-        for (message, owner, start, sender, entity) in rows {
+        for (message, owner, start, sender, entity, actor) in rows {
             let (Some(owner), Some(start)) = (owner, start) else { continue };
             let by_start = labels.entry(owner.clone()).or_insert_with(|| self.recording_labels(&owner));
-            let Some((name, person)) = by_start.get(&format!("{start:.3}")) else { continue };
-            if name.is_some() && (*name != sender || *person != entity) {
-                updates.push((message, name.clone(), person.clone()));
+            let Some((name, person, is_self)) = by_start.get(&format!("{start:.3}")) else { continue };
+            let next_actor = if *is_self { "self" } else { "unknown" };
+            if (name.is_some() || actor == "self") && (*name != sender || *person != entity || actor != next_actor) {
+                updates.push((message, name.clone(), person.clone(), next_actor));
             }
         }
         let changed = updates.len();
         self.db.transaction(|| {
-            for (message, name, person) in &updates {
-                self.db.execute("UPDATE messages SET sender=?,sender_entity_id=? WHERE message_id=?", &[opt_text(name.as_deref()), opt_text(person.as_deref()), text(message)])?;
+            for (message, name, person, actor) in &updates {
+                self.db.execute("UPDATE messages SET sender=?,sender_entity_id=?,actor=? WHERE message_id=?", &[opt_text(name.as_deref()), opt_text(person.as_deref()), text(*actor), text(message)])?;
             }
             self.db.execute("INSERT OR REPLACE INTO store_meta(key,value) VALUES(?,?)", &[text(SPEAKER_REVISION), text(revision.to_string())])?;
             Ok(())
@@ -256,7 +257,11 @@ impl TimelineStore {
             let Some(start) = s["start_seconds"].as_f64() else { continue };
             let name = s["speaker_name"].as_str().or_else(|| s["speaker_display_label"].as_str()).filter(|n| !n.is_empty()).map(String::from);
             let person = s["speaker"].as_str().and_then(|k| people.get(k)).filter(|_| s["speaker_name"].is_string()).map(|p| p.to_string());
-            out.insert(format!("{start:.3}"), (name, person));
+            // The voice library uses the explicit name 「我」 for the owner's voice. Unconfirmed matches and
+            // raw diarization labels do not establish whose voice this is.
+            let is_self = matches!(s["speaker_status"].as_str(), Some("confirmed" | "auto"))
+                && (person.as_deref() == Some(crate::people::SELF_ENTITY) || s["speaker_name"] == "我");
+            out.insert(format!("{start:.3}"), (name, person, is_self));
         }
         out
     }

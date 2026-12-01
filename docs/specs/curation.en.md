@@ -94,6 +94,8 @@ Goal: get a clean excerpt for each window out of many screenshots, with senders 
 
 ### 4.1 Choosing key frames (rules, no tokens)
 
+Mac frontmost-window capture excludes Candid windows by bundle ID, and curation skips older screenshots from that bundle.
+
 `excerpt_scan` scans incrementally by the `ingest_seq` of screenshot events (cursor `excerpt.cursor/1`, 500 per batch). For each window (source, app, title) it remembers the OCR line hashes and the gray thumbnail of the last screenshot it sent. A screenshot whose window title (at least 4 characters) equals the title of a recorded AI session (`agent_session`) is skipped: the session record is the better copy, for example a Codex thread shown in the ChatGPT app.
 
 | Case | Condition for "has new content" |
@@ -114,14 +116,15 @@ A "meaningful line" has at least 2 characters after extra whitespace is removed,
 ### 4.3 Merge and write
 
 Chat (`excerpt_write`):
-1. Speaker side and order: when OCR coordinates exist, they decide, and the model's left and right are not trusted. For 「微信」 (WeChat), bubble color is also used (the user's own bubble is green).
-2. Conversation assignment: prefer the chat title read by OCR, otherwise the title given by the model. The app's own name does not count as a title. The title is normalized by `chat_key` (remove the member-count suffix, fold full-width/half-width and case, remove punctuation and spaces, treat `l` and `I` as the same). It is compared with the 500 most recent conversations of the same app. Equal, or similarity of at least 0.85, means the same conversation. Otherwise a new `chat:<number>` is created. With no title, a frame is kept only if it continues the most recent conversation within 15 minutes.
-3. Align with the last 60 messages already in the conversation and append only the new tail. A repeated bubble identical to an existing message is dropped. If it cannot be aligned (scrolled back), nothing is written.
-4. A new message takes the screenshot time. Within one batch, 1 millisecond is added in order, and the time must be later than the last message already in the conversation. The message id is `sx:<hash>` and its source is that screenshot. `producer` is `screen-excerpt/1:<model>`.
+
+1. Located text bubbles follow their OCR coordinates. WeChat and QQ use bubble color where available, then position. With no usable coordinates, the model's visual judgment supplies the side. Known system notices, centered time separators, QQ level or moderator badges and trailing colons are removed before writing. The user's own messages omit the sender nickname.
+2. The OCR header supplies the title when available, followed by the model's title. The result is normalized with `chat_key` and compared with the 500 most recent same-app conversations. An equal key or similarity of at least 0.85 reuses the conversation. A member count in a WeChat or QQ title identifies group chats, and count changes keep the same conversation. An untitled frame needs message overlap with the most recent conversation within 15 minutes.
+3. Messages align in screen order against the stored conversation, including bubbles before or between earlier records. The search starts with up to 60 messages on each side of the frame time and can look farther using a verbatim bubble of at least 12 letters or digits. Short replies need nearby message or capture times, or a neighboring match, to identify the same occurrence.
+4. New bubbles use the first screenshot time or a clearly visible centered time separator. Millisecond offsets and nearby matches preserve visible order. An earlier screenshot of the same bubble can move the capture-based timestamp earlier and add the screenshot as evidence. The message id is `sx:<hash>` and its `producer` is `screen-excerpt/1:<model>`.
 
 Reading (`doc`, `web`): text under 20 characters is not written. The key is the URL, or "app+title" when there is none. If the similarity (character bigram Dice) with the most recent excerpt of the same key is at least 0.9, only that excerpt's end time is extended and the source is added. Otherwise a new `ex:<number>` is created.
 
-Every row registers the screenshot as its source. Deleting a screenshot deletes these rows.
+Every row cites its source screenshot. A derived row is removed once all of its sources are deleted.
 
 <a id="near-dup"></a>
 
