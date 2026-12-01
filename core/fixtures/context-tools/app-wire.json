@@ -27,7 +27,7 @@
     }
   },
   "context_reference": {
-    "request": {"action":"context_reference","id":"msg:synthetic-fingerprint","kind":"message","revision":1,"revision_fingerprint":"0123456789abcdef0123456789abcdef0123456789abcdef"},
+    "request": {"action":"context_reference","id":"msg:synthetic-fingerprint","kind":"message","revision":1,"revision_fingerprint":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"},
     "response": {"status":"unavailable","reason":"reference_unavailable"}
   },
   "loops": {
