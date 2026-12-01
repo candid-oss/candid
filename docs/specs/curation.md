@@ -189,6 +189,19 @@ Mac 前台窗口采集和手动框选按进程 ID 或 bundle ID 排除 Candid �
 
 `day` 工具按时间列出活动块（含其对话、摘录引用与 `by`：`model`、`user`、`rule`）和已有的天级汇总，见 [query.md](query.md)。
 
+<a id="context-block-rules"></a>
+
+### 7.3 跨来源块的切分规则
+
+核心切块模块接受按同一权限范围准入、已按发生时间对齐的证据。已知时刻的证据只进包含该时刻的一块，保留原来的不确定度。收件、计划日程等伴随证据按开始时刻附入已有块。发生时间未知的证据留在原来源。
+
+- 显式离开、空闲、已观测到的前台心跳缺口，以及相邻主动证据间隔达到 5 分钟，都会断开连续时段。心跳缺口单独保留。参与录音和已证实的其他主动动作可以在缺口或离开期间独立成块。
+- 主线匹配使用同一个强锚，或至少两类独立弱线索。显式目标冲突优先；两条关键词只算一类线索。无显式目标冲突时，90 秒内返回同一强锚的短暂动作留作旁支。明确的新目标持续超过 2 分钟，或对另一具体对象出现已证实的产出，从最早的相应主动证据切开。其余歧义留作旁支。
+- 块采用半开时间段，最长 60 分钟。超出上限时优先取上限前最近的自然边界；主题未知时优先用上游标出的短段边界。区间证据按交集分配，音频引用同步裁成相对原件的毫秒区间，原始事件依赖、修订和文字选择器随引用保留。
+- 内存重切接收变化前后的时间段，沿旧块与当前连续时段的交集扩展到相邻边界重新对齐，只返回变更的块。分割时含旧起点的同主线块优先继承 ID，合并时取最早且仍可匹配的旧 ID。
+
+切分规则由合成夹具调用。接入真实证据、块持久化、授权失效、固定流程读块以及 `day_blocks`（未实现）。[实现卡片](../plans/respec-v2.md#workstreams)
+
 <a id="extraction"></a>
 
 ## 8. 抽取
@@ -284,6 +297,7 @@ Mac 前台窗口采集和手动框选按进程 ID 或 bundle ID 排除 Candid �
 | 整理层查询 | `query/curated.rs`、`query/day.rs` | `tests/curated.rs`、`candid-service/tests/mcp_contract.rs` |
 | 后台调度顺序 | `candid-service/src/workflows.rs` | `candid-service/tests/lifecycle.rs` |
 | 固定流程目录 | `core/workflows/catalog.json` | `tests/workflows.rs` |
+| 跨来源块规则 | [切块模块](../../core/crates/candid-store/src/context_blocks/mod.rs) | [合成切块与重切](../../core/crates/candid-store/tests/context_blocks.rs) |
 
 <a id="open"></a>
 
@@ -304,6 +318,7 @@ Mac 前台窗口采集和手动框选按进程 ID 或 bundle ID 排除 Candid �
 | 截图摘录的后续优化 | 设计中 | 只送变化区域、OCR 坐标与版面规则替代模型、无障碍优先、按窗口缓存版面 |
 | 活动块与功能目录的角色名 | 未验证 | 代码按 `episode`、`summary`、`title` 顺序找已配置的角色，功能目录里 `screen-episodes` 的角色写 `episode`；仓库规则只允许 `vision`、`summary`、`agent_chat`，见 [models.md](models.md) |
 | 评估指标（recall@10、抽取准确率、token 用量） | 未实现 | 第 12 节 |
+| 跨来源块的真实链路 | 未实现 | 持久化、授权失效、固定流程读块以及 `day_blocks`，见[实现卡片](../plans/respec-v2.md#workstreams) |
 
 <a id="sources"></a>
 

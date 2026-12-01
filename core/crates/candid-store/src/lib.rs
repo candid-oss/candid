@@ -8,6 +8,8 @@ pub mod ai_conversations;
 mod chunk;
 mod clock;
 mod compose;
+#[doc(hidden)]
+pub mod context_blocks;
 mod activity;
 mod item_extract;
 mod items;

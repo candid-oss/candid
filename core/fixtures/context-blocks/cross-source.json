@@ -1,0 +1,59 @@
+{
+  "description": "SYNTHETIC cross-source editing, message, AI conversation, mail, calendar and missing foreground coverage",
+  "evidence": [
+    {
+      "reference": {"id":"syn-read","kind":"excerpt","revision":"r2","span":{"unit":"characters","field":"body","chunk_ord":0,"start":2,"end":18}},
+      "source":"screen","occurrence":{"type":"interval","time":{"start_ms":0,"end_ms":60000}},"activity":"desktop",
+      "topic":{"strong":[{"type":"document","key":"synthetic/report.md"}]},"raw_event_ids":["syn-window","syn-frame"]
+    },
+    {
+      "reference": {"id":"syn-chat","kind":"message","revision":"r1"},
+      "source":"chat","occurrence":{"type":"point","at_ms":50000,"uncertainty_ms":45000},"activity":"action",
+      "topic":{"strong":[{"type":"document","key":"synthetic/report.md"}]},"raw_event_ids":["syn-chat-event"]
+    },
+    {
+      "reference": {"id":"syn-browser","kind":"event","revision":"r1"},
+      "source":"screen","occurrence":{"type":"interval","time":{"start_ms":61000,"end_ms":100000}},"activity":"desktop",
+      "topic":{"strong":[{"type":"document","key":"synthetic/weather.md"}]},"raw_event_ids":["syn-browser"]
+    },
+    {
+      "reference": {"id":"syn-prompt","kind":"message","revision":"r1"},
+      "source":"ai_chat","occurrence":{"type":"point","at_ms":151000,"uncertainty_ms":0},"activity":"action",
+      "topic":{"strong":[{"type":"document","key":"synthetic/report.md"}]},"raw_event_ids":["syn-prompt-event"]
+    },
+    {
+      "reference": {"id":"syn-edit","kind":"event","revision":"r1"},
+      "source":"project_folder","occurrence":{"type":"interval","time":{"start_ms":152000,"end_ms":390000}},"activity":"desktop","outcome":"written",
+      "topic":{"strong":[{"type":"document","key":"synthetic/report.md"}]},"raw_event_ids":["syn-file-event"]
+    },
+    {
+      "reference": {"id":"syn-calendar","kind":"calendar","revision":"r4"},
+      "source":"calendar","occurrence":{"type":"interval","time":{"start_ms":160000,"end_ms":620000}},"activity":"passive",
+      "raw_event_ids":["syn-calendar-event"]
+    },
+    {
+      "reference": {"id":"syn-asr","kind":"recording_segment","revision":"r5","span":{"unit":"audio_ms","start":5000,"end":225000}},
+      "source":"recording","occurrence":{"type":"interval","time":{"start_ms":180000,"end_ms":400000}},"activity":"participating_recording",
+      "topic":{"strong":[{"type":"document","key":"synthetic/report.md"}]},"raw_event_ids":["syn-recording"]
+    },
+    {
+      "reference": {"id":"syn-received","kind":"mail","revision":"r1"},
+      "source":"mail","occurrence":{"type":"point","at_ms":401000,"uncertainty_ms":0},"activity":"passive",
+      "raw_event_ids":["syn-received-event"]
+    },
+    {
+      "reference": {"id":"syn-unknown","kind":"mail","revision":"r1"},
+      "source":"mail","occurrence":{"type":"unknown"},"activity":"action","outcome":"sent",
+      "raw_event_ids":["syn-unknown-event"]
+    },
+    {
+      "reference": {"id":"syn-unrelated","kind":"event","revision":"r1"},
+      "source":"screen","occurrence":{"type":"point","at_ms":900000,"uncertainty_ms":0},"activity":"desktop",
+      "raw_event_ids":["syn-unrelated"]
+    }
+  ],
+  "interruptions": [
+    {"kind":"missing_heartbeat","time":{"start_ms":280000,"end_ms":340000}}
+  ],
+  "natural_boundaries": [61000,151000]
+}
