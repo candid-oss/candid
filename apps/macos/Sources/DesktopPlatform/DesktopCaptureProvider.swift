@@ -76,6 +76,17 @@ public final class DesktopCaptureProvider {
         // Keep the slot occupied until the OS callback/encoding work finishes.
     }
 
+    nonisolated static func isOwnApplication(_ pid: pid_t, _ bundleID: String?,
+                                              ownPID: pid_t = ProcessInfo.processInfo.processIdentifier,
+                                              ownBundleID: String? = Bundle.main.bundleIdentifier) -> Bool {
+        pid == ownPID || (ownBundleID != nil && bundleID == ownBundleID)
+    }
+
+    public static func regionCaptureFilter(for display: SCDisplay, in content: SCShareableContent) -> SCContentFilter {
+        let ownApplications = content.applications.filter { isOwnApplication($0.processID, $0.bundleIdentifier) }
+        return SCContentFilter(display: display, excludingApplications: ownApplications, exceptingWindows: [])
+    }
+
     public func captureFrontmost(allowedBundleIDs: Set<String>, windowCompatibilityBundleIDs: Set<String> = [],
                                  axTextBundleIDs: Set<String> = [], includeAXFocus: Bool = false) async throws -> CapturedWindow {
         guard !isBusy else { throw DesktopCaptureError.busy }
@@ -83,7 +94,7 @@ public final class DesktopCaptureProvider {
         guard CGPreflightScreenCaptureAccess() else { throw DesktopCaptureError.screenPermissionDenied }
         guard AXIsProcessTrusted() else { throw DesktopCaptureError.accessibilityPermissionDenied }
         guard let application = DesktopFocusReader.application(NSWorkspace.shared.frontmostApplication),
-              allowedBundleIDs.contains(application.bundleID), application.bundleID != Bundle.main.bundleIdentifier,
+              allowedBundleIDs.contains(application.bundleID), !Self.isOwnApplication(application.pid, application.bundleID),
               application.bundleID != "com.apple.loginwindow" else { throw DesktopCaptureError.excludedApplication }
         let requestID = UUID()
         preparingID = requestID; preparationCancelled = false
@@ -98,7 +109,7 @@ public final class DesktopCaptureProvider {
             guard !preparationCancelled else { throw DesktopCaptureError.cancelled }
             guard DesktopSessionSafety.canCapture else { throw DesktopCaptureError.inactiveSession }
             guard allowedBundleIDs.contains(focus.application.bundleID),
-                  focus.application.bundleID != Bundle.main.bundleIdentifier,
+                  !Self.isOwnApplication(focus.application.pid, focus.application.bundleID),
                   focus.application.bundleID != "com.apple.loginwindow" else { throw DesktopCaptureError.excludedApplication }
             return try await withCheckedThrowingContinuation { continuation in
                 let request = Request(id: requestID, epoch: DesktopSessionSafety.epoch, focus: focus, allowed: allowedBundleIDs, allowsMissingControlFocus: allowsMissingControlFocus, continuation: continuation)

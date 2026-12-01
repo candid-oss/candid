@@ -7,18 +7,20 @@
 //!    changes, scrolling by a line, and repeated identical frames cost nothing. A daily cap bounds the calls.
 //! 2. **Excerpt** (`screen.excerpt` job): one representative frame or a short sequence of changed chat frames.
 //!    Chat OCR hints come from the message pane when its layout is recognizable.
-//! 3. **Merge** (`excerpt_complete`): chat messages are aligned with the end of the conversation so far and only
-//!    the new tail is appended; an excerpt nearly identical to the last one of its page is skipped. Every row keeps
+//! 3. **Merge** (`excerpt_complete`): chat messages are aligned with the conversation in screen order,
+//!    and new bubbles use the capture or visible time; an excerpt nearly identical to the last one of its page is skipped. Every row keeps
 //!    the screenshot as its source, so deleting the screenshot removes it.
 //!
 //! The model's raw output is kept as `screen.excerpt/1:<screenshot>` so prompt changes can be compared.
 
-use crate::curated::NewMessage;
 use crate::db::{int, opt_text, text, RowExt};
 use crate::{sha256_hex, Result, TimelineError, TimelineStore};
 use base64::Engine;
 use serde_json::{json, Value};
 use std::collections::HashSet;
+
+mod chat;
+mod timeline;
 
 pub(crate) const FEATURE: &str = "screen-excerpt";
 pub(crate) const JOB_KIND: &str = "screen.excerpt";
@@ -27,6 +29,7 @@ const PROMPT_VERSION: &str = "screen-excerpt/1";
 const CHAT_PROMPT: &str = include_str!("../../../prompts/screen-chat.md");
 const CHAT_WAIT_MS: i64 = 30_000;
 const CHAT_FRAMES: usize = 3;
+const CANDID_BUNDLE: &str = "io.github.candid-oss.candid";
 const CURSOR: &str = "excerpt.cursor/1";
 const BATCH: i64 = 500;
 /// Without OCR: share of thumbnail cells that must change (a new chat bubble is a few percent of the screen).
@@ -120,11 +123,22 @@ pub(crate) fn similarity(a: &str, b: &str) -> f64 {
 /// A chat title without a trailing member count, e.g. 「群名（63）」 → 「群名」: the count changes, the chat does not.
 pub(crate) fn chat_title(title: &str) -> String {
     let t = title.trim();
-    let stripped = t.strip_suffix(')').or_else(|| t.strip_suffix('）')).and_then(|rest| {
-        let open = rest.rfind(['(', '（'])?;
-        rest[open..].trim_start_matches(['(', '（']).chars().all(|c| c.is_ascii_digit()).then(|| rest[..open].trim_end())
-    });
-    stripped.filter(|s| !s.is_empty()).unwrap_or(t).to_string()
+    member_suffix(t).map_or(t, |(name, _)| name).to_string()
+}
+
+fn member_suffix(title: &str) -> Option<(&str, u32)> {
+    let rest = title.trim().strip_suffix([')', '）'])?;
+    let open = rest.rfind(['(', '（'])?;
+    let name = rest[..open].trim_end();
+    let count: String = rest[open..].trim_start_matches(['(', '（']).trim().chars()
+        .map(|c| if ('０'..='９').contains(&c) { char::from(b'0' + (c as u32 - '０' as u32) as u8) } else { c })
+        .collect();
+    let count: u32 = count.parse().ok()?;
+    (!name.is_empty() && count > 0).then_some((name, count))
+}
+
+pub(crate) fn chat_has_member_count(app: &str, title: &str) -> bool {
+    chat_app(app) && member_suffix(title).is_some_and(|(_, count)| count <= 9_999)
 }
 
 /// Comparison key of a chat title: member count dropped, width and case folded, spaces and punctuation removed, and
@@ -149,40 +163,11 @@ fn ocr_header(app: &str, lines: &[OcrLine]) -> Option<String> {
 type ChatMessage = (String, String, Option<String>);
 
 fn same_message(a: &ChatMessage, b: &ChatMessage) -> bool {
-    let sim = similarity(&a.1, &b.1);
+    let sim = if a.1 == b.1 { 1.0 } else { similarity(&a.1, &b.1) };
     let same_side = a.0 == b.0 && !matches!((&a.2, &b.2), (Some(left), Some(right)) if left != right);
     // A model's guess at whose bubble it is flips between frames; a long text does not repeat by chance, so it is
     // the same message whoever it was attributed to. Short ones (「收到」) do repeat, so they keep the side check.
     (same_side && sim >= 0.85) || (sim >= 0.9 && a.1.chars().filter(|c| c.is_alphanumeric()).count() >= 12)
-}
-
-/// How many messages at the start of `frame` are already the last messages of `known`; `None` when the frame
-/// matches somewhere but not at the end (a scrolled-back view, nothing to append).
-fn new_from(known: &[ChatMessage], frame: &[ChatMessage]) -> Option<usize> {
-    if known.is_empty() || frame.is_empty() {
-        return Some(0);
-    }
-    let mut best: Option<(usize, bool)> = None; // (matched length, reaches the end of known)
-    for start in 0..known.len() {
-        let mut n = 0;
-        while start + n < known.len() && n < frame.len() && same_message(&known[start + n], &frame[n]) {
-            n += 1;
-        }
-        if n == 0 {
-            continue;
-        }
-        let at_end = start + n == known.len();
-        if best.is_none_or(|(m, e)| n > m || (n == m && at_end && !e)) {
-            best = Some((n, at_end));
-        }
-    }
-    match best {
-        None => Some(0),
-        Some((n, true)) => Some(n),
-        Some((n, false)) if n == frame.len() => None,
-        // The frame starts inside the history and runs past it: append what follows the matched part.
-        Some((n, false)) => Some(n),
-    }
 }
 
 impl TimelineStore {
@@ -305,11 +290,11 @@ impl TimelineStore {
         let cursor: i64 = self.automation_get(CURSOR)?.as_i64().unwrap_or(0);
         let mut sql = format!(
             "SELECT event_id,COALESCE(start_ms,ingested_ms),app_name,title,ingest_seq,source_id,json_extract(payload_json,'$.legacy.activity_id'),parent_event_id
-             FROM events WHERE kind='screen.shot' AND ingest_seq>? AND sensitivity<>'protected' AND COALESCE(start_ms,ingested_ms)>=? AND source_id IN ({})",
+             FROM events WHERE kind='screen.shot' AND ingest_seq>? AND sensitivity<>'protected' AND COALESCE(start_ms,ingested_ms)>=? AND app_bundle_id IS NOT ? AND source_id IN ({})",
             crate::db::placeholders(sources.len())
         );
         sql += " ORDER BY ingest_seq LIMIT ?";
-        let mut params = vec![int(cursor), int(since)];
+        let mut params = vec![int(cursor), int(since), text(CANDID_BUNDLE)];
         params.extend(sources.iter().map(text));
         params.push(int(BATCH));
         let shots = self.db.query(&sql, &params, |r| (r.text(0), r.int(1), r.text(2), r.text(3), r.int(4), r.text(5), r.opt_text(6), r.opt_text(7)))?;
@@ -516,7 +501,7 @@ impl TimelineStore {
             &[text(frame), text(source)], |r| (r.text(0), r.text(1), r.text(2), r.text(3)),
         )?.ok_or_else(|| bad("source_changed"))?;
         let policy: crate::SourcePolicy = serde_json::from_str(&row.3)?;
-        if policy.exclude.apps.iter().any(|a| a == &row.0 || a == &row.1)
+        if row.1 == CANDID_BUNDLE || policy.exclude.apps.iter().any(|a| a == &row.0 || a == &row.1)
             || !policy.exclude.threads.is_empty()
             || !policy.exclude.patterns.is_empty() {
             return Err(TimelineError::Denied("source_unavailable".into()));
@@ -650,101 +635,17 @@ impl TimelineStore {
 
     /// Writes one parsed excerpt for screenshot `shot`; also used by tests and replays.
     pub fn excerpt_write(&self, shot: &str, out: &Value, model: &str) -> Result<Value> {
-        let (start, app, wtitle, url) = self
+        let (start, app, wtitle, url, bundle) = self
             .db
-            .first("SELECT COALESCE(start_ms,ingested_ms),app_name,title,url FROM events WHERE event_id=?", &[text(shot)], |r| (r.int(0), r.opt_text(1), r.opt_text(2), r.opt_text(3)))?
+            .first("SELECT COALESCE(start_ms,ingested_ms),app_name,title,url,app_bundle_id FROM events WHERE event_id=?", &[text(shot)], |r| (r.int(0), r.opt_text(1), r.opt_text(2), r.opt_text(3), r.opt_text(4)))?
             .ok_or_else(|| bad("source_changed"))?;
+        if bundle.as_deref() == Some(CANDID_BUNDLE) {
+            return Ok(json!({"kind": "other"}));
+        }
         let producer = format!("{PROMPT_VERSION}:{model}");
         let title = out["title"].as_str().map(str::trim).filter(|s| !s.is_empty()).map(String::from).or(wtitle.clone());
         match out["kind"].as_str().unwrap_or("other") {
-            "chat" => {
-                let frame: Vec<(String, String, Option<String>)> = out["messages"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|m| {
-                        let body = m["text"].as_str()?.trim();
-                        if body.is_empty() {
-                            return None;
-                        }
-                        let actor = match m["from"].as_str() { Some("me") => "self", Some("unknown") => "unknown", _ => "other" };
-                        let sender = m["sender"].as_str().map(str::trim).filter(|s| !s.is_empty() && actor == "other").map(String::from);
-                        Some((actor.to_string(), body.to_string(), sender))
-                    })
-                    .collect();
-                if frame.is_empty() {
-                    return Ok(json!({"kind": "chat", "appended": 0}));
-                }
-                // Models are unreliable about left and right; where OCR boxes exist, sides and order come from them.
-                let lines = self.shot_ocr_lines(shot)?;
-                let pane = chat_pane(app.as_deref().unwrap_or(""), &lines);
-                let image = match (&pane, app.as_deref()) {
-                    (Some(_), Some("微信" | "WeChat")) => self.shot_blob(shot)?.and_then(|(path, _)| std::fs::read(self.root.join(path)).ok()).and_then(|b| crate::webp::decode_rgb(&b)),
-                    _ => None,
-                };
-                let frame = place_by_geometry(frame, title.as_deref().unwrap_or(""), &lines, pane, &|b| image.as_ref().is_some_and(|img| green_bubble(img, b)));
-                let app_name = app.clone().unwrap_or_default();
-                let tail = |id: &str| self.db.query("SELECT actor,text,sender FROM (SELECT actor,text,sender,sent_ms,seq FROM messages WHERE conversation_id=? ORDER BY sent_ms DESC,seq DESC LIMIT 60) ORDER BY sent_ms,seq", &[text(id)], |r| (r.text(0), r.text(1), r.opt_text(2)));
-                // Which chat this is: the header OCR read, else the model's title. The app's own name (WeChat's and
-                // QQ's window title) identifies nothing.
-                let placeholder = |t: &str| chat_key(t).is_empty() || chat_key(t) == chat_key(&app_name);
-                let named = ocr_header(&app_name, &lines).or_else(|| out["title"].as_str().map(str::trim).map(String::from)).filter(|t| !placeholder(t));
-                let recent = self.db.query(
-                    "SELECT conversation_id,COALESCE(title,''),last_ms FROM conversations WHERE kind='chat' AND app IS ? ORDER BY last_ms DESC LIMIT 500",
-                    &[opt_text(app.as_deref())], |r| (r.text(0), r.text(1), r.int(2)),
-                )?;
-                let (conversation_id, title) = match &named {
-                    Some(t) => {
-                        let key = chat_key(t);
-                        let same = recent.iter().find(|(_, other, _)| chat_key(other) == key)
-                            .or_else(|| recent.iter().find(|(_, other, _)| similarity(&chat_key(other), &key) >= 0.85));
-                        match same {
-                            Some((id, _, _)) => (id.clone(), Some(t.clone())),
-                            None => (format!("chat:{}", &sha256_hex(format!("{app_name}\u{1f}{key}").as_bytes())[..24]), Some(t.clone())),
-                        }
-                    }
-                    // No name on screen: only a frame that continues the chat seen last is kept.
-                    None => {
-                        let last = recent.iter().find(|(_, _, at)| start - *at <= 15 * 60_000);
-                        match last {
-                            Some((id, other, _)) if new_from(&tail(id)?, &frame).is_some_and(|k| k > 0) => (id.clone(), Some(other.clone())),
-                            _ => return Ok(json!({"kind": "chat", "appended": 0, "note": "untitled"})),
-                        }
-                    }
-                };
-                let known: Vec<ChatMessage> = tail(&conversation_id)?;
-                let Some(skip) = new_from(&known, &frame) else {
-                    return Ok(json!({"kind": "chat", "conversation_id": conversation_id, "appended": 0, "note": "scrolled_back"}));
-                };
-                if skip >= frame.len() {
-                    return Ok(json!({"kind": "chat", "conversation_id": conversation_id, "appended": 0}));
-                }
-                // New messages are stamped at the screenshot, in order, after anything already there.
-                // Frames overlap and the model copies the same bubble slightly differently each time: anything that
-                // matches one of the recent messages is a repeat, wherever the alignment put it.
-                let frame: Vec<_> = frame.into_iter().skip(skip).filter(|m| !known.iter().any(|k| same_message(k, m))).collect();
-                if frame.is_empty() {
-                    return Ok(json!({"kind": "chat", "conversation_id": conversation_id, "appended": 0}));
-                }
-                let floor = self.db.scalar("SELECT COALESCE(MAX(sent_ms),0) FROM messages WHERE conversation_id=?", &[text(&conversation_id)])?;
-                let base = start.max(floor + 1);
-                self.upsert_conversation(&conversation_id, "chat", app.as_deref(), title.as_deref(), base, &producer)?;
-                let mut appended = 0;
-                for (i, (actor, body, sender)) in frame.into_iter().enumerate() {
-                    appended += self.insert_message(&NewMessage {
-                        message_id: format!("sx:{}", &sha256_hex(format!("{shot}\u{1f}{i}").as_bytes())[..32]),
-                        conversation_id: &conversation_id,
-                        sent_ms: base + i as i64,
-                        actor: &actor,
-                        sender,
-                        text: body,
-                        producer: &producer,
-                        sources: vec![shot.to_string()],
-                    })?;
-                }
-                self.db.execute("UPDATE conversations SET last_ms=MAX(last_ms,?) WHERE conversation_id=?", &[int(base + 1000), text(&conversation_id)])?;
-                Ok(json!({"kind": "chat", "conversation_id": conversation_id, "appended": appended}))
-            }
+            "chat" => self.write_chat_frame(shot, out, start, app.as_deref(), title.as_deref(), &producer),
             kind @ ("doc" | "web") => {
                 let body = out["excerpt"].as_str().unwrap_or("").trim();
                 if body.chars().count() < 20 {
@@ -772,126 +673,6 @@ impl TimelineStore {
     }
 }
 
-/// Assigns each message a side and an order from the OCR line it matches. The conversation title's line marks the
-/// left edge of the main area (a sidebar with the same name lies further left and is ignored): other people's
-/// bubbles start next to it, the user's own are far to the right. Messages without a confident match keep the
-/// model's side and stay after the message before them.
-/// Desktop WeChat draws the user's own text bubbles green (light: about RGB 159,240,161; dark mode is a deeper
-/// green). A pixel just left of an OCR line, inside its bubble, says whose bubble it is; a white or grey one says
-/// nothing (other people's bubbles, and pictures, are both light).
-fn green_bubble(img: &(usize, usize, Vec<u8>), b: (i64, i64, i64)) -> bool {
-    let (w, h, px) = img;
-    let x = (b.0 - 6).clamp(0, 999) as usize * w / 1000;
-    let y = (b.2 + 10).clamp(0, 999) as usize * h / 1000;
-    let i = (y * w + x) * 3;
-    let Some(p) = px.get(i..i + 3) else { return false };
-    let (r, g, bl) = (p[0] as i32, p[1] as i32, p[2] as i32);
-    g > 150 && g - r > 40 && g - bl > 40
-}
-
-fn place_by_geometry(frame: Vec<ChatMessage>, title: &str, ocr: &[OcrLine], pane: Option<(i64, i64)>, own: &dyn Fn((i64, i64, i64)) -> bool) -> Vec<ChatMessage> {
-    if ocr.is_empty() {
-        return frame;
-    }
-    let best = |text: &str, pool: &[&(i64, i64, i64, String)]| -> Option<(i64, i64, i64)> {
-        let top = pool.iter().map(|l| similarity(&l.3, text)).fold(0.0, f64::max);
-        if top < 0.6 {
-            return None;
-        }
-        // Among equally good lines, the rightmost: sidebars and their previews are on the left.
-        pool.iter().filter(|l| similarity(&l.3, text) >= top - 0.05).max_by_key(|l| l.1).map(|l| (l.0, l.1, l.2))
-    };
-    let all: Vec<&(i64, i64, i64, String)> = ocr.iter().collect();
-    let title = chat_title(title);
-    // The header is the rightmost line naming the chat; a sidebar entry with the same name lies to its left.
-    let left = pane.map(|(left, _)| left).or_else(|| {
-        ocr.iter().filter(|l| !title.is_empty() && l.2 < 80 && similarity(&chat_title(&l.3), &title) >= 0.8).map(|l| l.0).max()
-    });
-    let pool: Vec<&(i64, i64, i64, String)> = match left {
-        Some(l) => ocr.iter().filter(|o| o.0 >= l - 50).collect(),
-        None => all.clone(),
-    };
-    let mut used = HashSet::new();
-    let placed: Vec<_> = frame.into_iter().filter_map(|m| {
-        if m.1 == "[图片]" {
-            return Some((m, None));
-        }
-        let message_pool: Vec<_> = pool.iter().copied().filter(|l| {
-            pane.is_none_or(|(left, bottom)| in_chat_pane(l, left, bottom))
-                && !used.contains(&(l.0, l.1, l.2))
-        }).collect();
-        if let Some(b) = best(&m.1, &message_pool) {
-            if b.2 >= pane.map(|(_, bottom)| bottom).unwrap_or(INPUT_BAND_TOP) {
-                return None;
-            }
-            used.insert(b);
-            // The model's text is kept: OCR places a bubble but is no better at characters (Apple Vision drops 「的」
-            // from Chinese lines consistently, whatever the scale or language settings).
-            return Some((m, Some(b)));
-        }
-        // A line seen only in a sidebar, composer, or an already matched bubble is not new evidence.
-        if pane.is_some() && all.iter().any(|l| similarity(&l.3, &m.1) >= 0.9) {
-            return None;
-        }
-        // A long bubble wraps over several OCR lines, so no single line matches; its text must still be in the pane.
-        // Text that is nowhere in the pane was misread or made up (a group name read as a message, say).
-        let placeholder = m.1.starts_with('[') && m.1.ends_with(']');
-        if let (Some((left, bottom)), false) = (pane, placeholder) {
-            let in_pane: Vec<&str> = ocr.iter().filter(|o| in_chat_pane(o, left, bottom)).map(|o| o.3.as_str()).collect();
-            if coverage(&m.1, &in_pane) < 0.5 {
-                return None;
-            }
-        }
-        Some((m, None))
-    }).collect();
-    let hits: Vec<(i64, i64, i64)> = placed.iter().filter_map(|(_, b)| *b).collect();
-    let side = |b: (i64, i64, i64)| -> Option<&'static str> {
-        match left {
-            Some(l) => Some(if b.0 < l + 100 { "other" } else { "self" }),
-            None if hits.len() >= 2 => {
-                let lo = hits.iter().map(|h| h.0).min()?;
-                let hi = hits.iter().map(|h| h.1).max()?;
-                // Left-aligned lines are other people's; only lines clearly off the left edge and reaching the
-                // right one are the user's (when every message is on one side, they all start at the left edge).
-                Some(if b.0 <= lo + 30 { "other" } else if b.1 >= hi - 30 && b.0 > lo + 100 { "self" } else { "other" })
-            }
-            None => None,
-        }
-    };
-    let mut keyed = vec![];
-    let mut last = -1.0;
-    for (i, ((actor, body, sender), b)) in placed.into_iter().enumerate() {
-        // Colour first (a green bubble is the user's), then the side of the pane, then the model's guess.
-        let actor = match b {
-            Some(b) if own(b) => "self".to_string(),
-            _ => b.and_then(side).map(String::from).unwrap_or(actor),
-        };
-        let sender = if actor == "self" { None } else { sender };
-        let y = b.map(|b| b.2 as f64).unwrap_or(last + 0.5);
-        last = y;
-        keyed.push((y, i, (actor, body, sender)));
-    }
-    // Keep a picture or another unmatched bubble in the order reported by the model.
-    if hits.len() == keyed.len() {
-        keyed.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-    }
-    keyed.into_iter().map(|k| k.2).collect()
-}
-
-/// Share of a message's character pairs found in the given OCR lines.
-fn coverage(text: &str, lines: &[&str]) -> f64 {
-    let pairs = |s: &str| {
-        let v: Vec<char> = s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect();
-        v.windows(2).map(|w| (w[0], w[1])).collect::<HashSet<_>>()
-    };
-    let want = pairs(text);
-    if want.is_empty() {
-        return 1.0;
-    }
-    let have: HashSet<_> = lines.iter().flat_map(|l| pairs(l)).collect();
-    want.iter().filter(|p| have.contains(p)).count() as f64 / want.len() as f64
-}
-
 /// Accepts plain JSON, or JSON inside a fenced code block, as small local models often return.
 pub(crate) fn parse_json_output(raw: &str) -> Option<Value> {
     let s = raw.trim();
@@ -906,6 +687,7 @@ pub(crate) fn parse_json_output(raw: &str) -> Option<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use super::chat::{clean_sender, coverage, own_bubble, place_by_geometry};
 
     fn m(a: &str, t: &str) -> ChatMessage {
         (a.into(), t.into(), None)
@@ -935,12 +717,28 @@ mod tests {
             }
         }
         let img = (10, 10, px);
-        assert!(green_bubble(&img, (600, 900, 500)));
-        assert!(!green_bubble(&img, (100, 400, 500)));
-        assert!(!green_bubble(&img, (600, 900, 100)));
+        assert!(own_bubble(&img, "微信", (600, 900, 500)));
+        assert!(!own_bubble(&img, "微信", (100, 400, 500)));
+        assert!(!own_bubble(&img, "微信", (600, 900, 100)));
         let ocr = vec![(600, 900, 500, "我发的".to_string()), (100, 400, 600, "对方发的".to_string())];
-        let out = place_by_geometry(vec![m("other", "我发的"), m("other", "对方发的")], "t", &ocr, None, &|b| green_bubble(&img, b));
-        assert_eq!(out[0].0, "self");
+        let out = place_by_geometry(vec![m("other", "我发的"), m("other", "对方发的")], "t", &ocr, None, &|b| own_bubble(&img, "微信", b));
+        assert_eq!(out[0].0.0, "self");
+    }
+
+    #[test]
+    fn qq_and_wechat_bubbles_cover_light_and_dark_palettes() {
+        let bubble = (500, 700, 300);
+        for (app, colors) in [
+            ("QQ", [[0, 158, 255], [37, 112, 191]]),
+            ("微信", [[159, 240, 161], [36, 151, 79]]),
+        ] {
+            for rgb in colors {
+                assert!(own_bubble(&(10, 10, rgb.repeat(100)), app, bubble));
+            }
+            assert!(!own_bubble(&(10, 10, [118, 118, 118].repeat(100)), app, bubble));
+        }
+        assert_eq!(clean_sender("【Lv.88】 [群主] 小江：", "QQ").as_deref(), Some("小江"));
+        assert_eq!(clean_sender("群主小江：", "QQ").as_deref(), Some("群主小江"));
     }
 
     #[test]
@@ -956,20 +754,6 @@ mod tests {
         let lines = ["这个版本先跑通了主流程，接下来要把导入和导出的格式统一一下，然", "后补上失败重试和日志"];
         assert!(coverage("这个版本先跑通了主流程，接下来要把导入和导出的格式统一一下，然后补上失败重试和日志", &lines) > 0.9);
         assert!(coverage("周来今天开全吗", &["周末今天开会吗 (1200)", "请先看置顶公告再提问"]) < 0.5);
-    }
-
-    #[test]
-    fn aligns_frames_with_the_conversation_end() {
-        let known = vec![m("other", "周四可以开会吗"), m("self", "可以，三点"), m("other", "好的")];
-        // The frame repeats the last two and adds one.
-        assert_eq!(new_from(&known, &[m("self", "可以，三点"), m("other", "好的"), m("self", "合同我晚点发你")]), Some(2));
-        // Small OCR differences still match.
-        assert_eq!(new_from(&known, &[m("self", "可以, 三点"), m("other", "好的"), m("other", "收到")]), Some(2));
-        // A scrolled-back view adds nothing.
-        assert_eq!(new_from(&known, &[m("other", "周四可以开会吗"), m("self", "可以，三点")]), None);
-        // Nothing in common: everything is new.
-        assert_eq!(new_from(&known, &[m("other", "另一个话题")]), Some(0));
-        assert_eq!(new_from(&[], &[m("other", "x")]), Some(0));
     }
 
     #[test]
@@ -995,10 +779,10 @@ mod tests {
         let m = |a: &str, t: &str| (a.to_string(), t.to_string(), None);
         // The model got every side wrong and the order mixed up.
         let out = place_by_geometry(vec![m("other", "framework是可以干很多事啊"), m("other", "一个框架"), m("self", "啥"), m("other", "不是要部署一个需要offload的模型么")], "陈凉靓", &ocr, None, &|_| false);
-        let got: Vec<(&str, &str)> = out.iter().map(|(a, t, _)| (a.as_str(), t.as_str())).collect();
+        let got: Vec<(&str, &str)> = out.iter().map(|((a, t, _), _)| (a.as_str(), t.as_str())).collect();
         assert_eq!(got, [("other", "啥"), ("self", "一个框架"), ("self", "不是要部署一个需要offload的模型么"), ("other", "framework是可以干很多事啊")]);
         // Without OCR the model's answer stands.
-        assert_eq!(place_by_geometry(vec![m("self", "x")], "t", &[], None, &|_| false), vec![m("self", "x")]);
+        assert_eq!(place_by_geometry(vec![m("self", "x")], "t", &[], None, &|_| false), vec![(m("self", "x"), None)]);
     }
 
     #[test]
