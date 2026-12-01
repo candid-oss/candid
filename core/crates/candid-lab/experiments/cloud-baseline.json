@@ -6,11 +6,22 @@
   "upstream": "https://api.siliconflow.cn/v1",
   "token_file": "siliconflow.token",
   "remote": true,
+  "limit_usd": 1.0,
   "roles": {
     "vision": "Qwen/Qwen3-VL-8B-Instruct",
     "summary": "deepseek-ai/DeepSeek-V3.2",
     "episode": "deepseek-ai/DeepSeek-V3.2",
     "agent_chat": "deepseek-ai/DeepSeek-V3.2"
+  },
+  "models": {
+    "Qwen/Qwen3-VL-8B-Instruct": {
+      "context_window": 262144,
+      "cost_json": {"currency": "USD", "per_mtok": {"input": 0.18, "output": 0.68}}
+    },
+    "deepseek-ai/DeepSeek-V3.2": {
+      "context_window": 163840,
+      "cost_json": {"currency": "USD", "per_mtok": {"input": 0.61, "output": 0.91, "cache_read": 0.061}}
+    }
   },
   "features": {
     "screen-excerpt": true,
