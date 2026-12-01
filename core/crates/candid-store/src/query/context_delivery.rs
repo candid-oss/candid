@@ -64,7 +64,17 @@ impl TimelineStore {
                     "attention" => self.delivery_attention(client, calendar),
                     "collaboration_profile" => self.delivery_profile(client),
                     "mute" => self.context_mute(required(args, "kind")?),
-                    "answer" => Err(TimelineError::Denied("question_unavailable".into())),
+                    "answer" => {
+                        let answer = request
+                            .answer()
+                            .ok_or_else(|| invalid("missing question answer"))?;
+                        // I2 does not yet propose a question. Reuse v17's transactional rejection of stale offers.
+                        Ok(json!(self.answer_context_question(
+                            client,
+                            answer,
+                            |_| Ok(None)
+                        )?))
+                    }
                     "loop_state" => {
                         let id = required(args, "id")?;
                         if !self
