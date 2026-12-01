@@ -43,6 +43,9 @@ pub mod job_priority;
 mod store;
 mod types;
 
+#[doc(hidden)]
+pub mod data_root;
+
 pub use chunk::{TextChunk, TextChunker};
 pub use clock::{Clock, Zone};
 pub use delete::DeletionReport;
