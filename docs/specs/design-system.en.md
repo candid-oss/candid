@@ -28,6 +28,14 @@ This document defines the interface design logic and usage rules of the Candid M
 6. **States have fixed wording.** The same state uses the same label and the same color on every page.
 7. **Components first.** Pages only combine components and design parameters. They do not pick font sizes, corner radii or background shades themselves. When a new look is needed, first add a component or variant in `DesignSystem/` and put it on the specimen page.
 
+<a id="conversation-and-organization"></a>
+
+### Conversation and organization
+
+An ordinary question in Today uses the selected local day as its default search range. A question from the floating panel uses the time it was sent for nearby records. Sending from the panel preserves the unsent draft and attachments in Today. Both entry points share conversation history, which records each question’s date or time. When you open a raw record cited in a reply, the app rereads the authorized evidence through the core and opens it in Review. Review shows a source as unavailable when its content has been removed or access has been revoked.
+
+Settings → AI → Let Candid Organize shows the value confirmed by the core. If you choose Record Only for Now in the guide, Start Recording first pauses automatic organization. Continuing through the guide with a configured model keeps the library’s current setting. The app rereads the setting from the core after a failed save.
+
 <a id="styles"></a>
 
 ## 3. Styles

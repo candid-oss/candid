@@ -136,8 +136,6 @@ The switch is stored as `workflows.organization/1` in `store_meta`. Libraries wi
 
 Explicitly requested workflows and skills keep their existing power, source, model authorization and budget checks. A regular manual enqueue still follows the selected background pace. Run Now keeps its existing user-requested power behavior. A fixed-workflow call already sent can settle, and the core rechecks the switch before the next call. Existing skill runs already claimed can finish.
 
-Settings → AI → Let Candid Organize shows the value confirmed by the core. If you choose Record Only for Now in the guide, Start Recording first pauses automatic organization. Continuing through the guide with a configured model keeps the library’s current setting. The app rereads the setting from the core after a failed save.
-
 The app reads and writes the setting through the [local channel](query.en.md#local-organization). New core organization entry points use `TimelineStore::organization_allows(user_requested)` to check it.
 
 <a id="tasks-provenance"></a>
@@ -158,8 +156,6 @@ The app reads and writes the setting through the [local channel](query.en.md#loc
 Today and the floating ball are where you can talk to AI and work with content in the app. We do not build the agent ourselves: we attach an external Pi, with our own interface, extension and strict guardrails, and we do not use pi-agent-core to build a loop.
 
 The core stores the conversation history. Opening the AI page imports the old per-conversation files and retires a file after the core confirms its identity. User messages are kept long-term. After 30 days, an assistant message or a tool result is available as a compact summary and citations. The App's Pi runs keep their active sessions in memory.
-
-An ordinary question in Today uses the selected local day as its default search range. A question from the floating panel uses the time it was sent for nearby records. Sending from the panel preserves the unsent draft and attachments in Today. Both entry points share conversation history, which records each question’s date or time. When you open a raw record cited in a reply, the app rereads the authorized evidence through the core and opens it in Review. Review shows a source as unavailable when its content has been removed or access has been revoked.
 
 <a id="pi-attach"></a>
 
