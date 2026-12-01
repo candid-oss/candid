@@ -206,11 +206,20 @@ struct FloatingPanelView: View {
                 }
                 .frame(minHeight: ControlHeight.field)
             default:
-                TextField(L("问 Candid…"), text: $assistant.draft, axis: .vertical)
+                let prompt = L("问 Candid…")
+                TextField("", text: $assistant.draft, axis: .vertical)
                     .textFieldStyle(.plain).typography(.body).lineLimit(1...5)
                     .focused($focused).focusEffectDisabled()
+                    .accessibilityLabel(prompt)
                     .accessibilityIdentifier("candid.floating.composer")
                     .padding(.vertical, Space.xs)
+                    .overlay(alignment: .leading) {
+                        if assistant.draft.isEmpty {
+                            Text(prompt).typography(.body).foregroundStyle(Palette.inputPrompt)
+                                .padding(.leading, 2)
+                                .allowsHitTesting(false).accessibilityHidden(true)
+                        }
+                    }
                     .onSubmit { Task { await assistant.ask() } }
                     .onChange(of: assistant.draft) { _, value in if value.isEmpty { assistant.draftFromVoice = false } }
                 if assistant.voiceEnabled {

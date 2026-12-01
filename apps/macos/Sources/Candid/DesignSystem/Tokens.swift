@@ -136,6 +136,7 @@ enum Palette {
     static let accent = neutral(light: 0.18, dark: 0.86)
     static let onAccent = neutral(light: 1, dark: 0.122)
     static let focus = neutral(light: 0.36, dark: 0.73)
+    static let inputPrompt = neutral(light: 0.38, dark: 0.65)
 
     static func neutral(light: CGFloat, dark: CGFloat) -> Color {
         adaptive(NSColor(srgbRed: light, green: light, blue: light, alpha: 1),

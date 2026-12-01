@@ -182,7 +182,12 @@ private struct MomentStage: View, @MainActor Equatable {
         }
         if episode.kind == .app {
             let shots = episode.screenshotSpans.count
-            FactRow(systemImage: "photo", tint: .secondary, title: shots > 0 ? L("%@ 段有截图", shots) : L("没有截图"),
+            let title = switch shots {
+            case 0: L("没有截图")
+            case 1: L("1 段有截图")
+            default: L("%@ 段有截图", shots)
+            }
+            FactRow(systemImage: "photo", tint: .secondary, title: title,
                     detail: episode.interruptions.isEmpty ? nil : L("中途切换 %@ 次", episode.interruptions.count)) { onOpen(.episode(episode.id)) }
         }
     }
