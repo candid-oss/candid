@@ -32,6 +32,9 @@ impl TimelineStore {
     }
 
     pub fn workflow_spending_check(&self, request: &Value) -> Result<()> {
+        if request["job"]["kind"] == crate::retention::RETENTION_JOB {
+            return Ok(());
+        }
         self.workflow_call_prices(request).map(|_| ())
     }
 
