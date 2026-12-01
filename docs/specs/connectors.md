@@ -147,8 +147,32 @@ AI agent 连接器是引用型，但打开「纳入活动」后按采集型协�
 | 8 | 即时消息 | iMessage（本机库，需完全磁盘访问）、飞书或 Slack（开放接口）；微信本机数据加密，暂不考虑 | 会话、发送人、时间、文字；按会话组成线程 | 群聊和单聊分开授权 | 设计中 |
 | 9 | 笔记与选定文件夹 | 备忘录、Obsidian 等本地笔记目录；你选定的文档目录 | 笔记正文入库，其他文件只记元数据并按引用读取 | 只读选定目录，不扫描整个磁盘 | 设计中 |
 | 10 | 工作服务 | GitHub、Notion、飞书文档等的开放接口或远端 MCP | 只把「你参与了什么」作为事件入库，内容按引用 | 每次查询单独计入审计 | 设计中 |
+| 11 | [项目文件夹](#project-folders) | 已授权目录 | `project.file_change` | 按目录预览和授权 | 核心和监听已实现；设置入口未实现 |
 
 AI agent 会话（引用型）见 [AI 会话连接器](agent-transcripts.md)，不在本表。来源种类的完整登记在 `candid-store/src/schema.rs` 的 `SOURCE_KINDS`。日历条目在源头会被修改：同一 `source_key` 的新内容按修订处理还是进入冲突区，接入前要定规则（待定）。
+
+<a id="project-folders"></a>
+
+### 项目文件夹
+
+`project.folder` 每个来源授权一个目录。Rust 核心读文件和入库，macOS 用 FSEvents 监听已授权目录。Git、项目配置和所选目录下直接子目录的 README 用于识别项目。
+
+- **目录基线**保存相对文件名和修改时间。默认跳过隐藏文件、系统与缓存目录、依赖及构建产物、环境变量、密钥、密码库、照片库、符号链接、硬链接和子挂载点。通过 `exclude` 添加相对排除路径。
+- **项目名片**每个项目最多选 24 个文件，提取标题、短开头或白名单内的配置字段。Git 只读目录内的 HEAD reflog，保留最多 12 条匹配邮箱的本地提交。邮箱取 `git_email` 或仓库本地 `[user].email`。二进制文档只计名与时间，外置 Git 目录和关联 worktree 的历史跳过。
+- **文件变化**。首次扫描只建基线，后续修改和新出现的文件经入库协议记为 `project.file_change`。名片和基线放在来源游标，全文留在原位置，不进库或模型。文件变化只表示观察到写入信号，作者记为 `unknown`。
+- **按需读取**。App 传时间线事件 ID，按当前授权读取原位置的 UTF-8 文件，单文件上限 1 MiB。当前权限、根目录身份和相对路径均会复核。撤销后停止读取，可以同时删除已存事件和游标。
+- 授权变化、核心重连及 FSEvents 丢失触发补扫。正常变化按通知的路径读取。自动扫描走轻量后台作业闸门并记 CPU 时间。
+
+这些动作都走私有 Unix 套接字上的 `POST /local/connectors`。监听随 App 启动和核心重连，无须设置页另启。
+
+| 动作 | 请求字段 | 结果 |
+|---|---|---|
+| `dry_run` | `kind: "project.folder"`，`config: {path, exclude?, git_email?}` | `result` 返回 `projects`、`documents`、`files` 和 `confirmation`。不登记来源 |
+| `authorize` | 同一 `kind` 和 `config`，加 `confirmation`；可加 `display_name` | `source_id`。确认码在当前核心进程内有效，使用一次 |
+| `update` | `source_id`、新 `config` 及对应的 `confirmation` | 更新排除或 Git 邮箱。换根目录时重新授权 |
+| `list` / `revoke` | 列表无额外字段；撤销带 `source_id`，可加 `delete_stored: true` | 列表可按 `kind` 筛选，展示 `status`、`last_error` 和 `events` |
+| `project_sync` | `source_id`；用户主动同步加 `manual: true`；监听可传绝对 `paths` | `state` 为 `synced` 或 `waiting`；返回计数或等待原因 |
+| `project_catalog` / `project_read` | 前者带 `source_id`、后者带 `event_id` | 目录基线状态和名片，或当前原文 |
 
 <a id="mail"></a>
 
@@ -245,6 +269,7 @@ AI agent 会话（引用型）见 [AI 会话连接器](agent-transcripts.md)，�
 | 本地通道 | `candid-service/src/local.rs` | `candid-service/tests/lifecycle.rs`、`local.rs` |
 | 日历、提醒事项（Swift） | `apps/macos/Sources/TimelineConnectors/` | `apps/macos/Tests/TimelineConnectorsTests/` |
 | 桌面采集投递与连接页（Swift） | `apps/macos/Sources/DesktopCore/DesktopDelivery.swift`、`CandidClient/IngestTypes.swift`、`Candid/ConnectorsModel.swift` | `apps/macos/Tests/DesktopCoreTests/`、`ConnectorsModelTests.swift` |
+| 项目文件夹 | `core/crates/candid-connectors/src/project/`、`apps/macos/Sources/Candid/System/ProjectFolderWatcher.swift` | `core/crates/candid-service/tests/lifecycle.rs` |
 
 <a id="open"></a>
 
@@ -267,6 +292,7 @@ AI agent 会话（引用型）见 [AI 会话连接器](agent-transcripts.md)，�
 | 连续打字合并：阈值调优；查询与界面层折叠；旧账本数据未合并 | 设计中 | 阈值由评估集调整 |
 | 手机、即时消息、笔记、工作服务连接器 | 未实现 | 清单第 7 至 10 行 |
 | `SOURCE_KINDS` 里无连接器代码的种类（`mail.gmail`、`mcp.remote`、`manual` 等） | 未验证 | |
+| 项目文件夹设置入口 | 未实现 | 由设置改造接线 |
 
 <a id="provenance"></a>
 

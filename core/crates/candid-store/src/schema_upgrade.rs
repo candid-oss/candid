@@ -1,4 +1,4 @@
-//! Transactional upgrades v1 → … → v13. The database commit precedes atomic store.json replacement;
+//! Transactional upgrades v1 → … → v14. The database commit precedes atomic store.json replacement;
 //! a durable marker permits only that particular interrupted replacement to resume.
 use crate::{
     db::{text, Db, RowExt},
@@ -32,7 +32,8 @@ pub(crate) fn upgrade(
         result?;
     } else if version != identity.schema_version {
         let marker = db.first("SELECT value FROM store_meta WHERE key='schema.upgrade'", &[], |r| r.text(0))?;
-        let pending = (version == 13 && identity.schema_version <= 12 && marker.as_deref() == Some("12:13"))
+        let pending = (version == 14 && identity.schema_version <= 13 && marker.as_deref() == Some("13:14"))
+            || (version == 13 && identity.schema_version <= 12 && marker.as_deref() == Some("12:13"))
             || (version == 12 && identity.schema_version <= 11 && marker.as_deref() == Some("11:12"))
             || (version == 11 && identity.schema_version <= 10 && marker.as_deref() == Some("10:11"))
             || (version == 10 && identity.schema_version <= 9 && marker.as_deref() == Some("9:10"))
@@ -230,6 +231,23 @@ pub(crate) fn upgrade(
             db.execute("INSERT OR REPLACE INTO store_meta VALUES('schema.upgrade','12:13')", &[])?;
             db.execute("PRAGMA user_version=13", &[])
         })?;
+    }
+    if db.scalar("PRAGMA user_version", &[])? == 13 {
+        db.execute("PRAGMA foreign_keys=OFF", &[])?;
+        db.execute("PRAGMA legacy_alter_table=ON", &[])?;
+        let result = db.transaction(|| {
+            rebuild(db, &["sources"], "v14")?;
+            let kind = schema::kind("project.file_change").unwrap();
+            db.execute("INSERT OR IGNORE INTO event_kinds VALUES(?,?,?,1,?)", &[text(kind.kind), text(kind.layer), crate::db::boolean(kind.is_span), text(kind.description)])?;
+            if !db.query("PRAGMA foreign_key_check", &[], |_| true)?.is_empty() {
+                return Err(TimelineError::InvalidStore("升级后的来源引用不完整".into()));
+            }
+            db.execute("INSERT OR REPLACE INTO store_meta VALUES('schema.upgrade','13:14')", &[])?;
+            db.execute("PRAGMA user_version=14", &[])
+        });
+        db.execute("PRAGMA legacy_alter_table=OFF", &[])?;
+        db.execute("PRAGMA foreign_keys=ON", &[])?;
+        result?;
     }
     if vacuum {
         // Give the freed pages back once; outside the transactions by necessity.

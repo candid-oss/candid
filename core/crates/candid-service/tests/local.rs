@@ -668,7 +668,9 @@ fn connectors_are_local_only_and_the_scheduler_imports_mail() {
     o.sync_interval = Duration::from_millis(20);
     let service = Service::start_checked(&o, |_| {}).unwrap();
     let (code, d) = call(&f.socket, "POST", "/local/connectors", json!({"action": "describe"}));
-    assert_eq!((code, d["connectors"].as_array().unwrap().len()), (200, 3));
+    assert_eq!(code, 200);
+    let kinds: Vec<_> = d["connectors"].as_array().unwrap().iter().map(|entry| entry["kind"].as_str().unwrap()).collect();
+    assert_eq!(kinds, ["mail.apple", "mail.imap", "browser.history", "project.folder"]);
     let root = synthetic_mail_root(&f.dir);
     let (code, r) = call(&f.socket, "POST", "/local/connectors", json!({"action": "authorize", "kind": "mail.apple", "config": {"version": 1, "mail_root": root, "rules": [{"when": {"from": "sender@example.test"}, "level": "normal"}]}}));
     assert_eq!((code, r["probe"]["ok"].as_bool()), (200, Some(true)), "{r}");

@@ -486,3 +486,100 @@ fn answer(rules: &Value, record: &Value) -> Option<Value> {
         r["step"] == record["step"] && r["when"].as_array().unwrap().iter().all(|w| user.contains(w.as_str().unwrap()))
     }).map(|r| r["reply"].clone())
 }
+
+#[test]
+fn lifecycle_project_folder_consent_events_live_reads_and_revocation() {
+    use candid_service::local::local_request;
+    use candid_service::serve::{ServeOptions, Service};
+    use std::fs;
+    use std::os::unix::fs::symlink;
+    use std::path::PathBuf;
+
+    let root = PathBuf::from(format!("/tmp/candid-p-{}", &uuid_v4()[..8]));
+    fs::create_dir_all(&root).unwrap();
+    let root = root.canonicalize().unwrap();
+    let project = root.join("SYNTHETIC-project");
+    let files: std::collections::BTreeMap<String, String> = serde_json::from_slice(
+        &fs::read(snapshot::fixtures_dir().join("lifecycle/project-folder.json")).unwrap(),
+    ).unwrap();
+    for (name, body) in files {
+        let path = project.join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, body).unwrap();
+    }
+    let outside = root.join("out.md");
+    fs::write(&outside, "SYNTHETIC outside authorization").unwrap();
+    symlink(&outside, project.join("escape.md")).unwrap();
+    fs::hard_link(&outside, project.join("another-escape.md")).unwrap();
+    let socket = root.join("run/core.sock");
+    let mut options = ServeOptions::new(root.join("timeline"), root.join("run"));
+    options.socket = Some(socket.clone());
+    let service = Service::start(&options, |_| {}).unwrap();
+    let call = |value: Value| -> (u16, Value) {
+        let (status, body) = local_request(&socket, "POST", "/local/connectors", &serde_json::to_vec(&value).unwrap()).unwrap();
+        (status, serde_json::from_slice(&body).unwrap())
+    };
+    let config = json!({"path": project, "exclude": ["private"]});
+    let mut authorize = json!({"action":"authorize","kind":"project.folder","config":config});
+    assert_eq!(call(authorize.clone()).0, 409);
+    let (status, preview) = call(json!({"action":"dry_run","kind":"project.folder","config":config}));
+    assert_eq!(status, 200, "{preview}");
+    assert_eq!(preview["result"]["projects"], 1);
+    assert_eq!(preview["result"]["documents"], 2);
+    assert_eq!(preview["result"]["files"], 3);
+    assert_eq!(service.store.lock().unwrap().connector_sources(&["project.folder"]).unwrap().len(), 0);
+    assert!(!preview.to_string().contains("SYNTHETIC"));
+    authorize["confirmation"] = preview["result"]["confirmation"].clone();
+    let (status, registered) = call(authorize.clone());
+    assert_eq!(status, 200, "{registered}");
+    let id = &registered["source_id"];
+    let full = json!({"action":"project_sync","source_id":id});
+    let store = service.store.lock().unwrap();
+    store.power_set_pace("manual").unwrap();
+    drop(store);
+    assert_eq!(call(full.clone()).1["reason"], "waiting_manual");
+    service.store.lock().unwrap().power_set_pace("saver").unwrap();
+    let (status, baseline) = call(full.clone());
+    assert_eq!(status, 200, "{baseline}");
+    assert_eq!(baseline["inserted"], 0);
+    let (_, catalog) = call(json!({"action":"project_catalog","source_id":id}));
+    let catalog = catalog.to_string();
+    assert!(catalog.contains("SYNTHETIC own commit") && catalog.contains("A short opening."));
+    assert!(!catalog.contains("SYNTHETIC other commit") && !catalog.contains("private tail") && !catalog.contains("outside authorization"));
+
+    let changed = project.join("docs/design.md");
+    fs::write(&changed, "# SYNTHETIC revised\nNew introduction.\n\nSYNTHETIC only in this live file.").unwrap();
+    let dirty = json!({"action":"project_sync","source_id":id,"paths":[changed,project.join(".env")]});
+    let store = service.store.lock().unwrap();
+    // Fail after the scan while inserting SQLite events. Retrying must see the same previous cursor.
+    store.raw_db().script("CREATE TRIGGER synthetic_project_fail BEFORE INSERT ON events
+        WHEN new.kind='project.file_change' BEGIN SELECT RAISE(ABORT,'synthetic error'); END;").unwrap();
+    drop(store);
+    assert_eq!(call(dirty.clone()).0, 500);
+    service.store.lock().unwrap().raw_db().script("DROP TRIGGER synthetic_project_fail").unwrap();
+    let (_, imported) = call(dirty.clone());
+    assert_eq!(imported["inserted"], 1, "{imported}");
+    assert_eq!(call(dirty).1["inserted"], 0);
+    let event = service.store.lock().unwrap().raw_db()
+        .first("SELECT event_id FROM events WHERE kind='project.file_change'", &[], |row| row.text(0)).unwrap().unwrap();
+    let read = json!({"action":"project_read","event_id":event});
+    assert!(call(read.clone()).1["content"].as_str().unwrap().contains("only in this live file"));
+    assert_eq!(service.store.lock().unwrap().raw_db()
+        .scalar("SELECT COUNT(*) FROM event_text", &[]).unwrap(), 0);
+    fs::write(&changed, [0, 1, 255]).unwrap();
+    assert_eq!(call(read.clone()).0, 415);
+    fs::remove_file(&changed).unwrap();
+    symlink(&outside, &changed).unwrap();
+    assert_eq!(call(read.clone()).0, 404);
+    let store = service.store.lock().unwrap();
+    let (runs, cpu): (i64, i64) = store.raw_db().first("SELECT attempts,cpu_ms FROM jobs WHERE kind='connector.project_scan'", &[], |r| (r.int(0), r.int(1))).unwrap().unwrap();
+    assert_eq!(runs, 4);
+    eprintln!("synthetic project: {runs} automatic scans, {cpu} CPU ms");
+    drop(store);
+    assert_eq!(call(json!({"action":"revoke","source_id":id,"delete_stored":true})).1["deleted_events"], 1);
+    assert_eq!(call(full).0, 409);
+    assert_eq!(call(read).0, 404);
+    assert_eq!(call(authorize).0, 409, "the original preview receipt was consumed");
+    drop(service);
+    fs::remove_dir_all(root).unwrap();
+}
