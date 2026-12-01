@@ -11,6 +11,8 @@ mod support;
 mod snapshot;
 #[path = "support/organization.rs"]
 mod organization;
+#[path = "lifecycle/i2_delivery.rs"]
+mod i2_delivery;
 
 use candid_service::{background, McpShell, ToolCallError};
 use candid_store::testing::RowExt;

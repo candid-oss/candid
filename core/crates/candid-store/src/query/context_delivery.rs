@@ -1,0 +1,531 @@
+//! Projections of verified, currently readable material for the App's context surfaces.
+use super::{
+    context_tools::{ContextAccess, ContextAudience, ContextRequest},
+    items::ItemsRequest,
+    ledger::LedgerRequest,
+    types::GetEventRequest,
+};
+use crate::{
+    context_blocks::{DayBlocksRequest, EvidenceRef},
+    memory_rules::{Audience, EntryStatus, ObjectKey, ThreadState},
+    memory_store::MemoryRecord,
+    sha256_hex, Result, TimelineError, TimelineStore,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Map, Value};
+
+const PROFILE: &str = "delivery.collaboration/1";
+const PREPARATION_HORIZON: i64 = 3_600_000;
+
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CalendarOccurrence {
+    pub source_id: String,
+    pub calendar_id: String,
+    pub key: String,
+    pub start: i64,
+    pub end: i64,
+    pub title: String,
+    pub modified: Option<i64>,
+    pub confirmed: bool,
+    pub all_day: bool,
+    pub attendees: Vec<String>,
+}
+
+#[derive(Serialize, Deserialize, Default)]
+struct Profile {
+    version: i64,
+    text: String,
+    entries: Vec<(String, i64)>,
+}
+
+fn invalid(message: &str) -> TimelineError {
+    TimelineError::InvalidInput(message.into())
+}
+
+impl TimelineStore {
+    pub fn context_delivery(
+        &self,
+        request: &ContextRequest,
+        client: &str,
+        calendar: &[CalendarOccurrence],
+    ) -> Result<Value> {
+        self.with_context_access(
+            request,
+            client,
+            ContextAudience::Owner,
+            |v: &Value| v["items"].as_array().map(|a| a.len() as i64),
+            |access| {
+                let args = request.args();
+                match request.action() {
+                    "today" => self.delivery_today(client, args, calendar),
+                    "now" => self.delivery_now(client),
+                    "loops" => self.delivery_loop_list(access, args),
+                    "attention" => self.delivery_attention(client, calendar),
+                    "collaboration_profile" => self.delivery_profile(client),
+                    "mute" => self.context_mute(required(args, "kind")?),
+                    "answer" => Err(TimelineError::Denied("question_unavailable".into())),
+                    "loop_state" => {
+                        let id = required(args, "id")?;
+                        if !self
+                            .delivery_loops(client, None)?
+                            .iter()
+                            .any(|item| item["id"] == id)
+                        {
+                            return Err(TimelineError::Denied("loop_unavailable".into()));
+                        }
+                        let action = match required(args, "state")? {
+                            "done" => "done",
+                            "cancelled" => "ignore",
+                            _ => return Err(invalid("unsupported loop state")),
+                        };
+                        self.item_decide(&json!({"item_id":id,"decision":action}), client)
+                    }
+                    _ => Err(TimelineError::NotFound(request.action().into())),
+                }
+            },
+        )
+    }
+
+    fn delivery_today(
+        &self,
+        client: &str,
+        args: &Map<String, Value>,
+        calendar: &[CalendarOccurrence],
+    ) -> Result<Value> {
+        let clock = &self.clock;
+        let now = clock.now_ms();
+        let today = clock.zone.local(now).date();
+        let date = args
+            .get("date")
+            .map(|v| {
+                v.as_str()
+                    .ok_or_else(|| invalid("date must be a local calendar date"))
+            })
+            .transpose()?
+            .unwrap_or("today");
+        let start = clock.parse(date, false)?;
+        let day = clock.zone.local(start).date();
+        let date = day.to_string();
+        let start = clock.zone.day_start(day);
+        let end = clock.zone.day_start(
+            day.succ_opt()
+                .ok_or_else(|| invalid("date outside supported range"))?,
+        );
+
+        let blocks = self.day_blocks_wire(
+            &DayBlocksRequest {
+                date: date.clone(),
+                limit: Some(24),
+                ..Default::default()
+            },
+            client,
+        )?;
+        // Reuse the cited readings. Show only their short main claims, with the exact cited revisions.
+        let notes = blocks["items"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|block| {
+                let text = block["main"].as_str()?;
+                block["main_refs"]
+                    .as_array()
+                    .filter(|refs| !refs.is_empty())
+                    .map(|refs| (text, refs))
+            })
+            .take(8)
+            .collect::<Vec<_>>();
+        let review = (day < today && !notes.is_empty()).then(|| {
+            notes
+                .iter()
+                .map(|(text, _)| *text)
+                .collect::<Vec<_>>()
+                .join("\n")
+        });
+        let review_refs: Vec<_> = if review.is_some() {
+            notes.iter().flat_map(|(_, refs)| refs.iter()).collect()
+        } else {
+            vec![]
+        };
+        let schedule = self.delivery_schedule(client, calendar, start, end)?;
+        let near = (day == today).then(|| {
+            schedule
+                .iter()
+                .filter(|item| {
+                    item["start"]
+                        .as_i64()
+                        .is_some_and(|ms| (now..=now + PREPARATION_HORIZON).contains(&ms))
+                })
+                .take(3)
+                .collect::<Vec<_>>()
+        });
+        let threads = self
+            .memory_list("thread", client, Audience::Owner)?
+            .into_iter()
+            .filter_map(|row| match row.value {
+                MemoryRecord::Thread(t) if (start..end).contains(&t.last_active) => {
+                    Some(self.context_thread(&t, client, false))
+                }
+                _ => None,
+            })
+            .take(12)
+            .collect::<Result<Vec<_>>>()?;
+        let changes = self.memory_changes(client, Audience::Owner)?.into_iter()
+            .filter(|c| (start..end).contains(&c.at))
+            .map(|c| json!({"id":c.id,"summary":c.statement,"entries":c.changed.into_iter().filter_map(|key|
+                match key { ObjectKey::Entry(id) => Some(id), _ => None }).collect::<Vec<_>>(),"can_undo":c.undoable}))
+            .take(20).collect::<Vec<_>>();
+        let ledger = self.ledger(
+            &serde_json::from_value::<LedgerRequest>(json!({"date":date}))?,
+            client,
+        )?;
+        let live = if day == today {
+            Some(self.delivery_now(client)?)
+        } else {
+            None
+        };
+        let loops = if day == today {
+            Some(self.delivery_loops(client, Some("self"))?)
+        } else {
+            None
+        };
+        Ok(
+            json!({"date":date,"now":live,"waiting_on_you_total":loops.as_ref().map(Vec::len),
+            "waiting_on_you":loops.as_ref().map(|rows| rows.iter().take(3).collect::<Vec<_>>()),
+            "near_meetings":near,"schedule":schedule,"threads":threads,"changes":changes,"gaps":ledger["gaps"],
+            "review":review,"review_refs":review_refs}),
+        )
+    }
+
+    fn delivery_now(&self, client: &str) -> Result<Value> {
+        let now = self.clock.now_ms();
+        let thread = self
+            .memory_list("thread", client, Audience::Owner)?
+            .into_iter()
+            .filter_map(|row| match row.value {
+                MemoryRecord::Thread(t)
+                    if t.state == ThreadState::Active
+                        && (now - 3_600_000..=now).contains(&t.last_active) =>
+                {
+                    Some(t)
+                }
+                _ => None,
+            })
+            .max_by_key(|t| t.last_active)
+            .map(|thread| self.context_thread(&thread, client, false))
+            .transpose()?;
+        Ok(
+            json!({"thread":thread,"loops":self.delivery_loops(client,Some("self"))?.into_iter().take(3).collect::<Vec<_>>()}),
+        )
+    }
+
+    fn delivery_loop_list(
+        &self,
+        access: &ContextAccess<'_>,
+        args: &Map<String, Value>,
+    ) -> Result<Value> {
+        let owner = args.get("owner").and_then(Value::as_str);
+        self.delivery_page(
+            access,
+            args,
+            self.delivery_loops(access.client_id(), owner)?,
+        )
+    }
+
+    fn delivery_loops(&self, client: &str, owner: Option<&str>) -> Result<Vec<Value>> {
+        let output = self.items(
+            &ItemsRequest {
+                owner: owner.map(str::to_string),
+                kind: Some("commitment".into()),
+                limit: Some(100),
+                ..Default::default()
+            },
+            client,
+        )?;
+        let mut rows = Vec::new();
+        for item in output["items"].as_array().into_iter().flatten() {
+            if !matches!(item["owner"].as_str(), Some("self" | "other")) {
+                continue;
+            }
+            let mut refs = Vec::new();
+            for id in item["sources"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|ref_| ref_["ref"].as_str())
+            {
+                if let Ok(e) = self.get_event(
+                    &GetEventRequest {
+                        event_id: id.into(),
+                        include: Some(vec![]),
+                    },
+                    client,
+                ) {
+                    if e.event.sensitivity == "normal" {
+                        refs.push(EvidenceRef {
+                            id: id.into(),
+                            kind: e.event.kind,
+                            revision: self.fingerprint_stored(id)?,
+                            span: None,
+                        });
+                    }
+                }
+            }
+            if refs.is_empty() {
+                continue;
+            }
+            let ms = |key: &str| {
+                item[key]
+                    .as_str()
+                    .and_then(|t| self.clock.parse(t, false).ok())
+            };
+            rows.push(json!({"id":item["item_id"],"owner":item["owner"],"counterpart":item["person"]["name"],
+                "what":item["title"],"since":ms("created"),"due":ms("start"),"state":item["state"],"refs":self.context_refs(refs.iter())?,
+                "confirmed":item["review"]=="confirmed","all_day":item["all_day"]==true}));
+        }
+        Ok(rows)
+    }
+
+    fn delivery_page(
+        &self,
+        access: &ContextAccess<'_>,
+        args: &Map<String, Value>,
+        mut rows: Vec<Value>,
+    ) -> Result<Value> {
+        let sequence = self
+            .db
+            .scalar("SELECT COALESCE(MAX(seq),0) FROM changes", &[])?;
+        let mut query = args.clone();
+        let cursor = query.remove("cursor");
+        let page = access.page(query, cursor.as_ref().and_then(Value::as_str), sequence)?;
+        rows.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
+        if let Some((_, id)) = page.after() {
+            rows.retain(|r| r["id"].as_str().is_some_and(|key| key > id));
+        }
+        let count = rows.len();
+        rows.truncate(24);
+        let next = (count > rows.len()).then(|| {
+            page.cursor_after(0, rows.last().and_then(|v| v["id"].as_str()).unwrap_or(""))
+        });
+        Ok(json!({"items":rows,"next_cursor":next}))
+    }
+
+    fn delivery_schedule(
+        &self,
+        client: &str,
+        calendar: &[CalendarOccurrence],
+        start: i64,
+        end: i64,
+    ) -> Result<Vec<Value>> {
+        let now = self.clock.now_ms();
+        let sources = self
+            .sources()?
+            .into_iter()
+            .filter(|s| s.kind == "calendar.system" && s.status != "revoked" && s.policy.store_text)
+            .map(|s| s.source_id)
+            .collect::<std::collections::BTreeSet<_>>();
+        let mut schedule = Vec::new();
+        for current in calendar
+            .iter()
+            .filter(|v| v.start < end && v.end >= start && sources.contains(&v.source_id))
+            .take(64)
+        {
+            let id = sha256_hex(format!(
+                "{}/{}/{}",
+                current.source_id, current.calendar_id, current.key
+            ));
+            let event_id = self.event_id(&current.source_id, &current.key)?;
+            let read = event_id.and_then(|id| {
+                self.get_event(
+                    &GetEventRequest {
+                        event_id: id,
+                        include: Some(vec![]),
+                    },
+                    client,
+                )
+                .ok()
+            });
+            let proof = read.filter(|event| {
+                event.event.kind == "calendar.event"
+                    && event.event.sensitivity == "normal"
+                    && event
+                        .event
+                        .start
+                        .as_deref()
+                        .and_then(|t| self.clock.parse(t, false).ok())
+                        == Some(current.start)
+                    && event
+                        .event
+                        .end
+                        .as_deref()
+                        .and_then(|t| self.clock.parse(t, false).ok())
+                        == Some(current.end)
+                    && event.event.title.as_deref() == Some(current.title.as_str())
+                    && current.modified.is_some()
+                    && event.payload["source_modified_ms"].as_i64() == current.modified
+                    && event.payload["calendar_id"] == current.calendar_id
+                    && event.payload["status"] == "confirmed"
+                    && current.confirmed
+                    && !current.all_day
+            });
+            let briefing = proof
+                .as_ref()
+                .filter(|_| {
+                    (now..=now + PREPARATION_HORIZON).contains(&current.start)
+                        && !current.attendees.is_empty()
+                })
+                .map(|_| format!("与会者：{}", current.attendees.join("、")));
+            let refs = if let Some(event) = proof {
+                let reference = EvidenceRef {
+                    revision: self.fingerprint_stored(&event.event.event_id)?,
+                    id: event.event.event_id,
+                    kind: event.event.kind,
+                    span: None,
+                };
+                self.context_refs(std::iter::once(&reference))?
+            } else {
+                json!([])
+            };
+            schedule.push(json!({"id":format!("schedule:{}",&id[..24]),"title":current.title,"start":current.start,"end":current.end,
+                "briefing":briefing,"refs":refs}));
+        }
+        schedule.sort_by_key(|v| v["start"].as_i64().unwrap_or_default());
+        Ok(schedule)
+    }
+
+    fn delivery_attention(&self, client: &str, calendar: &[CalendarOccurrence]) -> Result<Value> {
+        let now = self.clock.now_ms();
+        let mut candidates = self.delivery_schedule(client, calendar, now, now+PREPARATION_HORIZON)?
+            .into_iter().filter(|v| !v["briefing"].is_null() && v["start"].as_i64().is_some_and(|ms| ms>=now))
+            .map(|v| json!({"id":v["id"],"kind":"meeting_prep","text":v["title"],"expires_at":v["start"],"needs_user_action":true,"refs":v["refs"]}))
+            .collect::<Vec<_>>();
+        for item in self
+            .delivery_loops(client, Some("self"))?
+            .into_iter()
+            .filter(|v| v["confirmed"] == true && v["all_day"] != true)
+        {
+            if let Some(due) = item["due"]
+                .as_i64()
+                .filter(|t| (now..=now + 86_400_000).contains(t))
+            {
+                let id = format!("deadline:{}:{due}", item["id"].as_str().unwrap_or(""));
+                candidates.push(json!({"id":id,"kind":"commitment_due","text":item["what"],"expires_at":due,"needs_user_action":true,"refs":item["refs"]}));
+            }
+        }
+        candidates.sort_by_key(|v| v["expires_at"].as_i64().unwrap_or_default());
+        let key = format!("delivery.attention/1:{}", self.clock.zone.local(now).date());
+        let mut seen: Vec<String> = serde_json::from_value(self.wf_get(&key)?).unwrap_or_default();
+        let mut items = Vec::new();
+        for item in candidates {
+            let id = item["id"].as_str().unwrap_or_default();
+            if self.wf_get(&format!(
+                "delivery.mute/1:{}",
+                item["kind"].as_str().unwrap_or_default()
+            ))? == true
+            {
+                continue;
+            }
+            if seen.iter().any(|v| v == id) {
+                items.push(item);
+            } else if seen.len() < 2 {
+                seen.push(id.into());
+                items.push(item);
+            }
+        }
+        if !seen.is_empty() {
+            self.wf_put(&key, &json!(seen))?;
+        }
+        Ok(json!({"items":items,"next_cursor":null}))
+    }
+
+    pub fn context_mute(&self, kind: &str) -> Result<Value> {
+        if !matches!(kind, "meeting_prep" | "commitment_due") {
+            return Err(invalid("unknown attention kind"));
+        }
+        self.wf_put(&format!("delivery.mute/1:{kind}"), &Value::Bool(true))?;
+        Ok(json!({"ok":true}))
+    }
+
+    fn collaboration_candidate(&self, client: &str) -> Result<Profile> {
+        let mut candidate = Profile::default();
+        let mut lines = Vec::new();
+        for id in ["G1", "G2", "G3", "G4", "B2", "B3"] {
+            let Some(MemoryRecord::Entry(entry)) = self
+                .memory_read(&ObjectKey::Entry(id.into()), client, Audience::External)?
+                .map(|row| row.value)
+            else {
+                continue;
+            };
+            if entry.status != EntryStatus::Edited {
+                continue;
+            }
+            let line = entry.entry.line.statement.trim();
+            if line.is_empty()
+                || line.contains(['\r', '\n', '@', '[', ']', '<', '>'])
+                || line.contains("://")
+            {
+                continue;
+            }
+            candidate.entries.push((id.into(), entry.version));
+            lines.push(format!("- {line}"));
+        }
+        candidate.text = if lines.is_empty() {
+            "- 开始前核对目标、限制和交付格式。\n- 交付时说明已经验证的结果和还需要判断的事项。"
+                .into()
+        } else {
+            lines.join("\n")
+        };
+        Ok(candidate)
+    }
+
+    fn delivery_profile(&self, client: &str) -> Result<Value> {
+        let profile: Profile = serde_json::from_value(self.wf_get(PROFILE)?).unwrap_or_default();
+        let candidate = self.collaboration_candidate(client)?;
+        let authorized = !profile.text.is_empty()
+            && profile
+                .entries
+                .iter()
+                .all(|binding| candidate.entries.contains(binding));
+        let preview_key = (!candidate.text.is_empty()
+            && (profile.entries != candidate.entries || profile.text != candidate.text))
+            .then(|| serde_json::to_vec(&candidate).map(sha256_hex))
+            .transpose()?;
+        Ok(
+            json!({"version":profile.version,"text":if authorized { profile.text.as_str() } else { "" },
+            "preview":candidate.text,"preview_key":preview_key}),
+        )
+    }
+
+    pub fn publish_context_profile(
+        &self,
+        client: &str,
+        preview: &str,
+        expected: i64,
+    ) -> Result<Value> {
+        self.db.transaction(|| {
+            let previous: Profile =
+                serde_json::from_value(self.wf_get(PROFILE)?).unwrap_or_default();
+            let mut candidate = self.collaboration_candidate(client)?;
+            if expected != previous.version
+                || candidate.text.is_empty()
+                || preview != sha256_hex(serde_json::to_vec(&candidate)?)
+            {
+                return Err(TimelineError::Denied(
+                    "collaboration_preview_changed".into(),
+                ));
+            }
+            if previous.text != candidate.text || previous.entries != candidate.entries {
+                candidate.version = previous.version + 1;
+                self.wf_put(PROFILE, &serde_json::to_value(candidate)?)?;
+            }
+            self.delivery_profile(client)
+        })
+    }
+}
+
+fn required<'a>(args: &'a Map<String, Value>, key: &str) -> Result<&'a str> {
+    args.get(key)
+        .and_then(Value::as_str)
+        .filter(|v| !v.trim().is_empty())
+        .ok_or_else(|| invalid(&format!("missing {key}")))
+}

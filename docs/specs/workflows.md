@@ -171,7 +171,7 @@ AI 页的对话历史由核心保存。打开 AI 页时导入旧对话文件，�
 
 <a id="pi-guardrails"></a>
 
-私有票据可启动一次 [Pi 记忆运行](memory-runtime.md)，待接生产触发与发布。
+私有票据启动 [Pi 记忆运行](memory-runtime.md)，经 v17 发布。
 
 ### 5.2 护栏：工具三档，权限在核心里检查
 

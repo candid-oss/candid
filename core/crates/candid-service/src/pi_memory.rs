@@ -1,5 +1,5 @@
 //! One private Pi memory attempt. The dispatcher supplies an authorized batch and a publication backend.
-//! The local socket only consumes a launch ticket. It cannot create a grant or a publication backend.
+//! The App can request queue admission; only the core constructs the batch, backend and launch ticket.
 
 use crate::{
     http::{HttpRequest, HttpResponse},
@@ -21,6 +21,7 @@ const SKILL: &str = include_str!("../../../../agents/memory/skills/memory-organi
 const LIMITS: &str = include_str!("../../../workflows/memory-runtime.json");
 const TOOL_BYTES: usize = 18_000;
 mod model;
+mod production;
 
 /// I1b supplies an authorized, revision-bound projection and owns all staging and publication semantics.
 /// The service holds the store lock during these calls. Keep them local and do not acquire it again.
@@ -39,6 +40,23 @@ pub trait MemoryBackend: Send + Sync {
     ) -> Result<Value>;
     /// Remove uncommitted staging for this exact attempt. Make cleanup idempotent for recovery.
     fn discard(&self, store: &TimelineStore, grant: &MemoryGrant) -> Result<()>;
+    fn terminal(&self, store: &TimelineStore, grant: &MemoryGrant, _reason: &str) -> Result<()> {
+        self.discard(store, grant)
+    }
+    fn account(&self, _store: &TimelineStore, _usage: &MemoryUsage) -> Result<()> {
+        Ok(())
+    }
+    fn process_usage(
+        &self,
+        _store: &TimelineStore,
+        _cpu: Option<i64>,
+        _wall: Option<i64>,
+    ) -> Result<()> {
+        Ok(())
+    }
+    fn can_dispatch(&self) -> bool {
+        true
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -94,12 +112,14 @@ impl MemoryBudget {
 
 /// Counters for the batch, including prior attempts. Missing provider output usage consumes its reservation.
 #[derive(Clone, Copy, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct MemoryUsage {
     pub model_calls: u64,
     pub tool_calls: u64,
     pub output_tokens: u64,
     pub request_bytes: usize,
     pub unknown_model_calls: u64,
+    pub core_cpu_ms: i64,
 }
 
 impl MemoryUsage {
@@ -110,16 +130,19 @@ impl MemoryUsage {
             output_tokens: self.output_tokens.max(prior.output_tokens),
             request_bytes: self.request_bytes.max(prior.request_bytes),
             unknown_model_calls: self.unknown_model_calls.max(prior.unknown_model_calls),
+            core_cpu_ms: self.core_cpu_ms.max(prior.core_cpu_ms),
         }
     }
 }
 
+#[derive(Clone)]
 pub struct MemoryGrant {
     pub run_id: String,
     pub attempt: u64,
     pub input_revision: String,
     pub lease_expires_ms: i64,
     pub user_requested: bool,
+    pub scheduled: bool,
     pub sources: Vec<String>,
     pub provider_id: String,
     pub model_id: String,
@@ -134,6 +157,30 @@ struct Offer {
     ticket: String,
     grant: MemoryGrant,
     backend: Arc<dyn MemoryBackend>,
+}
+
+enum SchedulingPermit {
+    Core { _lane: crate::workflows::Execution },
+    Remote { _slot: crate::workflows::RemoteSlot },
+}
+
+impl SchedulingPermit {
+    fn acquire(core: &Core, grant: &MemoryGrant) -> Result<Option<Self>> {
+        use crate::workflows::{Execution, Lane, RemoteSlot};
+        if !grant.scheduled {
+            return Ok(None);
+        }
+        let permit = if grant.user_requested {
+            Execution::acquire_within(&core.store, Lane::Interactive, Duration::from_millis(800))
+                .map(|lane| Self::Core { _lane: lane })
+        } else if grant.destination == MemoryDestination::VerifiedOnDevice {
+            Execution::acquire_within(&core.store, Lane::Background, Duration::from_millis(800))
+                .map(|lane| Self::Core { _lane: lane })
+        } else {
+            RemoteSlot::acquire().map(|slot| Self::Remote { _slot: slot })
+        };
+        permit.map(Some).ok_or_else(|| denied("waiting_model_slot"))
+    }
 }
 
 struct Session {
@@ -151,6 +198,7 @@ struct Session {
     provider_timeout_ms: u64,
     usage: MemoryUsage,
     in_flight: bool,
+    permit: Option<SchedulingPermit>,
 }
 
 #[derive(Clone, Copy)]
@@ -175,6 +223,7 @@ pub(crate) struct Runtime {
     offer: Option<Offer>,
     run: Option<Session>,
     history: BTreeMap<String, AttemptUsage>,
+    starting: bool,
     closed: bool,
 }
 
@@ -193,7 +242,7 @@ fn runtime(core: &Core) -> std::sync::MutexGuard<'_, Runtime> {
 }
 
 impl Core {
-    /// Core-only dispatch seam. Production scheduling supplies this only once staging and atomic publication are wired.
+    /// Only the trusted dispatcher can offer a grant.
     pub fn offer_pi_memory(
         &self,
         grant: MemoryGrant,
@@ -218,6 +267,9 @@ impl Core {
         let mut runtime = runtime(self);
         if runtime.closed {
             return Err(denied("service_stopped"));
+        }
+        if runtime.starting {
+            return Err(denied("agent_busy"));
         }
         if runtime
             .offer
@@ -322,7 +374,13 @@ impl Session {
     fn end(&mut self, store: &TimelineStore, status: &'static str) {
         let was_live = self.token.take().is_some();
         self.status = status;
-        if was_live && status != "finished" && self.backend.discard(store, &self.grant).is_err() {
+        if !self.in_flight {
+            self.permit = None;
+        }
+        if was_live
+            && status != "finished"
+            && self.backend.terminal(store, &self.grant, status).is_err()
+        {
             self.status = "cleanup_failed";
         }
     }
@@ -339,6 +397,9 @@ impl Session {
 pub(crate) fn occupied(core: &Core) -> bool {
     let store = lock(&core.store);
     let mut runtime = runtime(core);
+    if runtime.starting {
+        return true;
+    }
     if let Some(run) = runtime.run.as_mut().filter(|r| r.token.is_some()) {
         if run.remaining_ms(&store) == 0 {
             run.end(&store, "timeout");
@@ -394,6 +455,7 @@ pub(crate) fn route(core: &Core, req: &HttpRequest) -> Option<HttpResponse> {
         Err(_) => return Some(HttpResponse::error(400, "json", "请求无效。")),
     };
     Some(match action {
+        "claim" if token.is_empty() => production::claim(core, &body),
         "start" if token.is_empty() => start(core, &body),
         "status" | "stop" if token.is_empty() => status(core, &body, action == "stop"),
         "model" => model::invoke(core, &token, &body, req.body.len()),
@@ -425,7 +487,18 @@ fn start(core: &Core, body: &Value) -> HttpResponse {
         mut grant, backend, ..
     } = runtime.offer.take().unwrap();
     grant.budget = grant.budget.bounded();
+    runtime.starting = true;
+    drop(runtime);
+    drop(store);
+    let permit = SchedulingPermit::acquire(core, &grant);
+    let store = lock(&core.store);
+    let mut runtime = self::runtime(core);
+    runtime.starting = false;
     let result = (|| -> Result<Session> {
+        if runtime.closed {
+            return Err(denied("service_stopped"));
+        }
+        let permit = permit?;
         let config = store.model_command(&json!({"action":"get"}))?;
         let assignment = config["roles"]
             .as_array()
@@ -472,7 +545,7 @@ fn start(core: &Core, body: &Value) -> HttpResponse {
                     && url.scheme() == "https"
                     && matches!(
                         provider["destination"].as_str(),
-                        Some("cloud" | "self_hosted")
+                        Some("remote" | "cloud" | "self_hosted")
                     )
             }
         };
@@ -507,8 +580,8 @@ fn start(core: &Core, body: &Value) -> HttpResponse {
             return Err(denied("budget_exhausted"));
         }
         let session = Session {
-            grant,
-            backend,
+            grant: grant.clone(),
+            backend: backend.clone(),
             token: Some(format!("{TOKEN_PREFIX}{}", candid_store::uuid_v4())),
             status: "running",
             receipt: None,
@@ -521,13 +594,22 @@ fn start(core: &Core, body: &Value) -> HttpResponse {
             provider_timeout_ms,
             usage,
             in_flight: false,
+            permit,
         };
         session.validate(&store)?;
         Ok(session)
     })();
     let run = match result {
         Ok(r) => r,
-        Err(e) => return store_error(&e),
+        Err(e) => {
+            let why = if e.code() == "waiting_model_slot" {
+                "waiting_model_slot"
+            } else {
+                "invalidated"
+            };
+            let _ = backend.terminal(&store, &grant, why);
+            return store_error(&e);
+        }
     };
     let skill = SKILL
         .splitn(3, "---\n")
@@ -548,6 +630,7 @@ fn start(core: &Core, body: &Value) -> HttpResponse {
 }
 
 fn announce(core: &Core) {
+    core.wake_background();
     core.feed.announce("pi_memory");
 }
 
@@ -591,6 +674,17 @@ fn status(core: &Core, body: &Value, stop: bool) -> HttpResponse {
             let _ = revalidate(run, &store);
         }
     }
+    if stop {
+        let cpu = body["cpu_ms"]
+            .as_i64()
+            .filter(|ms| (0..=10_000_000).contains(ms));
+        let wall = body["wall_ms"]
+            .as_i64()
+            .filter(|ms| (0..=180_000).contains(ms));
+        if let Err(error) = run.backend.process_usage(&store, cpu, wall) {
+            return store_error(&error);
+        }
+    }
     let changed = was_running && run.token.is_none();
     let reply = ok(run.state(&store));
     drop(runtime);
@@ -627,6 +721,10 @@ fn tool(core: &Core, token: &str, name: &str, args: &Value, bytes: usize) -> Htt
             return limit("本批工具次数已用完。");
         }
         run.usage.tool_calls += 1;
+        if let Err(e) = run.backend.account(&store, &run.usage) {
+            run.end(&store, "accounting_failed");
+            return store_error(&e);
+        }
         let target = serde_json::from_value::<MemoryTool>(json!(name))
             .ok()
             .filter(|t| run.grant.tools.contains(t));
@@ -652,10 +750,23 @@ fn tool(core: &Core, token: &str, name: &str, args: &Value, bytes: usize) -> Htt
         if target == MemoryTool::FinishMemoryRun && run.in_flight {
             return HttpResponse::error(409, "call_in_flight", "请等模型调用结算后再完成。");
         }
-        let output = match run.backend.tool(&store, &run.grant, target, args) {
+        let cpu = crate::scheduling::thread_cpu_ms();
+        let output = run.backend.tool(&store, &run.grant, target, args);
+        run.usage.core_cpu_ms += (crate::scheduling::thread_cpu_ms() - cpu).max(0);
+        let accounted = run.backend.account(&store, &run.usage);
+        let output = match output {
             Ok(value) => value,
             Err(e) => return store_error(&e),
         };
+        if let Err(error) = accounted {
+            if target == MemoryTool::FinishMemoryRun {
+                run.receipt = Some(output);
+                run.end(&store, "finished");
+            } else {
+                run.end(&store, "accounting_failed");
+            }
+            return store_error(&error);
+        }
         if target == MemoryTool::FinishMemoryRun {
             run.receipt = Some(output.clone());
             run.end(&store, "finished");

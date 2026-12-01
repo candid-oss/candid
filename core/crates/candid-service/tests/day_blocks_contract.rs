@@ -516,6 +516,8 @@ fn publish_memory(
             source: source.into(), phase: MemoryPhase::Recent, cursor: at,
             input_keys: vec![event.clone()], total: None, settled: true,
         }),
+        other_progress: vec![],
+        dispatch_job: None,
     }, 1_000).unwrap();
     let reference = store.memory_run_references(worker, &lease).unwrap().into_iter()
         .find(|r| r.id == event).unwrap();

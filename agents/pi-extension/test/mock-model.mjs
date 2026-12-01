@@ -9,6 +9,10 @@ const server = createServer(async (req, res) => {
   const chunks = [];
   for await (const c of req) chunks.push(c);
   const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  if (req.url === "/api/show") {
+    res.writeHead(200, { "content-type": "application/json" });
+    return res.end(JSON.stringify({ details: { format: "gguf" }, capabilities: ["tools"] }));
+  }
   const messages = body.messages ?? [];
   let u = messages.length - 1;
   while (u >= 0 && messages[u].role !== "user") u--;
@@ -16,7 +20,35 @@ const server = createServer(async (req, res) => {
   const user = fullUser.split("用户当前请求：\n").at(-1);
   const tools = messages.slice(u + 1).filter((m) => m.role === "tool").length;
   let message = { role: "assistant", content: "好的。" };
-  if (body.model?.startsWith("memory-")) {
+  if (body.model?.startsWith("memory-production")) {
+    const expected = ["pv_memory_batch", "pv_finish_memory_run", "pv_observe"];
+    const names = (body.tools ?? []).map(tool => tool.function?.name);
+    const system = messages.map(textOf).join("\n");
+    const run = system.match(/运行编号 (run:[^，]+)，尝试号 (\d+)/);
+    if (!run || !expected.every(n => names.includes(n)) || names.includes("pv_search") || system.includes("SYNTHETIC_WITHHELD")) {
+      res.writeHead(400);
+      return res.end(JSON.stringify({error:"unexpected production Pi scope"}));
+    }
+    const batchText = messages.find(m => m.role === "tool" && textOf(m).includes("pv_memory_batch"));
+    const batch = batchText ? JSON.parse(textOf(batchText).split("\n")[1]) : null;
+    const unchanged = body.model === "memory-production-empty";
+    let call = ["pv_memory_batch", {}];
+    if (tools === 1 && !unchanged) {
+      const record = batch.blocks[0];
+      if (record.main.statement !== "SYNTHETIC_APPROVED_BLOCK") throw new Error("unexpected block revision");
+      const write = batch.writes.find(w => w.object.kind === "observation");
+      call = ["pv_observe", { observation: {
+        id:write.object.id,about:"synthetic report",predicate:"modified",scene:"synthetic",value:"yes",
+        statement:"SYNTHETIC updated the report.",kind:"event",entries:[],valid_from:record.start,confirmed_at:record.start,
+        confidence:"high",refs:[record.main.refs[0]],audience:"self"
+      }}];
+    } else if (tools > 0) {
+      call = ["pv_finish_memory_run", { run_id:run[1],attempt:Number(run[2]),change_note:unchanged ? null : "SYNTHETIC recorded a report update." }];
+    }
+    message = {role:"assistant",content:null,tool_calls:[{id:`production_${tools}`,type:"function",
+      function:{name:call[0],arguments:JSON.stringify(call[1])}}]};
+  }
+  else if (body.model?.startsWith("memory-")) {
     const names = (body.tools ?? []).map((tool) => tool.function?.name).sort().join(",");
     const expected = "pv_finish_memory_run,pv_memory_batch,pv_observe";
     const transcript = JSON.stringify(messages);
@@ -30,7 +62,11 @@ const server = createServer(async (req, res) => {
     }
     const calls = [
       ["pv_memory_batch", {}],
-      ["pv_observe", { ref: "block:synthetic-1" }],
+      ["pv_observe", { observation: {
+        id: "obs:synthetic",about:"synthetic",predicate:"tested",scene:"fixture",value:"yes",statement:"SYNTHETIC",
+        kind:"event",entries:[],valid_from:1,confirmed_at:1,confidence:"low",audience:"self",
+        refs:[{ id:"block:synthetic-1",kind:"block",revision:"7" }],
+      } }],
       ["pv_finish_memory_run", { run_id: "synthetic-memory", attempt: 1, change_note: "SYNTHETIC" }],
     ];
     if (calls[tools] && body.model !== "memory-no-finish") {

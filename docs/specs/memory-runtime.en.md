@@ -1,24 +1,33 @@
-# Pi memory runs
+# Pi memory runs and deliverables
 
 [中文](memory-runtime.md)
 
-**Status**. The core and app can start a real, one-shot Pi run from a private ticket. Production batch selection and publication are pending.
+**Status**: The Mac app can claim cross-source memory jobs, run them through Pi, and publish through schema v17. The deliverables currently serve the app.
 
-## Execution and authorization
+## Claiming and authorization
 
-Trusted core code calls `Core::offer_pi_memory` with the run ID, attempt, input revision, sources, lease, budget, tools, authorized model and endpoint, and a `MemoryBackend`. The app calls `PiAgent.startMemory(ticket:)` to consume the single-use ticket over the private Unix socket. The bearer expires when the attempt ends. The bearer can reach the memory tools for this attempt and the Pi model gateway. Conversation tools, MCP, the event feed, and local administration are outside its scope.
+Once a block has a reading, the app claims on core connection, data, power, or Pi-idle events. The existing job queue deduplicates each block revision and prioritizes the latest 14 days. Automatic claiming checks the organization setting, current quality report, and existing power policy. An explicit Run Now uses the existing manual admission and still checks sources, models, and spend. Automatic Pi uses the local background lane or one of the four shared remote slots. Jobs stay queued while paused or waiting for power, authorization, or a model.
 
-The app uses the current Pi RPC arguments with a private working directory, HOME, temporary directory, and agent configuration directory. The core embeds the private skill and Pi receives only the granted memory tools. Its first action is to call `pv_memory_batch`. Skill output, tool payloads, and process logs stay out of the app's chat history. Background attempts start with low priority. The app checks the run when it receives core events and stops at the lease or wall-clock deadline. It closes Pi's input, sends TERM or KILL if needed, and removes the private directory. A memory attempt never restarts Pi automatically.
+The core freezes the exact block revision, all required underlying evidence, readable prior versions, and permitted write targets through v17. Sources that support older versions require authorization for the current attempt too. The first pass handles A1–A4 and bounded observations. A new thread requires two blocks with independent evidence for the same explicit goal. An existing thread requires a verified goal match and current reader access. Prior versions provide context for the task.
 
-The core rechecks the lease, inputs, sources, organization setting, power policy, and model configuration before and after each model request and before each tool call. The model uses the existing `summary` role. An on-device model attested by trusted core code must use a loopback endpoint with a direct connection and redirects disabled. Remote execution additionally requires explicit permission for every source and the model, and uses HTTPS. The runtime checks the configured provider, model ID, and endpoint against the grant. The core uses the key synced from the app’s Keychain. Pi never receives the provider key.
+Trusted code supplies the app with a single-use ticket. The app uses the existing Pi RPC launcher. Its token grants access only to the batch's private tools and model calls. Each attempt uses a separate working directory. Tool arguments, results, and model text stay out of chat history. When the installed Pi matches the supported major and minor version, the app atomically prepares its bundled extension beside the installed dependencies using a content-addressed filename. Concurrent app versions can load their own extension. Development overrides load their specified extension directly.
 
-## Budgets and final state
+Production on-device runs use a configured loopback Ollama server. The core checks the model format, tool support, and remote metadata with a data-free probe, and rechecks before sending any model request. The connection is direct and follows no redirects. A remote run requires a configured HTTPS model and explicit remote permission for every source in the batch. Pi never receives the provider key. [Ollama model metadata](https://docs.ollama.com/api/show)
 
-Each batch caps model calls, tool calls, model request bytes, and model output tokens. Counters carry across attempts for the batch. Each attempt permits one in-flight model request. Before dispatch, the core reserves usage within the role limit, remaining batch budget, and the existing daily spend guardrail. Missing usage retains the reservation and ends the attempt. Cancellation and revocation immediately remove access to tools and the model gateway. A late response still settles reported usage, and its output is withheld from Pi.
+## Accounting and publication
 
-The `MemoryBackend` supplies the input projection and staging, rechecks exact evidence, commits publication atomically, and discards abandoned staging. The attempt finishes successfully upon receipt of a backend publication result. Cancellation, timeout, revocation, and errors discard staging for that attempt. The app can look up status, usage, and a compact receipt for the current or most recent run by its ID and attempt. The core hides a cached success receipt when source permissions change.
+The core checks authorization and usage before each call, including the existing daily spend reservation. The batch caps model calls, tool calls, request bytes, output tokens, and the attempt duration. Counters are durable and missing model usage retains the reserved maximum. Process shutdown waits for the exit notification or a one-shot deadline and terminates the process if needed. Cancelled or revoked attempts lose tool access immediately. The ledger settles late usage and withholds the reply.
+
+Memory tools write only to v17 staging. A validated completion commits object revisions, the change note, job state, and source progress together. An unchanged batch also settles work and advances progress. Cancellation, a missing completion, timeout, or invalidation discards staging. The app can read the most recent status and accounting. The energy ledger combines sampled Pi process CPU with measured core thread CPU and keeps wall time separate.
+
+## App deliverables
+
+- Today shows accessible threads, change notes, open commitments, and coverage gaps. A closed day's review reuses cited main claims from its block readings. Empty days have no review.
+- Meeting preparation requires opted-in calendar capture and a fresh, complete EventKit snapshot. The core shows confirmed attendees for a current, upcoming occurrence only when it can verify the source revision. A reschedule, cancellation, source revocation, expired snapshot, or missing revision withdraws the briefing. A currently authorized schedule can still be shown.
+- Actionable meeting preparation and confirmed upcoming deadlines are available as pull-based attention items. Each occurrence and timing has a stable ID. The app exposes up to two new items per local day. Categories can be muted.
+- Collaboration instructions support preview, manual publishing, and installation. A candidate uses the selected edited, externally readable entries, with general methods available as a fallback. A changed preview requires a new confirmation. Revoking reader access hides affected published text. The user manages already-installed copies.
 
 ## Pending work
 
-- I1b supplies production batch selection, durable staging, atomic publication, crash recovery, and durable receipts. The current real-process path uses a synthetic backend in tests.
-- Production events, durable batch usage across service restarts, job CPU baselines, deliverables, and external background runners are pending. [I2 handoff plan](../plans/i2-runtime-preflight.md)
+- Cross-source meeting topics and prior agreements, recipient-specific collaboration context, week and month deliverables, and multiple-choice triggers remain pending. Unknown or expired question submissions are denied.
+- External background runners still need their own isolation and accounting checks. [I2 handoff](../plans/i2-runtime-preflight.md)

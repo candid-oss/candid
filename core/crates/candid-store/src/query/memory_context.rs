@@ -306,7 +306,7 @@ impl TimelineStore {
         }
     }
 
-    fn context_thread(
+    pub(super) fn context_thread(
         &self,
         thread: &WorkThread<EvidenceRef>,
         client: &str,
@@ -373,7 +373,7 @@ impl TimelineStore {
         Ok(value)
     }
 
-    fn context_refs<'a>(&self, refs: impl Iterator<Item = &'a EvidenceRef>) -> Result<Value> {
+    pub(super) fn context_refs<'a>(&self, refs: impl Iterator<Item = &'a EvidenceRef>) -> Result<Value> {
         let refs: BTreeSet<_> = refs.collect();
         let mut numbered = BTreeMap::new();
         for reference in &refs {

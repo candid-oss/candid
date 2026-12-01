@@ -13,30 +13,35 @@ pub(crate) enum Lane {
     Interactive,
     Background,
 }
-static EXECUTIONS: OnceLock<Mutex<std::collections::HashSet<(usize, Lane)>>> = OnceLock::new();
-pub(crate) struct Execution(usize, Lane);
+type ExecutionKey = (usize, Lane);
+static EXECUTIONS: OnceLock<(Mutex<std::collections::HashSet<ExecutionKey>>, std::sync::Condvar)> = OnceLock::new();
+pub(crate) struct Execution(ExecutionKey);
 impl Execution {
+    fn key(store: &SharedStore, lane: Lane) -> ExecutionKey {
+        (std::sync::Arc::as_ptr(store) as usize, lane)
+    }
+
     pub(crate) fn acquire(store: &SharedStore, lane: Lane) -> Option<Self> {
-        let id = std::sync::Arc::as_ptr(store) as usize;
-        if EXECUTIONS
-            .get_or_init(Default::default)
-            .lock()
-            .unwrap()
-            .insert((id, lane))
-        {
-            Some(Self(id, lane))
-        } else {
-            None
-        }
+        let key = Self::key(store, lane);
+        let (active, _) = EXECUTIONS.get_or_init(Default::default);
+        let acquired = active.lock().unwrap().insert(key);
+        if acquired { Some(Self(key)) } else { None }
+    }
+
+    /// A queued App launch can wait briefly for an existing scan to leave its lane.
+    /// The caller holds no store or runtime lock while waiting.
+    pub(crate) fn acquire_within(store: &SharedStore, lane: Lane, deadline: Duration) -> Option<Self> {
+        let key = Self::key(store, lane);
+        let (active, released) = EXECUTIONS.get_or_init(Default::default);
+        let (mut held, _) = released.wait_timeout_while(active.lock().unwrap(), deadline, |active| active.contains(&key)).unwrap();
+        if held.insert(key) { Some(Self(key)) } else { None }
     }
 }
 impl Drop for Execution {
     fn drop(&mut self) {
-        EXECUTIONS
-            .get_or_init(Default::default)
-            .lock()
-            .unwrap()
-            .remove(&(self.0, self.1));
+        let (active, released) = EXECUTIONS.get_or_init(Default::default);
+        active.lock().unwrap().remove(&self.0);
+        released.notify_all();
     }
 }
 static SECRETS: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
@@ -245,10 +250,8 @@ pub(crate) struct QueueOutcome {
 /// Prepares due jobs in priority order and runs the first runnable one. The caller holds the background lane.
 pub(crate) fn run_queue(store: &SharedStore, on_start: &dyn Fn()) -> QueueOutcome {
     let mut outcome = QueueOutcome::default();
-    // All remote slots busy: nothing is claimed until one frees (its job's writes wake the worker again).
-    if remote_in_flight() >= REMOTE_PARALLEL {
-        return outcome;
-    }
+    // Reserve before claiming so a concurrent Pi attempt and the work queue cannot take the same slot.
+    let Some(remote_slot) = RemoteSlot::acquire() else { return outcome; };
     let request = {
         let s = lock(store);
         // Kinds that hit their daily limit this round; their remaining jobs are skipped without preparing.
@@ -356,8 +359,9 @@ pub(crate) fn run_queue(store: &SharedStore, on_start: &dyn Fn()) -> QueueOutcom
     let Some(r) = request else { return outcome };
     outcome.ran = true;
     if runs_remote(&r) {
-        spawn_remote(store, r, on_start);
+        spawn_remote(store, r, on_start, remote_slot);
     } else {
+        drop(remote_slot);
         run_job(store, r, on_start, || {});
     }
     outcome
@@ -368,6 +372,25 @@ pub(crate) fn run_queue(store: &SharedStore, on_start: &dyn Fn()) -> QueueOutcom
 /// (the local voice service) stay one at a time on the worker thread. See docs/specs/models.md#lanes.
 pub const REMOTE_PARALLEL: usize = 4;
 static REMOTE_IN_FLIGHT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+pub(crate) struct RemoteSlot;
+impl RemoteSlot {
+    pub(crate) fn acquire() -> Option<Self> {
+        use std::sync::atomic::Ordering::SeqCst;
+        REMOTE_IN_FLIGHT.fetch_update(SeqCst, SeqCst, |running| {
+            (running < REMOTE_PARALLEL).then_some(running + 1)
+        }).ok().map(|_| Self)
+    }
+}
+impl Drop for RemoteSlot {
+    fn drop(&mut self) {
+        let (count, signal) = REMOTE_DONE.get_or_init(Default::default);
+        let mut done = count.lock().unwrap();
+        REMOTE_IN_FLIGHT.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+        *done += 1;
+        signal.notify_all();
+    }
+}
 
 /// Remote background jobs currently running on their own threads.
 pub fn remote_in_flight() -> usize {
@@ -410,18 +433,13 @@ fn order_key(s: &candid_store::TimelineStore, job: &Value, r: &Value) -> Option<
     }
 }
 
-fn spawn_remote(store: &SharedStore, r: Value, on_start: &dyn Fn()) {
-    struct Slot(Option<String>);
+fn spawn_remote(store: &SharedStore, r: Value, on_start: &dyn Fn(), permit: RemoteSlot) {
+    struct Slot { order_key: Option<String>, _permit: RemoteSlot }
     impl Drop for Slot {
         fn drop(&mut self) {
-            if let Some(k) = &self.0 {
-                ORDERED_IN_FLIGHT.get_or_init(Default::default).lock().unwrap().remove(k);
+            if let Some(key) = &self.order_key {
+                ORDERED_IN_FLIGHT.get_or_init(Default::default).lock().unwrap().remove(key);
             }
-            let (count, signal) = REMOTE_DONE.get_or_init(Default::default);
-            let mut done = count.lock().unwrap();
-            REMOTE_IN_FLIGHT.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
-            *done += 1;
-            signal.notify_all();
         }
     }
     on_start();
@@ -429,16 +447,15 @@ fn spawn_remote(store: &SharedStore, r: Value, on_start: &dyn Fn()) {
     if let Some(k) = &key {
         ORDERED_IN_FLIGHT.get_or_init(Default::default).lock().unwrap().insert(k.clone());
     }
-    REMOTE_IN_FLIGHT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    let slot = Slot(key);
+    let slot = std::sync::Arc::new(Slot { order_key: key, _permit: permit });
+    let worker_slot = slot.clone();
     let (thread_store, job) = (store.clone(), r.clone());
     let spawned = std::thread::Builder::new().name("candid-remote-job".into()).spawn(move || {
         crate::scheduling::background();
-        run_job(&thread_store, job, &|| {}, || drop(slot));
+        run_job(&thread_store, job, &|| {}, || drop(worker_slot));
     });
     if spawned.is_err() {
-        // No thread: run it here, like a local job (the slot was released with the closure).
-        run_job(store, r, &|| {}, || {});
+        run_job(store, r, &|| {}, || drop(slot));
     }
 }
 

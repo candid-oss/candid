@@ -199,6 +199,7 @@ impl Service {
         let core = Arc::new(Core {
             store: shared.clone(),
             pi_memory: Mutex::default(),
+            context_calendar: Mutex::default(),
             status: Mutex::new(SyncStatus::default()),
             feed: Default::default(),
             trigger: Default::default(),

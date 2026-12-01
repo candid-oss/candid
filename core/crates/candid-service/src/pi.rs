@@ -93,7 +93,7 @@ pub(crate) fn route(core: &Core, request: &HttpRequest) -> Option<HttpResponse> 
         return Some(match (request.method.as_str(), rest) {
             ("POST", "start") => start(core, request),
             ("POST", "stop") => stop(core, request),
-            ("POST", "idle") => idle(request),
+            ("POST", "idle") => idle(core, request),
             ("GET", "run") => ok(&run_json()),
             _ => HttpResponse::error(404, "unknown", "没有这个接口。"),
         });
@@ -283,9 +283,14 @@ fn start(core: &Core, request: &HttpRequest) -> HttpResponse {
     ok(&response)
 }
 
-fn idle(request:&HttpRequest)->HttpResponse {
-    let v:Value=serde_json::from_slice(&request.body).unwrap_or(Value::Null);
-    if let Some(r)=current().as_mut().filter(|r|r.run_id==v["run_id"].as_str().unwrap_or("")){r.active=false;}
+fn idle(core: &Core, request: &HttpRequest) -> HttpResponse {
+    let body: Value = serde_json::from_slice(&request.body).unwrap_or(Value::Null);
+    let mut guard = current();
+    if let Some(run) = guard.as_mut().filter(|run| body["run_id"] == run.run_id && run.active) {
+        run.active = false;
+        drop(guard);
+        core.feed.announce("pi_idle");
+    }
     ok(&json!({"ok":true}))
 }
 fn stop(core: &Core, request:&HttpRequest) -> HttpResponse {
@@ -297,6 +302,7 @@ fn stop(core: &Core, request:&HttpRequest) -> HttpResponse {
     if let Err(e) = lock(&core.store).detach_agent_client(PI_CLIENT_ID) {
         return store_error(&e);
     }
+    if ended.is_some() { core.feed.announce("pi_idle"); }
     ok(&json!({"stopped": ended.map(|r| r.run_id)}))
 }
 

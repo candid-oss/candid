@@ -2,6 +2,7 @@ import Foundation
 import CandidLocalization
 import CandidClient
 import Darwin
+import CryptoKit
 
 // The attached Pi agent (agent-platform-v1 §4.1): Pi runs in RPC mode as a process the App manages, with only
 // Candid's extension. Each run freezes model (role `agent_chat`), tools, scope and budget in the core
@@ -87,21 +88,43 @@ struct PiInstall: Sendable {
     var node: URL
     /// Folder with the extension (`index.ts`, `system-prompt.md`) and Pi in `node_modules`.
     var home: URL
+    var managedSkeleton: URL? = nil
 
     var cli: URL { home.appendingPathComponent("node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js") }
-    var isInstalled: Bool { FileManager.default.isExecutableFile(atPath: node.path) && FileManager.default.fileExists(atPath: cli.path) }
+    var isInstalled: Bool {
+        let files = FileManager.default
+        guard files.isExecutableFile(atPath: node.path), files.fileExists(atPath: cli.path) else { return false }
+        guard let managedSkeleton else { return true }
+        return PiComponent.installedVersion(in: home).map { PiComponent.isCompatible($0, in: managedSkeleton) } == true
+            && files.fileExists(atPath: managedSkeleton.appendingPathComponent("index.ts").path)
+    }
 
-    static func resolved(environment: [String: String] = ProcessInfo.processInfo.environment) -> PiInstall {
-        let home = environment["CANDID_PI_HOME"].flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: $0) } ?? PiComponent.managedHome
+    static func resolved(environment: [String: String] = ProcessInfo.processInfo.environment,
+                         managedHome: URL = PiComponent.managedHome, skeleton: URL = PiComponent.skeleton) -> PiInstall {
+        let development = environment["CANDID_PI_HOME"].flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: $0) }
         let node = NodeRuntime.resolve(environment: environment)?.url ?? NodeRuntime.managedNode
-        return PiInstall(node: node, home: home)
+        return PiInstall(node: node, home: development ?? managedHome, managedSkeleton: development == nil ? skeleton : nil)
+    }
+
+    /// Keep the extension next to the installed packages for module resolution. A content-addressed
+    /// name lets simultaneous app versions launch their own code without changing dependencies.
+    func preparedExtension() throws -> URL {
+        guard let managedSkeleton else { return home.appendingPathComponent("index.ts") }
+        guard isInstalled else { throw PiAgentError.notInstalled }
+        let source = try Data(contentsOf: managedSkeleton.appendingPathComponent("index.ts"))
+        let digest = SHA256.hash(data: source).map { String(format: "%02x", $0) }.joined()
+        let installed = home.appendingPathComponent("index-\(digest).ts")
+        if (try? Data(contentsOf: installed)) != source {
+            try source.write(to: installed, options: .atomic)
+        }
+        return installed
     }
 
     /// The command line: RPC mode, no built-in tools, no other extensions, skills, templates, themes, context files,
     /// MCP or project trust; only our extension, our system prompt and our provider.
-    func arguments(systemPrompt: URL? = nil) -> [String] {
+    func arguments(systemPrompt: URL? = nil, extensionFile: URL? = nil) -> [String] {
         [cli.path, "--mode", "rpc", "--no-session",
-         "--no-builtin-tools", "--no-extensions", "-e", home.appendingPathComponent("index.ts").path, "--tools", "pv_*",
+         "--no-builtin-tools", "--no-extensions", "-e", (extensionFile ?? home.appendingPathComponent("index.ts")).path, "--tools", "pv_*",
          "--no-mcp", "--no-skills", "--no-prompt-templates", "--no-themes", "--no-context-files", "--no-approve", "--offline",
          "--system-prompt", (systemPrompt ?? home.appendingPathComponent("system-prompt.md")).path, "--provider", "candid", "--model", "agent_chat"]
     }
@@ -187,6 +210,8 @@ enum PiRecord {
     private var memoryDeadline: Task<Void, Never>?
     private var memoryDirectory: URL?
     private var memoryChannel: LocalChannel?
+    private var memoryStarted: ContinuousClock.Instant?
+    private var memoryCPUMS: Int64?
     private enum MemoryStop: String {
         case cancelled, timeout
         case missingCompletion = "missing_completion"
@@ -217,6 +242,17 @@ enum PiRecord {
     }
 
     var pid: Int32? { process?.isRunning == true ? process?.processIdentifier : nil }
+    var memoryReady: Bool { !starting && !stopping && run == nil && install.isInstalled }
+
+    func claimMemory(on channel: LocalChannel, userRequested: Bool = false) async throws {
+        guard memoryReady else { return }
+        struct Offer: Decodable { var ticket: String }
+        let body = try JSONSerialization.data(withJSONObject: ["user_requested": userRequested])
+        let reply = try await channel.send("POST", "/local/pi/memory/claim", body: body, timeout: 8).checked()
+        if let offer = try JSONDecoder().decode(Offer?.self, from: reply) {
+            try await startMemory(ticket: offer.ticket)
+        }
+    }
 
     /// Freezes a run in the core and starts Pi for it. A running run is stopped first.
     func start(_ config: PiRunConfig) async throws {
@@ -257,6 +293,8 @@ enum PiRecord {
             try FileManager.default.createDirectory(at: isolated, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
             let promptFile = isolated.appendingPathComponent("skill.md")
             try Data(memory.prompt.utf8).write(to: promptFile)
+            memoryStarted = .now
+            memoryCPUMS = nil
             try launch(run, in: isolated, systemPrompt: promptFile)
             let deadline = launchedAt.advanced(by: .milliseconds(memory.timeout_ms))
             watchMemory(run, on: channel, deadline: deadline)
@@ -295,6 +333,7 @@ enum PiRecord {
         memoryDeadline?.cancel(); memoryDeadline = nil
         let memory = run?.memory != nil
         if let run, memory, let channel = memoryChannel {
+            sampleMemoryCPU()
             _ = try? await channel.send("POST", "/local/pi/memory/stop", body: memoryBody(run, reason: memoryReason), timeout: 1)
         }
         if let process, process.isRunning {
@@ -313,6 +352,8 @@ enum PiRecord {
         if let memoryDirectory { try? FileManager.default.removeItem(at: memoryDirectory) }
         memoryDirectory = nil
         memoryChannel = nil
+        memoryStarted = nil
+        memoryCPUMS = nil
         run = nil
         busy = false
         stopping = false
@@ -341,7 +382,14 @@ enum PiRecord {
     private func memoryBody(_ run: PiRun, reason: MemoryStop? = nil) throws -> Data {
         guard let memory = run.memory else { throw PiAgentError.notRunning }
         var body: [String: Any] = ["run_id": run.run_id, "attempt": memory.attempt]
-        if let reason { body["reason"] = reason.rawValue }
+        if let reason {
+            body["reason"] = reason.rawValue
+            if let memoryCPUMS { body["cpu_ms"] = memoryCPUMS }
+            if let memoryStarted {
+                let duration = (ContinuousClock.now - memoryStarted).components
+                body["wall_ms"] = duration.seconds * 1000 + duration.attoseconds / 1_000_000_000_000_000
+            }
+        }
         return try JSONSerialization.data(withJSONObject: body)
     }
 
@@ -395,7 +443,7 @@ enum PiRecord {
         }
         let process = Process()
         process.executableURL = install.node
-        process.arguments = install.arguments(systemPrompt: systemPrompt)
+        process.arguments = try install.arguments(systemPrompt: systemPrompt, extensionFile: install.preparedExtension())
         process.currentDirectoryURL = work
         if run.memory?.background == true { process.qualityOfService = .background }
         // Nothing of the user's environment (keys, proxies, PATH tools) reaches Pi.
@@ -449,7 +497,23 @@ enum PiRecord {
         try input.write(contentsOf: data)
     }
 
+    private func sampleMemoryCPU() {
+        guard run?.memory != nil, let pid else { return }
+        var usage = rusage_info_v2()
+        let status = withUnsafeMutablePointer(to: &usage) {
+            proc_pid_rusage(pid, RUSAGE_INFO_V2, UnsafeMutableRawPointer($0).assumingMemoryBound(to: rusage_info_t?.self))
+        }
+        if status == 0 {
+            var timebase = mach_timebase_info_data_t()
+            guard mach_timebase_info(&timebase) == KERN_SUCCESS, timebase.denom != 0 else { return }
+            let ticks = Double(usage.ri_user_time) + Double(usage.ri_system_time)
+            let milliseconds = Int64(ticks * Double(timebase.numer) / Double(timebase.denom) / 1_000_000)
+            memoryCPUMS = max(memoryCPUMS ?? 0, milliseconds)
+        }
+    }
+
     private func receive(_ data: Data) {
+        sampleMemoryCPU()
         for line in buffer.append(data) {
             for event in PiRecord.events(line) {
                 if let run, run.memory != nil {

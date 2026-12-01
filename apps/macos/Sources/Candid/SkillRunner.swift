@@ -14,6 +14,8 @@ import CandidClient
     private var result = ""
     private var failure: String?
     private var stopping = false
+    private var ticking = false
+    private var memoryStarted = false
     private var finishing = false
     private let skills: () -> [AISkill]
     private let changes: () -> AsyncStream<Int>
@@ -39,7 +41,9 @@ import CandidClient
         await agent.stop()
     }
     func tick() async {
-        guard !finishing, let channel = channel() else { return }
+        guard !ticking, !finishing, !memoryStarted, let channel = channel() else { return }
+        ticking = true
+        defer { ticking = false }
         do {
             if let active {
                 do { let _: AutomationAck = try await automationPost(channel, ["action": "heartbeat", "id": active.id, "attempt": active.attempt]) }
@@ -50,7 +54,12 @@ import CandidClient
             struct PiStatus: Decodable { struct Run: Decodable { var active: Bool?; var stopped: String? }; var run: Run? }
             if let state: PiStatus = try? await channel.get("/local/pi/run"), state.run?.active == true && state.run?.stopped == nil { return }
             let next: AutomationRun? = try await automationPost(channel, ["action": "claim"])
-            if let next { await execute(next) }
+            if let next {
+                await execute(next)
+            } else if let pi = agent as? PiAgent, pi.memoryReady {
+                try await pi.claimMemory(on: channel)
+                memoryStarted = pi.run?.memory != nil
+            }
             let snapshot: AutomationSnapshot = try await automationPost(channel, ["action": "status", "notifications_only": true])
             for run in snapshot.runs where run.state == "done" && !run.notified && run.unavailable != true {
                 if await notifier.deliver(run, title: snapshot.catalog.first { $0.id == run.skill }?.title ?? L("AI 处理")) {
@@ -74,6 +83,10 @@ import CandidClient
         } catch { active = nil; await agent.stop(); await finish(run, state: "failed", error: AIPageModel.explain(error)) }
     }
     private func receive(_ event: PiEvent) {
+        if case .stopped = event, memoryStarted {
+            memoryStarted = false
+            Task { await tick() }
+        }
         guard !stopping, let run = active else { return }
         switch event {
         case .assistantMessage(let text): if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { result = text }

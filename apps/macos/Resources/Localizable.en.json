@@ -1,4 +1,9 @@
 {
+ "还没有发布协作说明": "No collaboration profile has been published",
+ "预览协作说明": "Preview collaboration profile",
+ "发布协作说明": "Publish collaboration profile",
+ "协作说明可能已更新": "The collaboration profile may have changed",
+ "发布": "Publish",
  "\n\n用户带进来的上下文：\n": "\n\nContext the user brought in:\n",
  "\n\n用户补充：": "\n\nThe user adds:",
  "\n</candid_conversation>\n\n用户当前请求：\n": "\n</candid_conversation>\n\nThe user's current request:\n",

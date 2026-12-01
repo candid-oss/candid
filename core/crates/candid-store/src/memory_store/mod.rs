@@ -2,6 +2,7 @@
 
 mod archive;
 mod dedup;
+mod dispatch;
 
 mod feedback;
 mod progress;
@@ -9,6 +10,7 @@ mod records;
 mod runs;
 
 pub use archive::{archive_epoch, archive_manifest, prepare_archive_snapshot, verify_archive};
+pub use dispatch::{MemoryJob, MemoryJobInput};
 pub use progress::{MemoryBatchProgress, MemoryPhase, MemorySourceProgress};
 pub use records::{MemoryRecord, MemoryView};
 pub use runs::{MemoryDestination, MemoryLease, MemoryPlan, MemoryReceipt, MemoryWrite};

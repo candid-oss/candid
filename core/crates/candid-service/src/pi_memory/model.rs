@@ -20,6 +20,7 @@ struct Call {
     timeout_ms: u64,
     direct: bool,
     payload: Vec<u8>,
+    backend: std::sync::Arc<dyn super::MemoryBackend>,
 }
 
 fn reserve(
@@ -84,12 +85,37 @@ fn reserve(
         run.end(store, "timeout");
         return Err(store_error(&denied("timeout")));
     }
-    let id = store
-        .agent_call_start("memory-organize", &run.grant.run_id, &run.provider, &body)
-        .map_err(|e| store_error(&e))?;
+    let id =
+        match store.agent_call_start("memory-organize", &run.grant.run_id, &run.provider, &body) {
+            Ok(id) => id,
+            Err(crate::pi_memory::TimelineError::Denied(reason))
+                if reason.starts_with("waiting_budget")
+                    || reason.starts_with("waiting_global_budget") =>
+            {
+                let wait = if reason.ends_with("cost_unknown") {
+                    "waiting_global_budget_cost_unknown"
+                } else {
+                    "waiting_global_budget"
+                };
+                run.end(store, wait);
+                return Err(store_error(&denied(wait)));
+            }
+            Err(error) => return Err(store_error(&error)),
+        };
     run.usage.model_calls += 1;
     run.usage.output_tokens += cap;
     run.usage.request_bytes += bytes;
+    if let Err(error) = run.backend.account(store, &run.usage) {
+        let _ = store.agent_call_finish(
+            &id,
+            "error",
+            Some("memory_usage_reservation_failed"),
+            &Value::Null,
+            None,
+        );
+        run.end(store, "accounting_failed");
+        return Err(store_error(&error));
+    }
     run.in_flight = true;
     Ok(Call {
         id,
@@ -98,10 +124,12 @@ fn reserve(
         timeout_ms,
         direct: run.grant.destination == MemoryDestination::VerifiedOnDevice,
         payload,
+        backend: run.backend.clone(),
     })
 }
 
 pub(super) fn invoke(core: &Core, token: &str, request: &Value, bytes: usize) -> HttpResponse {
+    let cpu = crate::scheduling::thread_cpu_ms();
     let call = {
         let store = lock(&core.store);
         let mut runtime = runtime(core);
@@ -121,13 +149,26 @@ pub(super) fn invoke(core: &Core, token: &str, request: &Value, bytes: usize) ->
             }
         }
     };
-    let result = crate::pi::send(
-        &call.provider,
-        call.timeout_ms,
-        call.payload,
-        call.direct,
-        Some(RESPONSE_BYTES),
-    );
+    let result = if !call.backend.can_dispatch() {
+        Err("waiting_destination".into())
+    } else {
+        let allowed = {
+            let store = lock(&core.store);
+            let mut runtime = runtime(core);
+            permitted_run(&mut runtime, token).is_some_and(|run| revalidate(run, &store).is_ok())
+        };
+        if allowed {
+            crate::pi::send(
+                &call.provider,
+                call.timeout_ms,
+                call.payload,
+                call.direct,
+                Some(RESPONSE_BYTES),
+            )
+        } else {
+            Err("run_cancelled".into())
+        }
+    };
     let store = lock(&core.store);
     let mut runtime = runtime(core);
     // A new attempt cannot replace this run until the upstream call has settled and been accounted for.
@@ -137,7 +178,18 @@ pub(super) fn invoke(core: &Core, token: &str, request: &Value, bytes: usize) ->
         .expect("reserved memory model call owns its session");
     run.in_flight = false;
     let response = settle(&store, run, &call.id, call.cap, result);
+    run.usage.core_cpu_ms += (crate::scheduling::thread_cpu_ms() - cpu).max(0);
+    let response = match run.backend.account(&store, &run.usage) {
+        Ok(()) => response,
+        Err(e) => {
+            run.end(&store, "accounting_failed");
+            store_error(&e)
+        }
+    };
     let ended = run.token.is_none();
+    if ended {
+        run.permit = None;
+    }
     drop(runtime);
     drop(store);
     if ended {

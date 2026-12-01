@@ -214,6 +214,7 @@ impl SyncTrigger {
 pub struct Core {
     pub store: SharedStore,
     pub(crate) pi_memory: Mutex<crate::pi_memory::Runtime>,
+    pub(crate) context_calendar: Mutex<crate::context::CalendarState>,
     pub status: Mutex<SyncStatus>,
     pub feed: Feed,
     pub trigger: SyncTrigger,

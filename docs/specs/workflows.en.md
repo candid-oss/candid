@@ -171,7 +171,7 @@ The core stores the conversation history. Opening the AI page imports the old pe
 
 <a id="pi-guardrails"></a>
 
-A private ticket can start one [Pi memory run](memory-runtime.en.md). Production triggers and publication are pending.
+A private ticket starts a [Pi memory run](memory-runtime.en.md), which publishes through v17.
 
 ### 5.2 Guardrails: Three Tool Levels, Permissions Checked in the Core
 
