@@ -68,6 +68,7 @@
 - `candid-lab score`：对照标准日的标准答案出固定六行的成绩单；实验工具转发模型请求时遵守系统代理设置。（[产品定位](product.md#measure)）
 - 核心版本号仍为 0.1.0（`core/Cargo.toml`），下次发布时再升。
 - 核心可按天读取跨来源块，删源或撤权后立即撤下受影响的修订；旧 `day` 继续读取活动块。表结构升级到 v16。（[整理层](specs/curation.md#context-block-rules)）
+- 记忆发布的版本文件、提交、恢复和冷启动阶段规则已可在独立合成库中验证。（[记忆发布与恢复](specs/memory-publication.md)）
 
 ## 0.1.0 · 2026-11-18
 

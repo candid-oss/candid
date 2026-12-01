@@ -128,6 +128,8 @@ pub mod agents;
 pub mod records;
 
 pub mod durable;
+pub mod memory_coldstart;
+pub mod memory_publication;
 pub mod media;
 pub mod webp;
 pub mod media_compaction;
