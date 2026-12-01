@@ -382,7 +382,7 @@ CREATE TABLE block_revisions (
   draft_json TEXT CHECK (draft_json IS NULL OR json_valid(draft_json)),
   reading_json TEXT CHECK (reading_json IS NULL OR json_valid(reading_json)),
   model_key TEXT,
-  invalidated_ms INTEGER,
+  invalidated INTEGER NOT NULL DEFAULT 0 CHECK (invalidated IN (0,1)),
   PRIMARY KEY(block_id,rev)
 ) STRICT;
 
@@ -443,8 +443,8 @@ pub(crate) fn install_context_blocks(db: &crate::db::Db) -> crate::Result<()> {
 
     // Invalidation happens even with background processing suspended. Reverse keys stay available to I1b.
     let invalidate = |selection: &str| format!(
-        "UPDATE block_revisions SET draft_json=NULL,reading_json=NULL,invalidated_ms=unixepoch('now')*1000
-          WHERE (block_id,rev) IN ({selection}) AND invalidated_ms IS NULL;");
+        "UPDATE block_revisions SET draft_json=NULL,reading_json=NULL,invalidated=1
+          WHERE (block_id,rev) IN ({selection}) AND invalidated=0;");
     let existing = "SELECT block_id,rev FROM block_evidence WHERE event_id=OLD.event_id";
     let old_blocks_dirty = |selection: &str| format!(
         "INSERT INTO block_dirty SELECT day_ms,MIN(start_ms),MAX(end_ms)

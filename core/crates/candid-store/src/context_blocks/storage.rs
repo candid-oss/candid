@@ -271,7 +271,7 @@ impl TimelineStore {
         let row = self.db.first(
             "SELECT r.rev,r.input_key,r.draft_json,r.reading_json FROM blocks b
                  JOIN block_revisions r ON r.block_id=b.block_id AND r.rev=b.current_rev
-                 WHERE b.block_id=? AND r.invalidated_ms IS NULL AND r.draft_json IS NOT NULL",
+                 WHERE b.block_id=? AND r.invalidated=0 AND r.draft_json IS NOT NULL",
             &[text(id)],
             |r| (r.int(0), r.text(1), r.text(2), r.opt_text(3)),
         )?;
@@ -298,7 +298,7 @@ impl TimelineStore {
             return Ok(None);
         };
         let ids = self.db.query("SELECT DISTINCT be.event_id FROM block_evidence be JOIN block_revisions r USING(block_id,rev)
-          WHERE be.block_id=? AND be.rev=? AND r.invalidated_ms IS NULL ORDER BY be.event_id",
+          WHERE be.block_id=? AND be.rev=? AND r.invalidated=0 ORDER BY be.event_id",
           &[text(id),int(revision)],|r|r.text(0))?.into_iter().collect::<BTreeSet<_>>();
         if ids.is_empty() || !self.context_may_read(&ctx, &ids)? {
             return Ok(None);
@@ -332,7 +332,7 @@ impl TimelineStore {
             let after=(page.as_ref().and_then(|c|c.t).unwrap_or(i64::MIN),page.and_then(|c|c.id).unwrap_or_default());
             let limit=req.limit.unwrap_or(50).clamp(1,200);
             let rows=self.db.query("SELECT b.block_id,b.start_ms FROM blocks b JOIN block_revisions r ON r.block_id=b.block_id AND r.rev=b.current_rev
-              WHERE r.invalidated_ms IS NULL AND b.start_ms<? AND b.end_ms>? AND (b.start_ms,b.block_id)>(?,?)
+              WHERE r.invalidated=0 AND b.start_ms<? AND b.end_ms>? AND (b.start_ms,b.block_id)>(?,?)
               ORDER BY b.start_ms,b.block_id",
               &[int(end),int(start),int(after.0),text(&after.1)],|r|(r.text(0),r.int(1)))?;
             let mut blocks=Vec::new();

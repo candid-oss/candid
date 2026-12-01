@@ -139,7 +139,7 @@ fn stored_blocks_recut_and_revalidate_on_delete_policy_change_and_every_page() {
         .unwrap()
         .is_none());
     assert_eq!(query(store, &fx.client), current[..1]);
-    let cleared=store.raw_db().scalar("SELECT COUNT(*) FROM block_revisions WHERE invalidated_ms IS NOT NULL AND (draft_json IS NOT NULL OR reading_json IS NOT NULL)",&[]).unwrap();
+    let cleared=store.raw_db().scalar("SELECT COUNT(*) FROM block_revisions WHERE invalidated=1 AND (draft_json IS NOT NULL OR reading_json IS NOT NULL)",&[]).unwrap();
     assert_eq!(cleared, 0);
 
     store

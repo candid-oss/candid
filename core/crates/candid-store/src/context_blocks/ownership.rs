@@ -56,7 +56,7 @@ impl TimelineStore {
             candidates.extend(self.db.query(&format!("SELECT DISTINCT b.block_id FROM block_evidence be
               JOIN blocks b ON b.block_id=be.block_id AND b.current_rev=be.rev
               JOIN block_revisions r ON r.block_id=b.block_id AND r.rev=b.current_rev
-              WHERE be.event_id IN ({ph}) AND r.invalidated_ms IS NULL
+              WHERE be.event_id IN ({ph}) AND r.invalidated=0
                 AND (SELECT COUNT(DISTINCT e.source_id) FROM block_evidence m JOIN events e USING(event_id)
                      WHERE m.block_id=b.block_id AND m.rev=b.current_rev)>1"),
                &args,|r|r.text(0))?);

@@ -31,7 +31,7 @@ impl TimelineStore {
             return Ok(json!({}));
         }
         let now = self.clock.now_ms();
-        let unowned = "b.current_rev IS NOT NULL AND r.invalidated_ms IS NULL AND r.reading_json IS NULL
+        let unowned = "b.current_rev IS NOT NULL AND r.invalidated=0 AND r.reading_json IS NULL
           AND NOT EXISTS(SELECT 1 FROM block_dirty d WHERE d.day_ms=b.day_ms AND d.first_ms<b.end_ms)
           AND (NOT EXISTS(SELECT 1 FROM block_evidence be JOIN events e USING(event_id) JOIN sources s USING(source_id)
               WHERE be.block_id=b.block_id AND be.rev=b.current_rev AND s.kind='mac.desktop')
