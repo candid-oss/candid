@@ -44,6 +44,9 @@ struct HomeRootView: View {
         let reference: ContextRef
         let time: Date
         let origin: HomePage
+        let access: ContextEvidenceAccess
+        let live: Bool
+        let returnToFloating: Bool
     }
     /// Development reference (`--design-specimen`): adds a chrome button for the design specimen.
     private let showsSpecimen = ProcessInfo.processInfo.arguments.contains("--design-specimen")
@@ -84,6 +87,7 @@ struct HomeRootView: View {
         .ignoresSafeArea()
         .visualStyleFromSettings()
         .onAppear {
+            assistant.ai.showCitationInTimeline = openConversationEvidence
             if showMediaOnLaunch { openReviewLibrary() } else if showsSpecimen { page = .specimen }
             if page != .review || showingReviewLibrary { session.setTimelineVisible(false) }
         }
@@ -145,12 +149,10 @@ struct HomeRootView: View {
             requestedAutomationRun = note.object as? String; settingsTab = "diagnostics"; page = .settings; raiseMainWindow()
         }
         .onReceive(NotificationCenter.default.publisher(for: .candidOpenRecord)) { note in
-            guard let id = note.object as? String, let channel = TimelineService.shared.channel else { return }
+            guard let id = note.object as? String else { return }
             Task {
-                if let data = try? await channel.send("POST", "/v1/get_event", body: JSONSerialization.data(withJSONObject: ["event_id": id])).checked(),
-                   let ref = PiToolResult.records("<candid_data>" + (String(data: data, encoding: .utf8) ?? "") + "</candid_data>").first,
-                   let start = AgendaDate.parse(ref.start) { openReviewTimeline(at: start) }
-                else { actionError = L("这条来源已不可用") }
+                await assistant.ai.openRecord(id)
+                actionError = assistant.ai.citationProblem
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .candidContextThread)) { note in
@@ -268,7 +270,7 @@ struct HomeRootView: View {
         ZStack {
             switch page {
             case .today:
-                AIHomeView(requestedSkill: $requestedSkill, opensConversation: $opensConversation,
+                AIHomeView(requestedSkill: $requestedSkill, opensConversation: $opensConversation, selectedDay: $contextDay,
                            model: assistant.ai, showInTimeline: { openReviewTimeline(at: $0) },
                            todayContext: todayContext)
                     .transition(pageTransition)
@@ -354,7 +356,8 @@ struct HomeRootView: View {
 
     private var reviewEvidence: ContextReviewEvidenceView? {
         guard let route = contextReview else { return nil }
-        return ContextReviewEvidenceView(ref: route.reference, evidence: contextPreview.samples.evidence,
+        return ContextReviewEvidenceView(ref: route.reference, evidence: route.access,
+                                         revision: route.live ? TimelineService.shared.dataVersion : 0,
                                          returnToOrigin: returnFromContextEvidence)
     }
 
@@ -366,9 +369,22 @@ struct HomeRootView: View {
 
     private func openContextEvidence(_ record: ContextEvidenceRecord) {
         guard session.isDemo else { return }
+        routeEvidence(record, access: contextPreview.samples.evidence, live: false)
+    }
+
+    private func openConversationEvidence(_ record: ContextEvidenceRecord, _ access: ContextEvidenceAccess) {
+        let returnToFloating = assistant.expanded
+        FloatingControl.shared.closePanel()
+        routeEvidence(record, access: access, live: true, returnToFloating: returnToFloating)
+        raiseMainWindow()
+    }
+
+    private func routeEvidence(_ record: ContextEvidenceRecord, access: ContextEvidenceAccess, live: Bool,
+                               returnToFloating: Bool = false) {
         let origin = page
         openReviewTimeline(at: record.time, retainingEvidence: true)
-        contextReview = ContextReviewRoute(reference: record.ref, time: record.time, origin: origin)
+        contextReview = ContextReviewRoute(reference: record.ref, time: record.time, origin: origin, access: access,
+                                           live: live, returnToFloating: returnToFloating)
     }
 
     private func returnFromContextEvidence() {
@@ -376,6 +392,7 @@ struct HomeRootView: View {
         contextReview = nil
         contextEntry = route.origin == .aboutMe ? contextEntry : nil
         page = route.origin
+        if route.returnToFloating { FloatingControl.shared.openPanel() }
     }
 
     private var pageTransition: AnyTransition {

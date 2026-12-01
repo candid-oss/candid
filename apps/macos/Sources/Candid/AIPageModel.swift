@@ -205,7 +205,9 @@ enum AIRun: Equatable, Sendable {
     var draft = ""
     private(set) var context: [AIContextItem] = []
     private(set) var turnRunning = false
+    private var preparingTurn = false
     private(set) var agentProblem: String?
+    private(set) var citationProblem: String?
 
     /// Skills Pi can run (agents/skills).
     private let skillDefinitions: [AISkill]
@@ -260,6 +262,7 @@ enum AIRun: Equatable, Sendable {
     private var mentionTask: Task<Void, Never>?
     /// Opens the timeline at a record's time (set by the page).
     var showInTimeline: ((Date) -> Void)?
+    var showCitationInTimeline: ((ContextEvidenceRecord, ContextEvidenceAccess) -> Void)?
 
     init(agenda: SystemAgenda = EventKitAgenda(),
          channel: @escaping () -> LocalChannel? = { TimelineService.shared.channel },
@@ -566,7 +569,8 @@ enum AIRun: Equatable, Sendable {
         return time + L("\n以下 JSON 是本次对话的历史，帮助理解追问，不重复执行历史操作：\n<candid_conversation>\n") + text + L("\n</candid_conversation>\n\n用户当前请求：\n") + request
     }
 
-    func send() async {
+    func send(in conversationContext: ConversationContext? = nil) async {
+        guard !preparingTurn, !turnRunning else { return }
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         if let skill = pendingSkill {
             pendingSkill = nil
@@ -577,7 +581,17 @@ enum AIRun: Equatable, Sendable {
         }
         guard !text.isEmpty || !context.isEmpty else { return }
         let words = text.isEmpty ? L("帮我看看这些") : text
-        await submit(display: words, context: context, prompt: Self.prompt(words, context: context), run: .chat)
+        await submit(display: words, context: context, prompt: Self.prompt(words, context: context),
+                     run: .chat, conversationContext: conversationContext)
+    }
+
+    /// Uses the same history as Today, while leaving its draft, attachments and
+    /// selected skill for the person using the main window.
+    func sendFromFloating(_ words: String) async -> UUID? {
+        let text = words.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return nil }
+        return await submit(display: text, context: [], prompt: text, run: .chat,
+                            conversationContext: .now, consumesComposer: false)
     }
 
     /// Runs a skill through Pi. One that needs input (a recording, a topic) and has none waits in the input first.
@@ -610,31 +624,42 @@ enum AIRun: Equatable, Sendable {
 
     func isRunning(_ run: AIRun) -> Bool { turnRunning && self.run == run }
 
-    private func submit(display words: String, context items: [AIContextItem], prompt: String, run: AIRun) async {
-        guard !turnRunning else { problems["run:" + run.key] = L("上一轮还没结束"); return }
+    @discardableResult
+    private func submit(display words: String, context items: [AIContextItem], prompt: String, run: AIRun,
+                        conversationContext: ConversationContext? = nil, consumesComposer: Bool = true) async -> UUID? {
+        guard !preparingTurn, !turnRunning else { problems["run:" + run.key] = L("上一轮还没结束"); return nil }
+        preparingTurn = true
+        defer { preparingTurn = false }
+        let sentAt = now()
+        let selection = conversationContext?.turn(at: sentAt)
         problems["run:" + run.key] = nil
         if store == nil, !conversation.messages.isEmpty, let channel = channel() {
             let currentID = conversation.id
             _ = await chatHistoryTask?.value
             do {
                 let persisted = try await coreHistory.open(currentID, channel: channel)
-                guard conversation.id == currentID, !turnRunning else { return }
+                guard conversation.id == currentID, !turnRunning else { return nil }
                 let summaries = Dictionary(uniqueKeysWithValues: persisted.messages.filter { $0.summaryOnly == true }.map { ($0.id, $0) })
                 conversation.messages = conversation.messages.map { summaries[$0.id] ?? $0 }
             } catch CoreError.service(404, _, _) {
+                guard conversation.id == currentID, !turnRunning else { return nil }
                 // A new unsaved turn can still be retried from its in-memory draft.
             } catch {
                 agentProblem = Self.explain(error)
-                return
+                return nil
             }
         }
         self.run = run
-        let preparedPrompt = Self.turnPrompt(prompt, history: conversation.messages, now: now())
-        conversation.messages.append(AIChatMessage(role: .user, text: words, context: items))
+        let request = selection.map { $0.instruction + "\n\n" + prompt } ?? prompt
+        let preparedPrompt = Self.turnPrompt(request, history: conversation.messages, now: sentAt)
+        let userMessage = AIChatMessage(role: .user, text: words, at: sentAt, context: items + (selection.map { [$0.item] } ?? []))
+        conversation.messages.append(userMessage)
         if conversation.title == "新对话" { conversation.title = String((items.first?.title ?? words).prefix(24)) }
         conversation.messages.append(AIChatMessage(role: .assistant, text: ""))
-        draft = ""
-        context = []
+        if consumesComposer {
+            draft = ""
+            context = []
+        }
         turnRunning = true
         agentProblem = nil
         finished = []; streaming = ""
@@ -671,6 +696,7 @@ enum AIRun: Equatable, Sendable {
             conversation.messages.append(AIChatMessage(role: .note, text: agentProblem ?? ""))
         }
         persist()
+        return userMessage.id
     }
 
     func stopTurn() { agent.cancel() }
@@ -761,18 +787,25 @@ enum AIRun: Equatable, Sendable {
     /// The call running now, for the live line (「正在搜索「预算」…」).
     var liveCall: AIToolCall? { turnRunning ? conversation.messages.last?.calls?.last(where: { $0.state == .running }) : nil }
 
-    /// A chip was tapped: open the timeline at the record's time (looked up in the core when not known yet).
+    /// Recheck a saved citation before opening its original record in Review.
     func openRecord(_ id: String) async {
-        var start = AgendaDate.parse(records[id]?.start)
-        if start == nil, let channel = channel(),
-           let data = try? await channel.send("POST", "/v1/get_event", body: JSONSerialization.data(withJSONObject: ["event_id": id])).checked(),
-           let refs = Optional(PiToolResult.records("<candid_data>" + (String(data: data, encoding: .utf8) ?? "") + "</candid_data>")),
-           let ref = refs.first(where: { $0.eventID == id }) {
-            records[id] = ref
-            start = AgendaDate.parse(ref.start)
+        citationProblem = nil
+        do {
+            guard let channel = channel(),
+                  let record = try await ConversationEvidence.read(id, via: channel) else {
+                records[id] = nil
+                citationProblem = L("这条来源已不可用")
+                return
+            }
+            records[id] = AIRecordRef(eventID: id, kind: record.ref.kind, start: record.time.ISO8601Format(), title: record.title)
+            if let showCitationInTimeline {
+                showCitationInTimeline(record, ConversationEvidence.access(via: channel))
+            } else {
+                showInTimeline?(record.time)
+            }
+        } catch {
+            citationProblem = L("读取依据失败")
         }
-        guard let start else { problems["record:" + id] = L("找不到这条记录，可能不在可读范围内"); return }
-        showInTimeline?(start)
     }
 
     /// Typing 「@词」 at the end of the input looks up records to bring in as context.

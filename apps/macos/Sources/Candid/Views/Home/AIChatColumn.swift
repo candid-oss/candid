@@ -19,12 +19,14 @@ struct AIChatTranscript: View {
 /// The input remains visible while the user reads the agenda or conversation.
 struct AIChatComposer: View {
     @Bindable var model: AIPageModel
+    @Binding var selectedDay: Date
+    let dateSelectedOnPage: Bool
     @FocusState.Binding var focused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.xs) {
             if !model.context.isEmpty { contextRow }
-            if let problem = model.agentProblem { InlineMessage(kind: .warning, text: problem) }
+            if let problem = model.citationProblem ?? model.agentProblem { InlineMessage(kind: .warning, text: problem) }
             composer
         }
     }
@@ -80,21 +82,43 @@ struct AIChatComposer: View {
                 .help(L("输入 @ 引用一条记录"))
                 .focused($focused)
                 .focusEffectDisabled()
-                .onSubmit { Task { await model.send() } }
+                .onSubmit { send() }
                 .onChange(of: model.draft) { _, _ in model.draftChanged() }
             HStack(spacing: Space.xxs) {
+                if model.pendingSkill == nil { questionDate }
                 Spacer(minLength: Space.xs)
                 if model.turnRunning {
                     RunButton(title: L("发送"), runningTitle: model.liveCall.map { PiToolResult.live($0.tool, arguments: $0.arguments) } ?? L("正在回答…"),
                               running: true, start: {}, cancel: { model.cancelRun() })
                 } else {
-                    PrimaryButton(title: L("发送")) { Task { await model.send() } }
+                    PrimaryButton(title: L("发送"), action: send)
                         .disabled(model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && model.context.isEmpty)
                 }
             }
         }
         .padding(Space.s)
         .fieldSurface(focused: focused, radius: Radius.large)
+    }
+
+    private var questionDate: some View {
+        Group {
+            if dateSelectedOnPage {
+                let date = selectedDay.formatted(.dateTime.year().month().day().locale(Locale(identifier: Localization.language.rawValue)))
+                Text(L("问 %@ 的记录", date)).typography(.caption).foregroundStyle(.secondary)
+            } else {
+                HStack(spacing: Space.xxs) {
+                    Text(L("问这一天")).typography(.caption).foregroundStyle(.secondary)
+                    DatePicker(L("提问日期"), selection: $selectedDay, displayedComponents: .date)
+                        .labelsHidden().accessibilityLabel(L("提问日期"))
+                }
+                .environment(\.locale, Locale(identifier: Localization.language.rawValue))
+            }
+        }
+    }
+
+    private func send() {
+        let scope = ConversationContext.day(selectedDay)
+        Task { await model.send(in: scope) }
     }
 
 }

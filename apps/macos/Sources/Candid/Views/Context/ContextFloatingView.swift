@@ -118,6 +118,27 @@ struct FloatingContextContent: View {
     }
 }
 
+/// Inline answer with the same live citation lookup as Today.
+struct FloatingConversationReply: View {
+    let message: AIChatMessage
+    let model: AIPageModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.xs) {
+            Text(AIMarkdown.inline(AIMarkdown.citations(message.replyMarkdown, label: model.recordLabel)))
+                .typography(.body).foregroundStyle(message.role == .note ? Palette.danger : .primary)
+                .lineLimit(12).textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+                .environment(\.openURL, OpenURLAction { url in
+                    ConversationEvidence.openLink(url, using: model) ? .handled : .systemAction
+                })
+            if let problem = model.citationProblem {
+                InlineMessage(kind: .warning, text: problem)
+            }
+        }
+    }
+}
+
 struct ContextAttentionView: View {
     let channel: ContextChannel
     let evidence: ContextEvidenceAccess
@@ -191,6 +212,7 @@ struct ContextAttentionView: View {
 struct ContextReviewEvidenceView: View {
     let ref: ContextRef
     let evidence: ContextEvidenceAccess
+    var revision = 0
     var returnToOrigin: (() -> Void)?
 
     var body: some View {
@@ -199,7 +221,7 @@ struct ContextReviewEvidenceView: View {
                 if let returnToOrigin {
                     QuietButton(title: L("返回"), action: returnToOrigin)
                 }
-                ContextEvidenceList(refs: [ref], access: evidence)
+                ContextEvidenceList(refs: [ref], access: evidence).id(revision)
             }
         }
     }

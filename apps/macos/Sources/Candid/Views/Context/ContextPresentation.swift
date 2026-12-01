@@ -90,11 +90,11 @@ struct ContextDaySections {
 }
 
 enum ContextDates {
-    static func key(_ date: Date) -> String {
+    static func key(_ date: Date, in timeZone: TimeZone = .autoupdatingCurrent) -> String {
         let formatter = DateFormatter()
         formatter.calendar = Calendar(identifier: .gregorian)
         formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = .autoupdatingCurrent
+        formatter.timeZone = timeZone
         formatter.dateFormat = "yyyy-MM-dd"
         return formatter.string(from: date)
     }

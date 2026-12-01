@@ -51,6 +51,13 @@ public struct ContextRef: Decodable, Hashable, Sendable {
     public let kind: String
     public let revision: Int
     public let span: Span?
+
+    public init(id: String, kind: String, revision: Int, span: Span? = nil) {
+        self.id = id
+        self.kind = kind
+        self.revision = revision
+        self.span = span
+    }
 }
 
 public struct ContextLoop: Decodable, Identifiable, Sendable {

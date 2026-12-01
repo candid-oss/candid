@@ -157,6 +157,8 @@ Today and the floating ball are where you can talk to AI and work with content i
 
 The core stores the conversation history. Opening the AI page imports the old per-conversation files and retires a file after the core confirms its identity. User messages are kept long-term. After 30 days, an assistant message or a tool result is available as a compact summary and citations. The App's Pi runs keep their active sessions in memory.
 
+An ordinary question in Today uses the selected local day as its default search range. A question from the floating panel uses the time it was sent for nearby records. Sending from the panel preserves the unsent draft and attachments in Today. Both entry points share conversation history, which records each question’s date or time. When you open a raw record cited in a reply, the app rereads the authorized evidence through the core and opens it in Review. Review shows a source as unavailable when its content has been removed or access has been revoked.
+
 <a id="pi-attach"></a>
 
 ### 5.1 How Pi Is Attached

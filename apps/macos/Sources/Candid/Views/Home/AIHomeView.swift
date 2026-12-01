@@ -5,6 +5,7 @@ import SwiftUI
 struct AIHomeView: View {
     @Binding var requestedSkill: String?
     @Binding var opensConversation: Bool
+    @Binding var selectedDay: Date
     @ViewState private var model: AIPageModel
     @ViewState private var showingSkills: Bool
     @ViewState private var showingHistory: Bool
@@ -14,11 +15,12 @@ struct AIHomeView: View {
     var todayContext: ContextTodayView?
 
     init(requestedSkill: Binding<String?> = .constant(nil),
-         opensConversation: Binding<Bool> = .constant(false), model: AIPageModel,
+         opensConversation: Binding<Bool> = .constant(false), selectedDay: Binding<Date> = .constant(Date()), model: AIPageModel,
          showInTimeline: ((Date) -> Void)? = nil, showingSkills: Bool = false, showingHistory: Bool = false,
          todayContext: ContextTodayView? = nil) {
         _requestedSkill = requestedSkill
         _opensConversation = opensConversation
+        _selectedDay = selectedDay
         _model = ViewState(wrappedValue: model)
         _showingSkills = ViewState(initialValue: showingSkills)
         _showingHistory = ViewState(initialValue: showingHistory)
@@ -58,7 +60,8 @@ struct AIHomeView: View {
                     if !context.isEmpty { composerFocused = true }
                 }
             }
-            AIChatComposer(model: model, focused: $composerFocused)
+            AIChatComposer(model: model, selectedDay: $selectedDay, dateSelectedOnPage: todayContext != nil,
+                           focused: $composerFocused)
         }
         .padding(.horizontal, Space.page).padding(.top, 62).padding(.bottom, Space.m)
         .frame(maxWidth: 820, maxHeight: .infinity, alignment: .topLeading)
@@ -77,9 +80,7 @@ struct AIHomeView: View {
         }
         .onChange(of: TimelineService.shared.dataVersion) { _, _ in Task { await model.refreshCore() } }
         .environment(\.openURL, OpenURLAction { url in
-            guard url.scheme == AIMarkdown.recordScheme, let id = url.host() else { return .systemAction }
-            Task { await model.openRecord(id) }
-            return .handled
+            ConversationEvidence.openLink(url, using: model) ? .handled : .systemAction
         })
     }
 

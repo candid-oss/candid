@@ -46,7 +46,7 @@ actor ContextSamples {
         return start.addingTimeInterval(max(60, floor((elapsed - 120) / 60) * 60))
     }
 
-    private var dayKey: String { day.map(ContextDates.key) ?? Self.day }
+    private var dayKey: String { day.map { ContextDates.key($0) } ?? Self.day }
     private var evidenceTime: Date { day.map(Self.evidenceTime) ?? ContextDates.timestamp(1796192460000) }
     private var evidenceMS: Int64 { Int64(evidenceTime.timeIntervalSince1970 * 1_000) }
 

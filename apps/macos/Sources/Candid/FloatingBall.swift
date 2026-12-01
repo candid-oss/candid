@@ -245,10 +245,7 @@ struct FloatingPanelView: View {
         return VStack(alignment: .leading, spacing: Space.xs) {
             Text(question.text).typography(.secondary, .medium).foregroundStyle(.secondary).lineLimit(2)
             if let reply, !reply.text.isEmpty {
-                Text(AIMarkdown.inline(AIMarkdown.citations(reply.text, label: ai.recordLabel)))
-                    .typography(.body).foregroundStyle(reply.role == .note ? Palette.danger : .primary)
-                    .lineLimit(12).textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
+                FloatingConversationReply(message: reply, model: ai)
             } else if ai.turnRunning {
                 HStack(spacing: Space.xs) {
                     ProgressView().controlSize(.small)
