@@ -10,8 +10,8 @@ core/crates/candid-service/src/background.rs | fn sleep(&mut self, timeout: Dura
 core/crates/candid-service/src/local.rs | requested = self.signal.wait_timeout(requested, left).unwrap_or_else(|p| p.into_inner()).0; | Sync thread wait: ends on a request (App folder watcher, sync now) or the full-pass fallback (10 minutes).
 core/crates/candid-service/src/workflows.rs | std::thread::sleep(Duration::from_millis(50)); | Interactive model call waiting up to 5 s for the interactive lane; bounded, only while a person waits.
 core/crates/candid-service/src/library_conversion.rs | std::thread::sleep(pause); | One-time conversion: a 5 ms pause between screenshots while converting a batch; ends with the batch.
-core/crates/candid-cli/src/main.rs | std::thread::sleep(Duration::from_millis(200)); | Non-macOS fallback of wait_for_stop (macOS waits in kqueue for signals and the parent's exit).
-core/crates/candid-cli/src/migrate.rs | std::thread::sleep(Duration::from_millis(200)); | Library migration waiting for the library lock, bounded by LOCK_WAIT; a one-off command.
+core/crates/candid-cli/src/process_lifetime.rs | std::thread::sleep(Duration::from_millis(200)); | Process watcher fallback when the OS cannot register for signals and the parent's exit.
+core/crates/candid-store/src/data_root.rs | std::thread::sleep(remaining.min(Duration::from_millis(200))); | One-off library migration waiting for the existing writer lock, bounded by the nonzero wait it requests; serving uses a zero wait.
 
 # Mac App (Swift)
 apps/macos/Sources/CandidClient/CoreProcess.swift | while process.isRunning && Date() < deadline { usleep(20_000) } | Stopping the core: waits at most `wait` seconds for it to exit.
