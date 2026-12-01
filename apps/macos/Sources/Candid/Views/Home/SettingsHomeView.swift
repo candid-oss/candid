@@ -27,12 +27,12 @@ struct SettingsHomeView: View {
 
     private var current: String {
         switch route {
-        case "scope", "record", "connections", "screen", "audio", "agents", "mail", "calendar": "capture"
+        case "scope", "record", "connections", "screen", "audio", "agents", "mail", "calendar", "projects", "project-preview": "capture"
         case "ai-functions": "ai"
         case "access", "permissions": "privacy"
         case "storage": "data"
-        case "appearance", "shortcuts", "models", "recognition", "people", "skills", "sampling", "windows", "mail-rules": "advanced"
-        case "components", "console", "health", "manual", "screen-processing", "runs", "usage": "diagnostics"
+        case "appearance", "shortcuts", "models", "recognition", "people", "skills", "sampling", "windows", "mail-rules", "model-pricing": "advanced"
+        case "components", "console", "health", "manual", "screen-processing", "runs", "usage", "ledger": "diagnostics"
         default: (main + other).contains { $0.id == route } ? route : "capture"
         }
     }
@@ -100,7 +100,7 @@ struct SettingsHomeView: View {
 
     @ViewBuilder private var detail: some View {
         switch current {
-        case "ai": AIFunctionSettingsView(isDemo: session.isDemo)
+        case "ai": AIFunctionSettingsView(isDemo: session.isDemo, onOpenPricing: { qaRoute = nil; entryRoute = nil; selection = "model-pricing" })
         case "privacy": PrivacySettingsPage(isDemo: session.isDemo, route: route)
         case "data": StorageSettings(session: session)
         case "advanced": AdvancedSettingsPage(session: session, route: route)

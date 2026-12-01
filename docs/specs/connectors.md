@@ -147,7 +147,7 @@ AI agent 连接器是引用型，但打开「纳入活动」后按采集型协�
 | 8 | 即时消息 | iMessage（本机库，需完全磁盘访问）、飞书或 Slack（开放接口）；微信本机数据加密，暂不考虑 | 会话、发送人、时间、文字；按会话组成线程 | 群聊和单聊分开授权 | 设计中 |
 | 9 | 笔记与选定文件夹 | 备忘录、Obsidian 等本地笔记目录；你选定的文档目录 | 笔记正文入库，其他文件只记元数据并按引用读取 | 只读选定目录，不扫描整个磁盘 | 设计中 |
 | 10 | 工作服务 | GitHub、Notion、飞书文档等的开放接口或远端 MCP | 只把「你参与了什么」作为事件入库，内容按引用 | 每次查询单独计入审计 | 设计中 |
-| 11 | [项目文件夹](#project-folders) | 已授权目录 | `project.file_change` | 按目录预览和授权 | 核心和监听已实现；设置入口未实现 |
+| 11 | [项目文件夹](#project-folders) | 已授权目录 | `project.file_change` | 按目录预览和授权 | 已实现 |
 
 AI agent 会话（引用型）见 [AI 会话连接器](agent-transcripts.md)，不在本表。来源种类的完整登记在 `candid-store/src/schema.rs` 的 `SOURCE_KINDS`。
 
@@ -183,6 +183,8 @@ AI agent 会话（引用型）见 [AI 会话连接器](agent-transcripts.md)，�
 | `list` / `revoke` | 列表无额外字段；撤销带 `source_id`，可加 `delete_stored: true` | 列表可按 `kind` 筛选，展示 `status`、`last_error` 和 `events` |
 | `project_sync` | `source_id`；用户主动同步加 `manual: true`；监听可传绝对 `paths` | `state` 为 `synced` 或 `waiting`；返回计数或等待原因 |
 | `project_catalog` / `project_read` | 前者带 `source_id`、后者带 `event_id` | 目录基线状态和名片，或当前原文 |
+
+「设置 → 记录」与引导的历史来源共用文件夹选择和计数试算，确认后才授权。记录页可以查看索引、立即同步、重新试算并保存读取范围，以及停用来源。停用时可保留或一并删除已入库记录。
 
 <a id="mail"></a>
 
@@ -279,7 +281,7 @@ AI agent 会话（引用型）见 [AI 会话连接器](agent-transcripts.md)，�
 | 本地通道 | `candid-service/src/local.rs` | `candid-service/tests/lifecycle.rs`、`local.rs` |
 | 日历、提醒事项（Swift） | `apps/macos/Sources/TimelineConnectors/`、`Candid/System/CalendarTimelineImporter.swift`、`CalendarTimelineSync.swift` | `apps/macos/Tests/TimelineConnectorsTests/`、`DesktopSessionTests/CalendarTimelineSyncTests.swift` |
 | 桌面采集投递与连接页（Swift） | `apps/macos/Sources/DesktopCore/DesktopDelivery.swift`、`CandidClient/IngestTypes.swift`、`Candid/ConnectorsModel.swift` | `apps/macos/Tests/DesktopCoreTests/`、`ConnectorsModelTests.swift` |
-| 项目文件夹 | `core/crates/candid-connectors/src/project/`、`apps/macos/Sources/Candid/System/ProjectFolderWatcher.swift` | `core/crates/candid-service/tests/lifecycle.rs` |
+| 项目文件夹 | `core/crates/candid-connectors/src/project/`、`apps/macos/Sources/Candid/System/ProjectFolderWatcher.swift`、`apps/macos/Sources/Candid/Views/Home/ProjectFoldersPane.swift` | `core/crates/candid-service/tests/lifecycle.rs` |
 
 <a id="open"></a>
 
@@ -303,7 +305,6 @@ AI agent 会话（引用型）见 [AI 会话连接器](agent-transcripts.md)，�
 | 连续打字合并：阈值调优；查询与界面层折叠；旧账本数据未合并 | 设计中 | 阈值由评估集调整 |
 | 手机、即时消息、笔记、工作服务连接器 | 未实现 | 清单第 7 至 10 行 |
 | `SOURCE_KINDS` 里无连接器代码的种类（`mail.gmail`、`mcp.remote`、`manual` 等） | 未验证 | |
-| 项目文件夹设置入口 | 未实现 | 由设置改造接线 |
 
 <a id="provenance"></a>
 

@@ -16,6 +16,7 @@ struct AdvancedSettingsPage: View {
     var body: some View {
         SettingsPage(title: L("高级")) {
             VStack(alignment: .leading, spacing: 0) {
+                if route == "model-pricing" { pricing }
                 FoldRow(title: L("模型"), initiallyOpen: route == "models") {
                     ModelSourcesView(model: models, addingSource: $addingSource)
                     NetworkProxyRow()
@@ -28,6 +29,7 @@ struct AdvancedSettingsPage: View {
                     }
                 }
                 HairlineDivider()
+                if route != "model-pricing" { pricing; HairlineDivider() }
                 FoldRow(title: L("整理细节"), initiallyOpen: route == "recognition") {
                     if let error = workflows.error { InlineMessage(kind: .error, text: error) }
                     WorkflowSettingsView(model: workflows, models: models, recognition: session.recognition, openRole: showRole)
@@ -78,6 +80,12 @@ struct AdvancedSettingsPage: View {
                 if let error = models.error { InlineMessage(kind: .error, text: error) }
                 ModelRoleEditor(model: models, info: info, promptOpen: opensPrompt).disabled(session.isDemo)
             }
+        }
+    }
+
+    private var pricing: some View {
+        FoldRow(title: L("模型报价与上下文"), initiallyOpen: route == "model-pricing") {
+            ModelPricingSettings(models: models, isDemo: session.isDemo, showsDemoEditor: route == "model-pricing")
         }
     }
 
@@ -136,6 +144,8 @@ struct DiagnosticsSettingsPage: View {
                     HealthSettingsGroup()
                     DesktopSystemView(session: session)
                 }
+                HairlineDivider()
+                FoldRow(title: L("链路账"), initiallyOpen: route == "ledger") { PipelineLedgerView() }
                 HairlineDivider()
                 FoldRow(title: L("处理资料"), initiallyOpen: route == "manual") { ManualWorkflowView(workflows: workflows) }
                 HairlineDivider()

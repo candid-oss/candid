@@ -219,6 +219,8 @@ The Settings sidebar lists Recording, AI, Privacy & Access, and Data, followed b
 
 Data settings preview and confirm deletion of desktop records and their descendants before the selected date. Startup no longer sends an automatic desktop retention command.
 
+Recording uses the same timeline-sync switch for Calendar and Reminders as the guide. The project-folder source shares its preview and confirmation with the guide. Diagnostics reads the pipeline ledger by local date and shows source counts, job states, waiting reasons, and gaps.
+
 <a id="code"></a>
 
 ## 14. Where it is implemented

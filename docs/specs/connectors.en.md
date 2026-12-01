@@ -147,7 +147,7 @@ This table is the only place where the connector list is maintained. The order i
 | 8 | Instant messaging | iMessage (local database, needs Full Disk Access), Feishu or Slack (open APIs); WeChat local data is encrypted, so it is not considered for now | Conversations, sender, time, text; threads formed by conversation | Group chats and direct chats authorized separately | In design |
 | 9 | Notes and selected folders | Local note directories such as Notes and Obsidian; document directories you choose | Note body text is ingested; other files record metadata only and are read by reference | Read only the chosen directories, never scan the whole disk | In design |
 | 10 | Work services | Open APIs or remote MCP of GitHub, Notion, Feishu docs and so on | Only "what you took part in" is ingested as events, and content is by reference | Each query is counted separately in audit | In design |
-| 11 | [Project folders](#project-folders) | Consented folders | `project.file_change` | Preview and consent per root | Core and watcher implemented; settings pending |
+| 11 | [Project folders](#project-folders) | Consented folders | `project.file_change` | Preview and consent per root | Implemented |
 
 AI agent sessions (reference connector) are described in [AI session connectors](agent-transcripts.en.md) and are not in this table. The full registry of source kinds is `SOURCE_KINDS` in `candid-store/src/schema.rs`.
 
@@ -183,6 +183,8 @@ These actions use the private Unix socket's `POST /local/connectors` endpoint. T
 | `list` / `revoke` | List takes no extra fields. Revoke takes `source_id` and optional `delete_stored: true` | Filter by `kind` and display `status`, `last_error` and `events` |
 | `project_sync` | `source_id`; `manual: true` for a user action; absolute `paths` from the watcher | `state` is `synced` or `waiting`, with counts or a waiting reason |
 | `project_catalog` / `project_read` | `source_id` for catalog, `event_id` for read | Inventory readiness and project cards, or current file contents |
+
+Recording settings and the guide’s history step share the same folder picker and count preview. Confirmation enables the source. Recording settings can preview and confirm a revised scope, view the index, sync now, or disable the source and choose whether to keep its timeline records.
 
 <a id="mail"></a>
 
@@ -279,7 +281,7 @@ The level and the matched rule are recorded in the event payload: `level`, `leve
 | Local channel | `candid-service/src/local.rs` | `candid-service/tests/lifecycle.rs`, `local.rs` |
 | Calendar and Reminders (Swift) | `apps/macos/Sources/TimelineConnectors/`, `Candid/System/CalendarTimelineImporter.swift`, `CalendarTimelineSync.swift` | `apps/macos/Tests/TimelineConnectorsTests/`, `DesktopSessionTests/CalendarTimelineSyncTests.swift` |
 | Desktop capture delivery and connection page (Swift) | `apps/macos/Sources/DesktopCore/DesktopDelivery.swift`, `CandidClient/IngestTypes.swift`, `Candid/ConnectorsModel.swift` | `apps/macos/Tests/DesktopCoreTests/`, `ConnectorsModelTests.swift` |
-| Project folders | `core/crates/candid-connectors/src/project/`, `apps/macos/Sources/Candid/System/ProjectFolderWatcher.swift` | `core/crates/candid-service/tests/lifecycle.rs` |
+| Project folders | `core/crates/candid-connectors/src/project/`, `apps/macos/Sources/Candid/System/ProjectFolderWatcher.swift`, `apps/macos/Sources/Candid/Views/Home/ProjectFoldersPane.swift` | `core/crates/candid-service/tests/lifecycle.rs` |
 
 <a id="open"></a>
 
@@ -303,7 +305,6 @@ The level and the matched rule are recorded in the event payload: `level`, `leve
 | Typing merge: threshold tuning; folding in the query and app layers; old ledger data not merged | In design | Thresholds are tuned with an evaluation set |
 | Phone, instant messaging, notes and work-service connectors | Not implemented | Rows 7 to 10 of the list |
 | Kinds in `SOURCE_KINDS` that have no connector code (`mail.gmail`, `mcp.remote`, `manual`, etc.) | Unverified | |
-| Project folder settings entry | Not implemented | Settings integration supplies the entry |
 
 <a id="provenance"></a>
 

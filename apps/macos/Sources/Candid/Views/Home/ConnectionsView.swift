@@ -22,6 +22,7 @@ struct RecordSettingsPage: View {
     var media: MediaWorkspaceStore?
     let route: String
     @AppStorage(CapturePreset.preferenceKey) private var preset: CapturePreset = .standard
+    @AppStorage(CalendarTimelineSync.consentKey) private var calendarSync = false
     @AppStorage(FloatingPreferences.ballKey) private var floating = false
     @ViewState private var expanded: String?
     @ViewState private var agents = AgentConnectionsModel()
@@ -95,10 +96,16 @@ struct RecordSettingsPage: View {
                     if let connectors { MailConnectorPane(model: connectors, showsRules: false) }
                 }
                 HairlineDivider()
-                source("calendar", L("日历与提醒事项"), status: permissionStatus(.calendar)) {
+                source("calendar", L("日历与提醒事项"), status: calendarSync ? L("已开启入库") : L("未开启入库")) {
+                    CalendarTimelineSyncToggle()
+                    HairlineDivider()
                     permission(.calendar)
                     HairlineDivider()
                     permission(.reminders)
+                }
+                HairlineDivider()
+                source("projects", L("项目文件夹"), status: L("已授权 %@ 个文件夹", connectors?.projectFolders.count ?? 0)) {
+                    if let connectors { ProjectFoldersPane(model: connectors, demoPreview: route == "project-preview") }
                 }
             }
             SettingsGroup(title: L("排除的应用")) {
@@ -120,7 +127,8 @@ struct RecordSettingsPage: View {
         }
         .task(id: TimelineService.shared.channel?.socketPath) {
             if connectors == nil { connectors = ConnectorsModel(demo: session.isDemo) }
-            if ["screen", "audio", "agents", "mail", "calendar", "scope"].contains(route) { expanded = route }
+            if route == "project-preview" { expanded = "projects" }
+            if ["screen", "audio", "agents", "mail", "calendar", "projects", "scope"].contains(route) { expanded = route }
             await connectors?.refresh()
             if !session.isDemo { await agents.refresh(detect: false) }
         }

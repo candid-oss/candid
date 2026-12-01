@@ -254,6 +254,8 @@ App 在本地通道发 `POST /local/models`，以 `{"action":"budget"}` 读取�
 
 一步配置从服务商的可用模型中为支持的任务填补空缺，保留已有分配。
 
+AI 页以美元向核心保存每日远端额度。已分配模型缺报价、媒体请求缺上下文长度，或作业因费用不明等待时，AI 页提供直达高级报价设置的入口。输入和输出报价按每百万 token 的美元金额填写，媒体输入还需要模型的上下文长度。当天已有的费用未知调用会继续限制远端预算，直至下一个预算日。
+
 「AI 功能」的保存格式（`features.settings/1`，核心校验）：每个功能恰好四个字段 `enabled`、`sources`、`allow_remote`、`daily_calls`；`sources` 取 `import`、`mac_microphone`、`mac_system_audio`、`mac_region`，截图摘录、条目抽取、人物判断、活动块概括另可取 `*` 或具体来源编号。关闭功能时取消该功能排队与运行中的作业（`feature_disabled`）。
 
 规则：

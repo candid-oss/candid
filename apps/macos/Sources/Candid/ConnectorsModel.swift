@@ -284,11 +284,11 @@ import CandidClient
         if let failure { error = failure }
     }
 
-    func call(_ body: [String: CoreJSON]) async throws -> Data {
+    func call(_ body: [String: CoreJSON], timeout: TimeInterval = 90) async throws -> Data {
         let data = try JSONEncoder().encode(body)
         if let transport { return try await transport(data) }
         guard let channel = TimelineService.shared.channel else { throw CoreError.unreachable(L("时间线库尚未打开")) }
-        return try await channel.send("POST", "/local/connectors", body: data, timeout: 90).checked()
+        return try await channel.send("POST", "/local/connectors", body: data, timeout: timeout).checked()
     }
 
     static func describe(_ error: Error) -> String {
@@ -318,6 +318,12 @@ import CandidClient
             "live_read_unavailable": L("这个来源暂不支持现读正文"),
             "mail_data_not_found": L("没有找到「邮件」App 的数据"),
             "unknown_event": L("这封邮件已不在时间线里"),
+            "project_preview_required": L("预览已失效，请重新试算。"),
+            "project_folder_missing": L("找不到文件夹，请重新选择。"),
+            "project_folder_replaced": L("文件夹已更换，请停用旧来源后重新授权。"),
+            "project_scope_overlaps": L("这个文件夹与已授权的目录重叠。"),
+            "project_new_folder_requires_authorization": L("要换文件夹，请停用旧来源后重新授权。"),
+            "invalid_project_path": L("请选择一个真实文件夹。"),
         ][code] ?? L("操作没有完成（%@）", code)
     }
 

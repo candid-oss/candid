@@ -6,7 +6,8 @@ struct OnboardingHistoryStep: View {
     @Bindable var model: OnboardingModel
     let session: DesktopSession
     let visibleApps: [DesktopApplication]
-    @ViewState private var mail: ConnectorsModel?
+    let onProjectPreview: () -> Void
+    @ViewState private var connectors: ConnectorsModel?
     @ViewState private var previewingCalendar = false
     @ViewState private var calendarCount: Int?
     @ViewState private var previewError: String?
@@ -18,9 +19,7 @@ struct OnboardingHistoryStep: View {
                 SwitchRow(title: L("AI 会话"), detail: L("纳入这台 Mac 上已检测到的 AI 会话活动。"), isOn: $model.useAIHistory)
                 HairlineDivider()
                 FoldRow(title: L("邮件")) {
-                    if let mail {
-                        MailConnectorPane(model: mail, showsRules: false)
-                    }
+                    if let connectors { MailConnectorPane(model: connectors, showsRules: false) }
                 }
                 HairlineDivider()
                 SettingRow(title: L("日历"), detail: calendarCount.map { L("过去两周有 %@ 条日程", $0) }) {
@@ -30,6 +29,18 @@ struct OnboardingHistoryStep: View {
                     .disabled(session.isDemo || previewingCalendar)
                 }
                 if let previewError { InlineMessage(kind: .error, text: previewError) }
+                if calendarCount != nil {
+                    SettingRow(title: L("日历入库"), detail: L("同步过去和未来各 90 天的已授权日历与提醒事项。")) {
+                        CalendarTimelineSyncToggle().labelsHidden()
+                    }
+                }
+                HairlineDivider()
+                FoldRow(title: L("项目文件夹"), initiallyOpen: model.opensProjectFoldersInQA) {
+                    if let connectors {
+                        ProjectFoldersPane(model: connectors, demoPreview: model.opensProjectFoldersInQA, onPreview: onProjectPreview)
+                            .id("onboarding-project-folders")
+                    }
+                }
             }
             SettingsGroup(title: L("不想被记录的应用")) {
                 if visibleApps.isEmpty {
@@ -40,8 +51,8 @@ struct OnboardingHistoryStep: View {
             }
         }
         .task(id: TimelineService.shared.channel?.socketPath) {
-            if mail == nil { mail = ConnectorsModel(demo: session.isDemo) }
-            await mail?.refresh()
+            if connectors == nil { connectors = ConnectorsModel(demo: session.isDemo) }
+            await connectors?.refresh()
         }
     }
 
@@ -57,7 +68,8 @@ struct OnboardingHistoryStep: View {
         let now = Date()
         let start = Calendar.current.date(byAdding: .day, value: -14, to: now) ?? now
         do {
-            calendarCount = try await agenda.events(from: start, to: now, excluding: []).count
+            let excluded = Set(UserDefaults.standard.stringArray(forKey: "ai.agenda.excludedCalendars") ?? [])
+            calendarCount = try await agenda.events(from: start, to: now, excluding: excluded).count
             previewError = nil
         } catch {
             previewError = L("未能试算日历")

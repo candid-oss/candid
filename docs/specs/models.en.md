@@ -254,6 +254,8 @@ Never switch to a remote model silently. Retries use the configured route. If th
 
 Quick setup uses the available model list to fill empty assignments for supported tasks. Existing assignments remain in place.
 
+AI settings save the daily remote-model limit in USD through the core. When an assigned remote model is missing pricing or media context, or a queued call is waiting for a cost estimate, the page links to Advanced model pricing. Input and output rates are in USD per million tokens. Media requests also need the model’s context length. Calls already recorded with unknown cost can block spending until the next budget day.
+
 The save format of "AI features" (`features.settings/1`, validated by the core): each feature has exactly four fields, `enabled`, `sources`, `allow_remote` and `daily_calls`. `sources` takes `import`, `mac_microphone`, `mac_system_audio`, `mac_region`. Screenshot excerpts, item extraction, person judgment and activity block summaries can also take `*` or a specific source id. Turning a feature off cancels its queued and running jobs (`feature_disabled`).
 
 Rules:

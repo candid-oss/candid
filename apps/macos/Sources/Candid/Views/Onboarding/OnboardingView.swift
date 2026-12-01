@@ -36,8 +36,10 @@ struct OnboardingGate: View {
         .onReceive(NotificationCenter.default.publisher(for: QASnapshot.command)) { note in
             guard let line = note.object as? String, line == "onboarding close" || line.hasPrefix("onboarding ") else { return }
             if line == "onboarding close" { model = nil; return }
-            guard let step = OnboardingModel.Step.qa(String(line.dropFirst(11))) else { return }
+            let route = String(line.dropFirst(11))
+            guard let step = OnboardingModel.Step.qa(route) else { return }
             if model == nil { model = OnboardingModel() }
+            model?.opensProjectFoldersInQA = route == "projects"
             model?.step = step
         }
     }
@@ -70,11 +72,18 @@ struct OnboardingView: View {
             }
             .frame(height: ControlHeight.button)
             .padding(.bottom, Space.m)
-            ScrollView {
-                page.frame(maxWidth: .infinity, alignment: .leading)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    page {
+                        withAnimation(reduceMotion ? nil : Motion.snappy) {
+                            proxy.scrollTo("onboarding-project-folders", anchor: .bottom)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .id(model.opensProjectFoldersInQA)
+                }
+                .id(model.step)
             }
-            .id(model.step)
-            .scrollIndicators(.hidden)
             .frame(maxHeight: .infinity)
             HairlineDivider().padding(.vertical, Space.m)
             footer
@@ -89,12 +98,12 @@ struct OnboardingView: View {
         .onChange(of: model.preset) { _, _ in refreshPermissions() }
     }
 
-    @ViewBuilder private var page: some View {
+    @ViewBuilder private func page(onProjectPreview: @escaping () -> Void) -> some View {
         switch model.step {
         case .capture: capture
         case .ai: modelSetup
         case .history:
-            OnboardingHistoryStep(model: model, session: session, visibleApps: visibleApps)
+            OnboardingHistoryStep(model: model, session: session, visibleApps: visibleApps, onProjectPreview: onProjectPreview)
         }
     }
 

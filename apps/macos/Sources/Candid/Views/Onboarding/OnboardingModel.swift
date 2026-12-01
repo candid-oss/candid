@@ -122,7 +122,7 @@ enum SystemPermission: String, CaseIterable, Identifiable {
             switch value {
             case "capture", "0": .capture
             case "ai", "1": .ai
-            case "history", "2": .history
+            case "history", "2", "projects": .history
             default: nil
             }
         }
@@ -131,6 +131,7 @@ enum SystemPermission: String, CaseIterable, Identifiable {
     var step: Step = .capture
     var preset: CapturePreset
     var useAIHistory = true
+    var opensProjectFoldersInQA = false
     var excludedApps: Set<String> = []
     var allowedApps: Set<String>?
     var started = false

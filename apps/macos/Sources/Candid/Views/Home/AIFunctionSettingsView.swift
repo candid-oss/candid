@@ -6,23 +6,44 @@ struct AIFunctionSettingsView: View {
     static let open = Notification.Name("Candid.openAIFunctionSettings")
 
     @ViewState private var models: ModelSettingsModel
+    @ViewState private var budget = ModelBudgetModel()
+    private let power = BackgroundPower.shared
+    private let onOpenPricing: () -> Void
     var isDemo: Bool
     private let refreshOnAppear: Bool
 
-    init(models: ModelSettingsModel = ModelSettingsModel(), refreshOnAppear: Bool = true, isDemo: Bool = false) {
+    init(models: ModelSettingsModel = ModelSettingsModel(), refreshOnAppear: Bool = true, isDemo: Bool = false,
+         onOpenPricing: @escaping () -> Void = {}) {
         _models = ViewState(initialValue: models)
         self.isDemo = isDemo
         self.refreshOnAppear = refreshOnAppear
+        self.onOpenPricing = onOpenPricing
     }
 
     var body: some View {
         SettingsPage(title: "AI") {
             ModelServiceSetup(models: models, isDemo: isDemo)
+            if power.waitingForModelQuote > 0 || models.hasIncompleteRemoteAssignments {
+                SettingRow(title: L("补全模型报价与上下文"), detail: recoveryDetail) {
+                    QuietButton(title: L("查看报价设置"), emphasized: true, action: onOpenPricing)
+                }
+            }
+            ModelBudgetSettings(model: budget, isDemo: isDemo)
             BackgroundPaceSettings(showsEnergy: false).disabled(isDemo)
             BackgroundEnergyLine(cost: cost)
         }
         .task(id: TimelineService.shared.channel?.socketPath) { if refreshOnAppear { await models.loadUsage(days: 1) } }
         .onReceive(NotificationCenter.default.publisher(for: ModelSettingsModel.configChanged)) { _ in models.reload() }
+        .refresh(on: TimelineService.shared.jobsVersion, debounce: .seconds(2)) {
+            if refreshOnAppear { await power.refresh() }
+        }
+    }
+
+    private var recoveryDetail: String {
+        if power.waitingForModelQuote > 0 {
+            return L("%@ 项在等待费用核算。检查报价和上下文长度；如果已有未知金额的调用，等到次日或改用本机模型。", power.waitingForModelQuote)
+        }
+        return L("远端模型调用需要美元报价；截图等媒体请求还需要上下文长度。")
     }
 
     private var cost: String {
