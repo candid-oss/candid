@@ -8,7 +8,7 @@
 
 | 调用 | 用途 |
 |---|---|
-| `TimelineStore::day_blocks(&DayBlocksRequest, client_id)` | 按本地日期分页，返回 `blocks` 和 `next_cursor`。每次翻页重验当前授权。I4 可直接绑定既定 `day_blocks(date)` 入口。 |
+| `TimelineStore::day_blocks(&DayBlocksRequest, client_id)` | 按本地日期分页，返回 `blocks` 和 `next_cursor`。每次翻页重验当前授权。顶层 `refs` 最多给 64 条，`ref_count` 给去重总量；模型断言内的引用仍完整。I4 可直接绑定既定 `day_blocks(date)` 入口。 |
 | `TimelineStore::context_block_event_ids(block_id, revision, client_id)` | 把某一块的具体修订解析为当时所需的全部底层事件 ID。I1b 在暂存与发布时传本次身份重验。缺失、失效或任何必要依据不可读时得到空值。可在已有事务内调用。 |
 | `TimelineStore::refresh_context_blocks(utc_day_ms)` | 在核心单写者锁内，重切并提交一个 UTC 日的脏范围。用于后台及隔离副本实验。 |
 

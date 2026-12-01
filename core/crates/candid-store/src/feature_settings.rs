@@ -141,6 +141,9 @@ impl TimelineStore {
                 let id = f["id"].as_str().unwrap();
                 if items.get(id).is_some_and(|p| p["enabled"] == false) {
                     self.db.execute("UPDATE jobs SET state='cancelled',lease_until_ms=NULL,error_code='feature_disabled' WHERE kind=? AND state IN ('queued','running')", &[text(f["job_kind"].as_str().unwrap())])?;
+                    if id=="screen-episodes" {
+                        self.db.execute("UPDATE jobs SET state='cancelled',lease_until_ms=NULL,error_code='feature_disabled' WHERE kind='context.read' AND state IN ('queued','running')", &[])?;
+                    }
                 } else if id != "screen-episodes" {
                     self.db.execute("UPDATE jobs SET state='queued',error_code=NULL,updated_ms=? WHERE kind=? AND state='cancelled' AND error_code='feature_disabled'", &[int(self.clock.now_ms()),text(f["job_kind"].as_str().unwrap())])?;
                 }

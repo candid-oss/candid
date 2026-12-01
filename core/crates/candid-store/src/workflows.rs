@@ -756,6 +756,9 @@ impl TimelineStore {
             if request["client"] != "app" && request["job"]["id"].is_string() {
                 self.organization_job_allows(&request["job"])?;
             }
+            if request["job"]["kind"]==crate::context_blocks::reader::JOB_KIND {
+                self.context_read_allowed(request)?;
+            }
             self.reserve_activity_model_input(request)?;
             let id = uuid_v4();
             let p = &request["provider"];

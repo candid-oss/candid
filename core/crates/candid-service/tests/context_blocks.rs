@@ -161,6 +161,23 @@ fn mixed_desktop_and_mail_get_one_model_call_and_both_day_views() {
     now.store(at + 15 * 60_000, Ordering::SeqCst);
     let store: SharedStore = Arc::new(Mutex::new(store));
     let mut worker = Background::default();
+    store
+        .lock()
+        .unwrap()
+        .workflow_command(&json!({"action":"set_organization","enabled":false}))
+        .unwrap();
+    drain(&store, &mut worker);
+    {
+        let s = store.lock().unwrap();
+        assert_eq!(
+            s.raw_db()
+                .scalar("SELECT COUNT(*) FROM blocks", &[])
+                .unwrap(),
+            0
+        );
+        s.workflow_command(&json!({"action":"set_organization","enabled":true}))
+            .unwrap();
+    }
     drain(&store, &mut worker);
     {
         let s = store.lock().unwrap();

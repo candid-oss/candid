@@ -25,7 +25,9 @@ fn denied(code: &str) -> TimelineError {
 
 impl TimelineStore {
     pub(crate) fn context_read_scan(&self) -> Result<Value> {
-        if self.feature_settings()?["items"][FEATURE]["enabled"] != true {
+        if !self.organization_enabled()?
+            || self.feature_settings()?["items"][FEATURE]["enabled"] != true
+        {
             return Ok(json!({}));
         }
         let now = self.clock.now_ms();
@@ -38,7 +40,7 @@ impl TimelineStore {
         let version = self.block_read_config_key()?;
         let rows=self.db.query(&format!(
           "SELECT b.block_id, r.input_key FROM blocks b JOIN block_revisions r ON r.block_id=b.block_id AND r.rev=b.current_rev
-            WHERE {unowned} AND b.end_ms<=? AND NOT EXISTS(SELECT 1 FROM jobs j WHERE j.kind=? AND j.input_ref=b.block_id AND j.config_version=r.input_key||':'||?)
+            WHERE {unowned} AND b.end_ms<=? AND NOT EXISTS(SELECT 1 FROM jobs j WHERE j.kind=? AND j.input_ref=b.block_id AND j.config_version=r.input_key||':'||? AND NOT (j.state='cancelled' AND COALESCE(j.error_code,'')='feature_disabled'))
             ORDER BY b.day_ms DESC,b.start_ms LIMIT 64"),
           &[int(now-QUIET_MS),text(JOB_KIND),text(&version)],|r|(r.text(0),r.text(1)))?;
         for (id, key) in &rows {
@@ -47,7 +49,10 @@ impl TimelineStore {
                     continue;
                 }
             }
-            self.job_command(&json!({"action":"enqueue","kind":JOB_KIND,"feature":FEATURE,"input_ref":id,"config_version":format!("{key}:{version}")}))?;
+            let job=self.job_command(&json!({"action":"enqueue","kind":JOB_KIND,"feature":FEATURE,"input_ref":id,"config_version":format!("{key}:{version}")}))?;
+            if job["state"] == "cancelled" && job["error_code"] == "feature_disabled" {
+                self.job_command(&json!({"action":"restart","id":job["id"]}))?;
+            }
         }
         let next_due=self.db.first(&format!(
           "SELECT MIN(b.end_ms)+{QUIET_MS} FROM blocks b JOIN block_revisions r ON r.block_id=b.block_id AND r.rev=b.current_rev
@@ -262,6 +267,7 @@ impl TimelineStore {
 
     pub(crate) fn context_read_allowed(&self, request: &Value) -> Result<()> {
         let job = &request["job"];
+        self.organization_job_allows(job)?;
         let fresh = self.context_read_snapshot(job, false)?;
         for field in [
             "provider",
@@ -371,6 +377,11 @@ fn resolve_reading(
             .and_then(Value::as_array_mut)
             .filter(|a| a.len() <= 32)
             .ok_or_else(invalid)?;
+        // No producer supplies a checked causal edge yet. Keep grounded sections and omit
+        // unsupported causal sentences, including their citations.
+        if key == "links" {
+            array.retain(|row| row["kind"] != "causal");
+        }
         for row in array {
             match key {
                 "steps" | "pending" => {
@@ -395,11 +406,6 @@ fn resolve_reading(
                         })
                     {
                         return Err(invalid());
-                    }
-                    if row["kind"] == "causal" {
-                        // The current packet carries role/action/occurrence and source proofs.
-                        // It has no validated causal-link selector, so keep the association at related.
-                        row["kind"] = json!("related");
                     }
                 }
                 "outputs" => {

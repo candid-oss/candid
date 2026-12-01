@@ -87,7 +87,7 @@ pub const AUDIO_COMPACTION: Trigger = Trigger { name: "audio_compaction", reads:
 pub const AUDIO_COMPACTION_NEW: Trigger = Trigger { name: "audio_compaction", reads: &["media_objects"] };
 
 /// The service's own steps (the store's scans are [`candid_store::background::SCANS`]).
-const CONTEXT_CUT: Trigger = Trigger { name: "context_cut", reads: &["block_dirty", "store_meta:power."] };
+const CONTEXT_CUT: Trigger = Trigger { name: "context_cut", reads: &["block_dirty", SETTINGS, "store_meta:power."] };
 const CHAT_RETENTION: Trigger = Trigger { name: "chat_retention", reads: &["ai_chat_messages", "store_meta:power."] };
 pub const STEPS: &[Trigger] = &[JOB_QUEUE, VOICE_CLEANUP, AUDIO_COMPACTION, CHAT_RETENTION, CONTEXT_CUT];
 
@@ -181,7 +181,9 @@ impl Background {
         let now = s.clock.now_ms();
         if !self.gate.is_due(&CONTEXT_CUT, stamp, now) { return; }
         let mut due = None;
-        if s.power_allows(candid_store::job_priority::job_cost(candid_store::context_blocks::CUT_JOB_KIND), false).is_ok() {
+        if s.organization_allows(false).is_ok()
+            && s.power_allows(candid_store::job_priority::job_cost(candid_store::context_blocks::CUT_JOB_KIND), false).is_ok()
+        {
             let started = std::time::Instant::now();
             let cpu = crate::scheduling::thread_cpu_ms();
             let run = (|| {
