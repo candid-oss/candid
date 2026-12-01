@@ -185,7 +185,7 @@ impl TimelineStore {
                     .ok_or_else(|| TimelineError::InvalidInput("未登记的后台作业种类".into()))?;
                 let cost = resolve(crate::job_priority::job_cost(kind), v["local"].as_bool());
                 let manual = v["manual"] == true;
-                let organization = if matches!(kind, "app.ocr" | "app.vision") { self.organization_allows(manual) } else { Ok(()) };
+                let organization = if crate::job_priority::is_organization_kind(kind) { self.organization_allows(manual) } else { Ok(()) };
                 let result = organization.and_then(|_| self.power_allows(cost, manual));
                 Ok(json!({"allowed": result.is_ok(), "reason": result.err().map(|e| e.code())}))
             }

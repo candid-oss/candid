@@ -197,8 +197,9 @@ impl TimelineStore {
                 },
                 "claim"=>{let owner=v["owner"].as_str().filter(|s|!s.is_empty()).ok_or_else(||bad("缺少执行者"))?;let lease=v["lease_ms"].as_i64().unwrap_or(30000);if !(100..=3600000).contains(&lease){return Err(bad("租约范围无效"));}
                     let kind=v["kind"].as_str().unwrap_or("");
-                    let gate = if self.organization_enabled()? { String::new() } else { format!("AND (manual<>0 OR NOT {})", crate::job_priority::kind_filter()) };
-                    let next=self.db.first(&format!("SELECT job_id FROM jobs WHERE (state='queued' OR (state='running' AND lease_until_ms<=?)) AND (next_run_ms IS NULL OR next_run_ms<=?) AND (?='' OR kind=?) AND (?='' OR job_id=?) {gate} ORDER BY created_ms,job_id LIMIT 1"),&[int(now),int(now),text(kind),text(kind),text(id),text(id)],|r|r.text(0))?;
+                    let organization_gate = self.organization_queue_filter()?;
+                    let gate = organization_gate.as_deref().unwrap_or("1");
+                    let next=self.db.first(&format!("SELECT job_id FROM jobs WHERE (state='queued' OR (state='running' AND lease_until_ms<=?)) AND (next_run_ms IS NULL OR next_run_ms<=?) AND (?='' OR kind=?) AND (?='' OR job_id=?) AND {gate} ORDER BY created_ms,job_id LIMIT 1"),&[int(now),int(now),text(kind),text(kind),text(id),text(id)],|r|r.text(0))?;
                     let Some(id)=next else{return Ok(Value::Null)};
                     self.db.execute("UPDATE jobs SET state='running',attempts=attempts+1,error_code=NULL,lease_until_ms=?,updated_ms=? WHERE job_id=?",&[int(now+lease),int(now),text(&id)])?;
                     self.db.execute("INSERT INTO job_checkpoints(job_id,owner) VALUES(?,?) ON CONFLICT(job_id) DO UPDATE SET owner=excluded.owner",&[text(&id),text(owner)])?;return self.job_get(&id);

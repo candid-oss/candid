@@ -78,12 +78,13 @@ impl TimelineStore {
     pub fn pending_job_queue(&self) -> Result<Vec<(String, String, Option<String>)>> {
         let now = self.clock.now_ms();
         let kinds = crate::job_priority::kind_filter();
-        let organization_enabled = self.organization_enabled()?;
+        let organization_gate = self.organization_queue_filter()?;
+        let organization_filter = organization_gate.as_deref().unwrap_or("1");
         let organization_wait = crate::feature_settings::WAITING_ORGANIZATION;
-        if organization_enabled {
-            self.db.execute(&format!("UPDATE jobs SET error_code=NULL WHERE state='queued' AND {kinds} AND error_code=?"), &[text(organization_wait)])?;
-        } else {
-            self.db.execute(&format!("UPDATE jobs SET error_code=? WHERE state='queued' AND {kinds} AND manual=0 AND error_code IS NOT ?"), &[text(organization_wait), text(organization_wait)])?;
+        // Clear obsolete waits too, including retention jobs parked by an earlier core.
+        self.db.execute(&format!("UPDATE jobs SET error_code=NULL WHERE state='queued' AND {kinds} AND {organization_filter} AND error_code=?"), &[text(organization_wait)])?;
+        if organization_gate.is_some() {
+            self.db.execute(&format!("UPDATE jobs SET error_code=? WHERE state='queued' AND NOT ({organization_filter}) AND error_code IS NOT ?"), &[text(organization_wait), text(organization_wait)])?;
         }
         let heavy = crate::job_priority::heavy_filter();
         let held = format!("COALESCE(error_code,'') IN ('{}')", crate::power::REASONS.join("','"));
@@ -115,9 +116,8 @@ impl TimelineStore {
              FROM jobs j INDEXED BY jobs_pending
              LEFT JOIN (SELECT event_id,start_ms,ingested_ms,app_name,title FROM events) e
                ON j.kind='screen.excerpt' AND e.event_id=j.input_ref
-             WHERE state IN ('queued','running') AND ((state='queued' AND (next_run_ms IS NULL OR next_run_ms<=?) {organization_filter} {skip})
-               OR (state='running' AND lease_until_ms<=?)) AND {kinds}",
-             organization_filter = if organization_enabled { "" } else { "AND manual<>0" });
+             WHERE state IN ('queued','running') AND ((state='queued' AND (next_run_ms IS NULL OR next_run_ms<=?) AND {organization_filter} {skip})
+               OR (state='running' AND lease_until_ms<=?)) AND {kinds}");
         let rows = self.db.query(&sql, &[int(now), int(now)], |r| (r.text(0), r.text(1), r.opt_text(2), r.int(3), r.opt_text(4), r.int(5)))?;
         let today = self.clock.zone.local(now).date();
         let from = self.clock.zone.day_start(today);
@@ -155,8 +155,9 @@ impl TimelineStore {
     }
 
     pub fn next_workflow_deadline(&self) -> Result<Option<i64>> {
-        let gate = if self.organization_enabled()? { "" } else { "AND (state='running' OR manual<>0)" };
-        let sql = format!("SELECT MIN(CASE state WHEN 'queued' THEN next_run_ms ELSE lease_until_ms END) FROM jobs INDEXED BY jobs_pending WHERE state IN ('queued','running') {gate} AND {} AND CASE state WHEN 'queued' THEN next_run_ms ELSE lease_until_ms END>?", crate::job_priority::kind_filter());
+        let organization_gate = self.organization_queue_filter()?;
+        let organization_filter = organization_gate.as_deref().unwrap_or("1");
+        let sql = format!("SELECT MIN(CASE state WHEN 'queued' THEN next_run_ms ELSE lease_until_ms END) FROM jobs INDEXED BY jobs_pending WHERE state IN ('queued','running') AND (state='running' OR {organization_filter}) AND {} AND CASE state WHEN 'queued' THEN next_run_ms ELSE lease_until_ms END>?", crate::job_priority::kind_filter());
         self.db.first(&sql, &[int(self.clock.now_ms())], |r| r.opt_int(0)).map(Option::flatten)
     }
 }

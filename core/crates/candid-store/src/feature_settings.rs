@@ -41,8 +41,14 @@ impl TimelineStore {
         }
     }
 
+    /// Additional eligibility condition for queued core jobs. Running leases use their own conditions.
+    pub(crate) fn organization_queue_filter(&self) -> Result<Option<String>> {
+        Ok((!self.organization_enabled()?).then(|| format!("NOT {}", crate::job_priority::paused_organization_jobs())))
+    }
+
     pub(crate) fn organization_job_allows(&self, job: &Value) -> Result<()> {
-        if job["manual"] == true || self.organization_enabled()? {
+        let kind = job["kind"].as_str().unwrap_or("");
+        if !crate::job_priority::is_organization_kind(kind) || job["manual"] == true || self.organization_enabled()? {
             return Ok(());
         }
         let requested = self.db.scalar("SELECT COUNT(*) FROM jobs WHERE job_id=? AND manual<>0",

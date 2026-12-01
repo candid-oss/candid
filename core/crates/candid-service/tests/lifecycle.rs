@@ -839,6 +839,8 @@ fn retention_runs_at_the_deadline_and_resumes_when_power_allows() {
     };
     let s = TimelineStore::open(&root, "candid/test", true, clock).unwrap();
     s.power_declare(Some(true)).unwrap();
+    s.workflow_command(&json!({"action":"set_organization", "enabled":false})).unwrap();
+    s.model_command(&json!({"action":"set_budget", "limit_usd":0})).unwrap();
     s.mark_desktop_direct(&json!({})).unwrap();
     let old = due - 90 * DAY;
     s.raw_db().script(&format!("INSERT INTO changes(at_ms,entity,entity_id,op) VALUES ({old},'event','SYNTHETIC old','insert');")).unwrap();
@@ -955,12 +957,28 @@ fn retention_runs_at_the_deadline_and_resumes_when_power_allows() {
         s.ingest(&IngestBatch::events(&src, vec![shot(&s, "held", old, &unique)])).unwrap();
     }
     drain(&s, &mut worker);
+    let retry_due = due + 30_000;
+    {
+        let s = s.lock().unwrap();
+        assert_eq!(s.raw_db().scalar("SELECT COUNT(*) FROM jobs WHERE kind='store.retention' AND state='queued' AND error_code='waiting_manual'", &[]).unwrap(), 1);
+        let job = s.job_command(&json!({"action":"list"})).unwrap()["jobs"].as_array().unwrap().iter()
+            .find(|job| job["kind"] == "store.retention" && job["state"] == "queued").unwrap().clone();
+        assert_eq!(s.workflow_prepare(&job).unwrap_err().code(), "waiting_manual");
+        // An earlier core could park this job under the organization switch before a queued retry.
+        s.raw_db().execute("UPDATE jobs SET next_run_ms=?,error_code='waiting_organization' WHERE kind='store.retention' AND state='queued'",
+            &[testing::rusqlite::types::Value::Integer(retry_due)]).unwrap();
+        assert_eq!(s.next_workflow_deadline().unwrap(), Some(retry_due));
+    }
+    drain(&s, &mut worker);
     {
         let s = s.lock().unwrap();
         assert_eq!(s.raw_db().scalar("SELECT COUNT(*) FROM jobs WHERE kind='store.retention' AND state='queued' AND error_code='waiting_manual'", &[]).unwrap(), 1);
         s.power_set_pace("saver").unwrap();
         s.power_declare(Some(false)).unwrap();
     }
+    drain(&s, &mut worker);
+    assert_eq!(worker.next_due(), Some(retry_due));
+    now.store(retry_due, Ordering::SeqCst);
     drain(&s, &mut worker);
     {
         let locked = s.lock().unwrap();
@@ -972,6 +990,8 @@ fn retention_runs_at_the_deadline_and_resumes_when_power_allows() {
     now.store(due + DAY, Ordering::SeqCst);
     drain(&s, &mut worker);
     let locked = s.lock().unwrap();
+    assert!(!locked.organization_enabled().unwrap());
+    assert_eq!(locked.raw_db().scalar("SELECT COUNT(*) FROM ai_calls WHERE call_id <> 'new'", &[]).unwrap(), 0);
     assert_eq!(locked.raw_db().scalar("SELECT COUNT(*) FROM jobs WHERE kind='store.retention' AND json_extract(output_ref,'$.deferred')=1", &[]).unwrap(), 2);
     assert_eq!(locked.raw_db().scalar("SELECT COUNT(*) FROM events JOIN event_blobs USING(event_id) WHERE source_key='corrupt' AND role='original'", &[]).unwrap(), 1);
     drop(locked);

@@ -550,7 +550,7 @@ impl TimelineStore {
 
     fn workflow_prepare_inner(&self, job: &Value) -> Result<Value> {
         if job["kind"] == crate::retention::RETENTION_JOB {
-            self.feature_check(crate::retention::RETENTION_JOB, &Value::Null, None)?;
+            self.power_allows(crate::job_priority::job_cost(crate::retention::RETENTION_JOB), job["manual"] == true)?;
             return Ok(json!({"job": job}));
         }
         if job["kind"] == crate::RECORDING_JOB {return self.recording_prepare(job);}

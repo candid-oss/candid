@@ -36,7 +36,7 @@ pub enum Runner {
     Agent,
 }
 
-/// A job kind (exact) or kind family (prefix ending in `.`), its priority, cost, runner and useful age.
+/// The scheduling and admission rules for a job kind or a family with a prefix ending in `.`.
 pub struct JobClass {
     pub kind: &'static str,
     pub priority: u8,
@@ -44,43 +44,45 @@ pub struct JobClass {
     pub max_age_ms: Option<i64>,
     pub cost: Cost,
     pub runner: Runner,
+    /// Whether automatic work of this kind waits when organization is paused.
+    organization: bool,
 }
 
-const fn core(kind: &'static str, priority: u8, max_age_ms: Option<i64>, cost: Cost) -> JobClass {
-    JobClass { kind, priority, max_age_ms, cost, runner: Runner::Core }
+const fn core_organization(kind: &'static str, priority: u8, max_age_ms: Option<i64>, cost: Cost) -> JobClass {
+    JobClass { kind, priority, max_age_ms, cost, runner: Runner::Core, organization: true }
 }
 
-const fn app(kind: &'static str, cost: Cost) -> JobClass {
-    JobClass { kind, priority: 3, max_age_ms: None, cost, runner: Runner::App }
+const fn app(kind: &'static str, cost: Cost, organization: bool) -> JobClass {
+    JobClass { kind, priority: 3, max_age_ms: None, cost, runner: Runner::App, organization }
 }
 
 pub const JOB_CLASSES: &[JobClass] = &[
     // P1: feeds everything downstream (conversations, items), so it goes first.
-    core("screen.excerpt", 1, None, Cost::ByModel),
+    core_organization("screen.excerpt", 1, None, Cost::ByModel),
     // Entry extraction is never dropped for age: over the daily limit it waits, and a later job covers more messages.
-    core("items.extract", 1, None, Cost::ByModel),
+    core_organization("items.extract", 1, None, Cost::ByModel),
     // P2: recordings. One job per stopped recording: transcript, speakers and voiceprints in one windowed pass.
     // Heavy: the voice service is always the one on this Mac (`local_voice_provider`), so the queue can hold these
     // jobs without preparing them. Make it ByModel if a remote voice provider is ever allowed.
-    core("speech.recording", 2, None, Cost::Heavy),
+    core_organization("speech.recording", 2, None, Cost::Heavy),
     // Titles, summaries and the other fixed steps use the role's model.
-    core("workflow.", 2, None, Cost::ByModel),
+    core_organization("workflow.", 2, None, Cost::ByModel),
     // P3: can wait for a quiet moment or the next day.
-    core("screen.summarize", 3, None, Cost::ByModel),
+    core_organization("screen.summarize", 3, None, Cost::ByModel),
     // Batches are re-checked against the current candidates when they run, so a long wait does no harm.
-    core("people.judge", 3, None, Cost::ByModel),
-    core("store.retention", 3, None, Cost::Light),
+    core_organization("people.judge", 3, None, Cost::ByModel),
+    JobClass { kind: "store.retention", priority: 3, max_age_ms: None, cost: Cost::Light, runner: Runner::Core, organization: false },
     // Automatic skill runs: queued by the core, claimed and run by Pi with the agent_chat model.
-    JobClass { kind: "agent.skill", priority: 3, max_age_ms: None, cost: Cost::ByModel, runner: Runner::Agent },
+    JobClass { kind: "agent.skill", priority: 3, max_age_ms: None, cost: Cost::ByModel, runner: Runner::Agent, organization: true },
     // The app's own background work on screenshots; it asks the gate (`POST /local/power {"action":"allows"}`)
     // before each automatic run. Capture itself (and its inline WebP encoding) is not background work.
     // System OCR (Vision framework) of a captured or stored screenshot: a fraction of a second, no large model.
-    app("app.ocr", Cost::Light),
+    app("app.ocr", Cost::Light, true),
     // Screenshot analysis or OCR through the 「图像理解」/「文字识别」 role's model.
-    app("app.vision", Cost::ByModel),
-    app("app.calendar_sync", Cost::Light),
-    JobClass { kind: "ai_chat.retention", priority: 3, max_age_ms: None, cost: Cost::Light, runner: Runner::Maintenance },
-    JobClass { kind: "connector.project_scan", priority: 3, max_age_ms: None, cost: Cost::Light, runner: Runner::Connector },
+    app("app.vision", Cost::ByModel, true),
+    app("app.calendar_sync", Cost::Light, false),
+    JobClass { kind: "ai_chat.retention", priority: 3, max_age_ms: None, cost: Cost::Light, runner: Runner::Maintenance, organization: false },
+    JobClass { kind: "connector.project_scan", priority: 3, max_age_ms: None, cost: Cost::Light, runner: Runner::Connector, organization: false },
 ];
 
 /// Priority used for a kind the table does not know. Such jobs are not picked up by the worker at all.
@@ -106,6 +108,10 @@ pub fn is_background_kind(kind: &str) -> bool {
     class_of(kind).is_some_and(|c| c.runner == Runner::Core)
 }
 
+pub(crate) fn is_organization_kind(kind: &str) -> bool {
+    class_of(kind).is_some_and(|c| c.organization)
+}
+
 fn glob(c: &JobClass) -> String {
     if c.kind.ends_with('.') { format!("kind GLOB '{}*'", c.kind) } else { format!("kind='{}'", c.kind) }
 }
@@ -114,6 +120,13 @@ fn glob(c: &JobClass) -> String {
 pub(crate) fn kind_filter() -> String {
     let parts: Vec<String> = JOB_CLASSES.iter().filter(|c| c.runner == Runner::Core).map(glob).collect();
     format!("({})", parts.join(" OR "))
+}
+
+/// SQL predicate on the jobs held by the organization switch in the core queue. Run Now and ordinary
+/// user requests both pass this switch and retain their own power rules.
+pub(crate) fn paused_organization_jobs() -> String {
+    let kinds: Vec<_> = JOB_CLASSES.iter().filter(|c| c.runner == Runner::Core && c.organization).map(glob).collect();
+    format!("(manual=0 AND ({}))", kinds.join(" OR "))
 }
 
 /// SQL predicate on `kind` matching the core kinds registered as always heavy.
