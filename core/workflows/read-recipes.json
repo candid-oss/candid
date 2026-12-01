@@ -1,0 +1,98 @@
+{
+  "version": 1,
+  "recipes": {
+    "today-context": {
+      "reads": ["today", "now", "loops"],
+      "scope": "以用户选定日期或当前事为边界，按请求展开开放承诺。",
+      "entries": [],
+      "fallback": "分别呈现已知空结果、采集缺口和未就绪的交付物。"
+    },
+    "write-assist": {
+      "reads": ["about_me", "evidence"],
+      "scope": "先使用当前请求、选区和草稿。只补已匹配收件人、同一会话或对应领域的背景。",
+      "entries": [
+        {"ids": ["B2"], "match": "genre", "level": "line", "expand": "只有同体裁写作可扩为段落。"},
+        {"ids": ["D1"], "match": "recipient", "level": "line"},
+        {"ids": ["A5"], "match": "technical_domain", "level": "line"}
+      ],
+      "max_writing_examples": 2,
+      "fallback": "沿当前草稿的措辞，只从获准的本人样例学风格。日期、人物和承诺不明时留空。"
+    },
+    "references-replies": {
+      "reads": ["search", "evidence"],
+      "scope": "先查收藏，再按主题、人、来源或指定时间查找。",
+      "entries": [],
+      "when_reply_requested": "write-assist",
+      "fallback": "返回相关证据和简述。只有用户明确要求回复才起草。"
+    },
+    "meeting-prep": {
+      "reads": ["today", "person", "work_thread", "loops", "about_me", "evidence"],
+      "scope": "当前且有可信修订的日程实例。只取已匹配到的与会者、相关事和开放承诺。",
+      "entries": [{"ids": ["D1"], "match": "attendee", "level": "line", "expand": "有相关的明确约定才读该段。"}],
+      "max_points": 3,
+      "fallback": "无可信修订、与会者或证据时，只展示有权现读的日程。"
+    },
+    "meeting-review": {
+      "reads": ["work_thread", "loops", "about_me", "evidence"],
+      "scope": "用户所选的会议或录音修订。",
+      "entries": [{"ids": ["D1"], "match": "handoff_or_commitment_owner", "level": "line"}],
+      "fallback": "仅列转写或已有承诺能明确定位的决定、问题和跟进。"
+    },
+    "daily-review": {
+      "reads": ["day_blocks", "today", "loops", "about_me", "evidence"],
+      "scope": "用户时区的指定日期，取该日块、相关事及当天新增或仍与当天有关的承诺。",
+      "entries": [{"ids": ["B1"], "match": "local_day", "level": "paragraph"}],
+      "fallback": "直接引当天块和事。B1 读不到时继续用获准材料并保留覆盖缺口，空日跳过。"
+    },
+    "period-summary": {
+      "reads": ["day_blocks", "work_threads", "about_me", "evidence"],
+      "scope": "用户指定的周或月，只取本期间的块和事。",
+      "entries": [{"ids": ["B1", "A2"], "match": "period", "level": "line"}],
+      "fallback": "直接从本期间的依据写，区分本期产出与待续，保留覆盖缺口。"
+    },
+    "project-history": {
+      "reads": ["context_search", "work_thread", "about_me", "evidence"],
+      "scope": "已匹配的事和用户指定的时段。遇到歧义时先消歧。",
+      "entries": [
+        {"ids": ["A2"], "match": "thread", "level": "line"},
+        {"ids": ["D1"], "match": "handoff_person", "level": "line"}
+      ],
+      "fallback": "只展开转折相关的块，标清提出、决定和执行。"
+    },
+    "about-me": {
+      "reads": ["today", "now", "about_me", "evidence"],
+      "scope": "只看所问对象、场景和有效时段，或本人主动展开的条目。",
+      "entries": [{"match": "requested_entry", "level": "line", "expand": "按用户要求展开段落与依据。"}],
+      "fallback": "缺少足够证据时说明当前覆盖范围，区分事实、自述和推测。"
+    },
+    "external-coding": {
+      "reads": ["now", "work_thread", "about_me", "evidence"],
+      "scope": "仅在任务明确涉及既有项目或交接时按项目定位，明确说手头这件事才读取此刻。",
+      "entries": [
+        {"ids": ["A2"], "match": "thread", "level": "line"},
+        {"ids": ["A5"], "match": "technical_domain", "level": "line"},
+        {"ids": ["G1", "G2", "G3", "G4"], "match": "uncovered_collaboration_need", "level": "line"}
+      ],
+      "fallback": "分不清时只确认项目名。按当前指令和项目规则工作。"
+    },
+    "collaboration-profile": {
+      "reads": ["about_me"],
+      "scope": "只在用户要求检查或更新时，取稳定、有用且获准外发的条目。",
+      "entries": [{"ids": ["G1", "G2", "G3", "G4", "B2", "B3"], "match": "stable_external_method", "level": "paragraph"}],
+      "max_points": 6,
+      "fallback": "发布文字只含可执行的协作方法。出处留在本机预览，用户手动发布。"
+    },
+    "memory-organize": {
+      "reads": ["evidence"],
+      "scope": "核心交付本批的块、事、有效观察、相关旧认识、规则候选和可应用的用户边界。只展开获准的批内出处。",
+      "entries": [{"match": "affected_entry", "level": "evidence"}],
+      "fallback": "首轮先处理有据的 A1–A4。保留缺口，较长历史交给后续回填。"
+    },
+    "reflection": {
+      "reads": ["about_me", "evidence"],
+      "scope": "仅在用户邀请时取明确主题与时段的观察和变化。",
+      "entries": [{"match": "requested_entry", "level": "line"}],
+      "fallback": "保留客观描述、自述、反例和覆盖差异，由用户解释意义。"
+    }
+  }
+}
