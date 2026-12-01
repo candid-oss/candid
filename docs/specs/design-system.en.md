@@ -20,7 +20,7 @@ This document defines the interface design logic and usage rules of the Candid M
 
 ## 2. Design logic
 
-1. **One window.** The toolbar and content share a canvas. In the solid style, the Settings sidebar uses a nearby shade and one fine edge.
+1. **One window.** In the solid style, the toolbar, Settings sidebar, and detail share the window background, including any saved tint. A fine vertical rule separates the sidebar and detail below the toolbar.
 2. **Hierarchy comes from background shade and spacing.** Leave space between groups and use fine lines between related rows. Selection uses neutral fill and weight. Fields and floating panels have a fine edge. Keyboard focus has its own outline.
 3. **Expand in place.** Adding, editing, confirming and prompt editing all expand under the row that triggers them. A dialog appears only when the system must take over: permission requests, file picking, the color panel.
 4. **One title per page.** A page has only one title-level heading. Under a section heading there is no description by default. A description appears only once, where it affects a decision.
@@ -46,10 +46,10 @@ New settings use a neutral solid style that follows system appearance. Saved sty
 |---|---|---|---|
 | Ambient (氛围) | Soft light that changes color with content, with an adjustable frosted-glass layer on top | Light background shade | System material |
 | Frosted glass (毛玻璃) | The desktop behind the window is blurred, with an even tint on top (neutral or chosen) | Light background shade | System material |
-| Solid (纯色) | White in light mode and dark gray in dark mode, with an optional tint | Spacing and neutral fill. The Settings sidebar uses a nearby shade. | Solid panel with a fine edge |
+| Solid (纯色) | White in light mode and dark gray in dark mode, with an optional tint | Spacing and neutral fill. The Settings sidebar and detail share the background and are separated by a fine vertical rule. | Solid panel with a fine edge |
 
 - The style is saved in user settings and passed to all components through an environment value. Components choose how to draw themselves from the style. Pages do not check the style.
-- Use `panelSurface` for inline panels, `floatingSurface` for floating panels and `sidebarSurface` for a neighboring navigation column.
+- Use `panelSurface` for inline panels, `floatingSurface` for floating panels, and `sidebarDivider` for the rule beside the Settings sidebar.
 
 <a id="type"></a>
 
