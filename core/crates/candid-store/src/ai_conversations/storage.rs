@@ -75,6 +75,10 @@ impl ChatId {
 /// Keep prose compact and discard fenced code, arguments and raw tool results. This fallback can be
 /// produced while offline or on battery and takes no model call.
 pub fn summarize(text: &str) -> String {
+    summarize_text(text, false)
+}
+
+fn summarize_text(text: &str, separate_citations: bool) -> String {
     let mut fenced = false;
     let mut prose = Vec::new();
     for line in text.lines() {
@@ -85,10 +89,11 @@ pub fn summarize(text: &str) -> String {
         }
     }
     let flat = crate::agents::redact(&prose.join(" "));
-    let count = flat.chars().count();
-    let keep = count.div_ceil(2).min(240);
-    let mut result: String = flat.chars().take(keep).collect();
-    if count > keep {
+    let keep = flat.chars().count().div_ceil(2).min(240);
+    let separated = separate_citations.then(|| without_citations(&flat, |_| true));
+    let prose = separated.as_deref().map(str::trim).unwrap_or(&flat);
+    let mut result: String = prose.chars().take(keep).collect();
+    if prose.chars().count() > keep {
         result.push('…');
     }
     result
@@ -103,12 +108,59 @@ fn collect_refs(message: &ChatMessage) -> BTreeSet<&str> {
     refs
 }
 
+fn citation_id(text: &str) -> Option<&str> {
+    let id = text.trim();
+    (!id.is_empty() && !id.contains(char::is_whitespace)).then_some(id)
+}
+
 fn markdown_references(text: &str) -> impl Iterator<Item = &str> {
-    text.split("[[").skip(1).filter_map(|suffix| {
-        let (id, _) = suffix.split_once("]]")?;
-        let id = id.trim();
-        (!id.is_empty() && !id.contains(char::is_whitespace)).then_some(id)
-    })
+    text.split("[[")
+        .skip(1)
+        .filter_map(|suffix| citation_id(suffix.split_once("]]")?.0))
+}
+
+fn without_citations(text: &str, separate: impl Fn(&str) -> bool) -> String {
+    let mut parts = text.split("[[");
+    let mut prose = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        if let Some((_, rest)) = part
+            .split_once("]]")
+            .filter(|(id, _)| citation_id(id).is_some_and(&separate))
+        {
+            prose.push_str(rest);
+        } else {
+            prose.push_str("[[");
+            prose.push_str(part);
+        }
+    }
+    prose
+}
+
+fn decode_effective_message(body: String) -> Result<ChatMessage> {
+    let mut message: ChatMessage = serde_json::from_str(&body)?;
+    if !message.summary_only {
+        return Ok(message);
+    }
+    // Older summaries could stop anywhere in a citation, including after its first bracket.
+    // Use the stored references to recognize the fragment without inventing a new target.
+    let prose = without_citations(&message.text, |id| {
+        message.references.iter().any(|reference| reference == id)
+    });
+    let trimmed = prose.trim_end();
+    let before = trimmed.strip_suffix('…').and_then(|clipped| {
+        if let Some((before, fragment)) = clipped.rsplit_once("[[") {
+            let fragment = fragment.strip_suffix(']').unwrap_or(fragment).trim_start();
+            if message.references.iter().any(|id| id.starts_with(fragment)) {
+                return Some(before);
+            }
+        }
+        if !message.references.is_empty() && !clipped.ends_with("[[") {
+            return clipped.strip_suffix('[');
+        }
+        None
+    });
+    message.text = before.unwrap_or(trimmed).trim_end().to_owned();
+    Ok(message)
 }
 
 fn pi_current_request(text: &str) -> Option<&str> {
@@ -132,7 +184,7 @@ fn retained(message: &ChatMessage) -> Result<String> {
     kept.text = if message.role == ChatRole::Note {
         String::new()
     } else {
-        summarize(&message.text)
+        summarize_text(&message.text, true)
     };
     for call in kept.calls.iter_mut().flatten() {
         call.arguments.clear();
@@ -164,7 +216,7 @@ impl TimelineStore {
             })?;
         let mut messages = Vec::<ChatMessage>::with_capacity(stored.len());
         for body in stored {
-            messages.push(serde_json::from_str(&body)?);
+            messages.push(decode_effective_message(body)?);
         }
         let preview = messages
             .iter()
@@ -244,7 +296,7 @@ impl TimelineStore {
                 |r| r.text(0),
             )?
             .into_iter()
-            .map(|body| Ok(serde_json::from_str(&body)?))
+            .map(decode_effective_message)
             .collect::<Result<_>>()?;
         Ok((
             self.chat_header(id.clone(), title, created, updated, revision)?,
@@ -466,7 +518,7 @@ impl TimelineStore {
                 |r| r.text(0),
             )?
             .ok_or_else(|| TimelineError::NotFound("AI 对话消息".into()))?;
-        Ok(serde_json::from_str(&body)?)
+        decode_effective_message(body)
     }
 }
 

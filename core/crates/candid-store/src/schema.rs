@@ -1,6 +1,6 @@
-//! Timeline database v15. Older roots upgrade transactionally through schema_upgrade.
+//! Timeline database v16. Older roots upgrade transactionally through schema_upgrade.
 
-pub const SCHEMA_VERSION: i64 = 15;
+pub const SCHEMA_VERSION: i64 = 16;
 pub const LAYOUT: &str = "timeline-root/1";
 
 pub struct Kind {
@@ -359,8 +359,147 @@ CREATE TABLE agent_event_revisions (
 
 CREATE TABLE store_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;"#;
 
+// Blocks are derived. Evidence edges remain as invalidation keys even after a raw event is deleted.
+pub(crate) const CONTEXT_BLOCK_DDL: &str = r#"
+CREATE TABLE blocks (
+  block_id TEXT PRIMARY KEY CHECK (block_id GLOB 'block:*'),
+  day_ms INTEGER NOT NULL,
+  start_ms INTEGER NOT NULL,
+  end_ms INTEGER NOT NULL,
+  last_rev INTEGER NOT NULL CHECK (last_rev >= 0),
+  current_rev INTEGER,
+  CHECK (end_ms > start_ms AND end_ms - start_ms <= 3600000),
+  FOREIGN KEY(block_id,current_rev) REFERENCES block_revisions(block_id,rev) DEFERRABLE INITIALLY DEFERRED
+) STRICT;
+CREATE INDEX blocks_day ON blocks(day_ms,start_ms) WHERE current_rev IS NOT NULL;
+CREATE INDEX blocks_partition ON blocks(start_ms,end_ms) WHERE current_rev IS NOT NULL;
+
+CREATE TABLE block_revisions (
+  block_id TEXT NOT NULL REFERENCES blocks(block_id) ON DELETE CASCADE,
+  rev INTEGER NOT NULL CHECK (rev > 0),
+  created_ms INTEGER NOT NULL,
+  input_key TEXT NOT NULL,
+  draft_json TEXT CHECK (draft_json IS NULL OR json_valid(draft_json)),
+  reading_json TEXT CHECK (reading_json IS NULL OR json_valid(reading_json)),
+  model_key TEXT,
+  invalidated INTEGER NOT NULL DEFAULT 0 CHECK (invalidated IN (0,1)),
+  PRIMARY KEY(block_id,rev)
+) STRICT;
+
+CREATE TABLE block_evidence (
+  block_id TEXT NOT NULL,
+  rev INTEGER NOT NULL,
+  ord INTEGER NOT NULL,
+  event_id TEXT NOT NULL,
+  object_kind TEXT NOT NULL,
+  object_id TEXT NOT NULL,
+  PRIMARY KEY(block_id,rev,ord,event_id),
+  FOREIGN KEY(block_id,rev) REFERENCES block_revisions(block_id,rev) ON DELETE CASCADE
+) STRICT;
+CREATE INDEX block_evidence_event ON block_evidence(event_id,block_id,rev);
+CREATE INDEX block_evidence_object ON block_evidence(object_kind,object_id,block_id,rev);
+CREATE TABLE block_model_owners (
+  event_id TEXT NOT NULL,
+  fingerprint TEXT NOT NULL,
+  lane TEXT NOT NULL CHECK (lane IN ('legacy','context')),
+  PRIMARY KEY(event_id,fingerprint)
+) STRICT;
+CREATE TABLE block_dirty (
+  day_ms INTEGER PRIMARY KEY,
+  first_ms INTEGER NOT NULL,
+  last_ms INTEGER NOT NULL
+) STRICT;
+
+CREATE TRIGGER blocks_partition_update BEFORE UPDATE OF current_rev, start_ms, end_ms ON blocks
+WHEN NEW.current_rev IS NOT NULL AND EXISTS (
+   SELECT 1 FROM blocks b WHERE b.current_rev IS NOT NULL AND b.block_id<>NEW.block_id
+     AND b.start_ms<NEW.end_ms AND b.end_ms>NEW.start_ms
+) BEGIN SELECT RAISE(ABORT,'overlapping context blocks'); END;
+CREATE TRIGGER blocks_partition_insert BEFORE INSERT ON blocks
+WHEN NEW.current_rev IS NOT NULL AND EXISTS (
+   SELECT 1 FROM blocks b WHERE b.current_rev IS NOT NULL
+     AND b.start_ms<NEW.end_ms AND b.end_ms>NEW.start_ms
+) BEGIN SELECT RAISE(ABORT,'overlapping context blocks'); END;
+"#;
+
+pub(crate) fn install_context_blocks(db: &crate::db::Db) -> crate::Result<()> {
+    db.script(CONTEXT_BLOCK_DDL)?;
+    // SQLite's remainder has the sign of its left operand. Floor to the same UTC shard as Rust.
+    let day = |at: &str| format!("({at}-(({at}%86400000)+86400000)%86400000)");
+    let enqueue = |start: &str, end: &str, use_span: &str| {
+        let first = day(start);
+        let last = day(&format!("CASE WHEN {use_span} AND {end}>{start} THEN {end}-1 ELSE {start} END"));
+        format!("INSERT INTO block_dirty(day_ms,first_ms,last_ms)
+          SELECT d,MAX(d,{start}),MIN(d+86400000,CASE WHEN {use_span} THEN MAX({start}+1,COALESCE({end},{start})) ELSE {start}+1 END)
+          FROM (WITH RECURSIVE days(d) AS (
+            SELECT {first} WHERE {start} IS NOT NULL AND {start} BETWEEN -62135596800000 AND 253402300799999
+            UNION ALL SELECT d+86400000 FROM days WHERE d<{last}) SELECT d FROM days) WHERE 1
+          ON CONFLICT(day_ms) DO UPDATE SET first_ms=MIN(first_ms,excluded.first_ms),last_ms=MAX(last_ms,excluded.last_ms);")
+    };
+    let relevant = "('app.focus','window.focus','screen.text','mail.message','ai.prompt','ai.turn','speech.segment','calendar.event','project.file_change','coverage.gap','system.state')";
+    let event_change = |row: &str| enqueue(
+        &format!("CASE WHEN {row}.kind IN {relevant} AND {row}.time_basis<>'imported' THEN {row}.start_ms END"),
+        &format!("{row}.end_ms"), &format!("{row}.kind IN ('app.focus','window.focus','speech.segment','coverage.gap')"));
+
+    // Invalidation happens even with background processing suspended. Reverse keys stay available to I1b.
+    let invalidate = |selection: &str| format!(
+        "UPDATE block_revisions SET draft_json=NULL,reading_json=NULL,invalidated=1
+          WHERE (block_id,rev) IN ({selection}) AND invalidated=0;");
+    let existing = "SELECT block_id,rev FROM block_evidence WHERE event_id=OLD.event_id";
+    let old_blocks_dirty = |selection: &str| format!(
+        "INSERT INTO block_dirty SELECT day_ms,MIN(start_ms),MAX(end_ms)
+           FROM blocks WHERE block_id IN (SELECT block_id FROM ({selection})) AND current_rev IS NOT NULL
+           GROUP BY day_ms
+         ON CONFLICT(day_ms) DO UPDATE SET first_ms=MIN(first_ms,excluded.first_ms),last_ms=MAX(last_ms,excluded.last_ms);");
+    db.script(&format!("CREATE TRIGGER block_event_insert AFTER INSERT ON events
+      WHEN NEW.kind IN {relevant} AND NEW.time_basis<>'imported' BEGIN {} END;
+      CREATE TRIGGER block_event_update AFTER UPDATE OF start_ms,end_ms,time_basis,time_uncertainty_ms,actor,sensitivity,payload_json,title,url ON events
+      WHEN OLD.start_ms IS NOT NEW.start_ms OR OLD.end_ms IS NOT NEW.end_ms OR OLD.time_basis IS NOT NEW.time_basis
+        OR OLD.time_uncertainty_ms IS NOT NEW.time_uncertainty_ms OR OLD.actor IS NOT NEW.actor OR OLD.sensitivity IS NOT NEW.sensitivity
+        OR OLD.payload_json IS NOT NEW.payload_json OR OLD.title IS NOT NEW.title OR OLD.url IS NOT NEW.url BEGIN
+         {} {} {} {} END;
+      CREATE TRIGGER block_event_delete BEFORE DELETE ON events BEGIN {} {} {} END;",
+      event_change("NEW"), old_blocks_dirty(existing), invalidate(existing), event_change("OLD"),
+      event_change("NEW"), old_blocks_dirty(existing), invalidate(existing), event_change("OLD")))?;
+    let source_events = "SELECT be.block_id,be.rev FROM block_evidence be JOIN events e ON e.event_id=be.event_id WHERE e.source_id=OLD.source_id";
+    db.script(&format!("CREATE TRIGGER block_source_update AFTER UPDATE OF status,policy_json ON sources
+      WHEN (OLD.status='revoked')<>(NEW.status='revoked') OR OLD.policy_json IS NOT NEW.policy_json BEGIN
+      {} {}
+      INSERT INTO block_dirty(day_ms,first_ms,last_ms)
+        SELECT d,d,d+86400000 FROM (SELECT DISTINCT start_ms-((start_ms%86400000)+86400000)%86400000 AS d
+          FROM events WHERE source_id=NEW.source_id AND start_ms BETWEEN -62135596800000 AND 253402300799999)
+        WHERE NEW.status<>'revoked'
+        ON CONFLICT(day_ms) DO UPDATE SET first_ms=excluded.first_ms,last_ms=excluded.last_ms;
+      END;",
+      old_blocks_dirty(source_events), invalidate(source_events)))?;
+    for (table,key,start,columns,kind,links) in [
+        ("messages","message_id","sent_ms","sent_ms,text,actor,sender","message","message_sources"),
+        ("excerpts","excerpt_id","start_ms","start_ms,end_ms,title,url,text","excerpt","excerpt_sources"),
+    ] {
+        let new_range = enqueue(&format!("NEW.{start}"), "NULL", "0");
+        let old_range = enqueue(&format!("OLD.{start}"), "NULL", "0");
+        let affected = |row:&str| format!("SELECT block_id,rev FROM block_evidence WHERE object_id={row}.{key} AND object_kind='{kind}'");
+        db.script(&format!("CREATE TRIGGER block_{table}_insert AFTER INSERT ON {table} BEGIN {new_range} END;
+           CREATE TRIGGER block_{table}_update AFTER UPDATE OF {columns} ON {table} BEGIN {old_range} {new_range} {} {} END;
+           CREATE TRIGGER block_{table}_delete BEFORE DELETE ON {table} BEGIN {old_range} {} {} END;
+           CREATE TRIGGER block_{links}_insert AFTER INSERT ON {links} BEGIN {} {} END;
+           CREATE TRIGGER block_{links}_delete BEFORE DELETE ON {links} BEGIN {} {} END;",
+           old_blocks_dirty(&affected("OLD")), invalidate(&affected("OLD")),
+           old_blocks_dirty(&affected("OLD")), invalidate(&affected("OLD")),
+           old_blocks_dirty(&affected("NEW")), invalidate(&affected("NEW")),
+           old_blocks_dirty(&affected("OLD")), invalidate(&affected("OLD"))))?;
+    }
+    for (action,row) in [("INSERT","NEW"),("UPDATE","NEW"),("DELETE","OLD")] {
+        let affected=format!("SELECT block_id,rev FROM block_evidence WHERE event_id={row}.event_id");
+        db.script(&format!("CREATE TRIGGER block_event_text_{action} AFTER {action} ON event_text BEGIN {} {} END;",
+          old_blocks_dirty(&affected),invalidate(&affected)))?;
+    }
+    Ok(())
+}
+
 pub const DEFAULT_META: &[(&str, &str)] = &[
     ("ingest_seq_next", "1"),
+    ("blocks.backfill/1", "seeded"),
     ("access_log_params", "full"), // "full" | "redacted_q": keep or drop search keywords in params_json
     ("rank_weights", r#"{"visible":1.2,"near_focus":1.2,"is_new":1.3,"recency_half_life_days":14}"#),
 ];
@@ -379,6 +518,7 @@ pub(crate) fn create(db: &crate::db::Db) -> crate::Result<()> {
         db.script(crate::agents::CHECKPOINT_DDL)?;
         db.script(crate::curated::DDL)?;
         db.script(crate::ai_conversations::DDL)?;
+        install_context_blocks(db)?;
         for k in KINDS {
             db.execute(
                 "INSERT INTO event_kinds(kind,layer,is_span,payload_version,description) VALUES(?,?,?,?,?)",

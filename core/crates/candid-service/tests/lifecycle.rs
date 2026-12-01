@@ -282,12 +282,14 @@ fn lifecycle_power_gate_holds_local_model_work_until_plugged_in() {
     assert!(calls.iter().all(|c| !c["reply"].is_null()), "unmatched model requests: {calls:?}");
     assert!(calls.len() > 2, "{} calls", calls.len());
     assert_eq!(db("SELECT kind||':'||state||':'||COALESCE(error_code,'') FROM jobs WHERE state NOT IN ('done','cancelled')"), Vec::<String>::new());
-    assert_eq!(db("SELECT COUNT(*) FROM jobs WHERE state='done' AND power_state='ac' AND wall_ms IS NOT NULL AND cpu_ms IS NOT NULL"), [(calls.len() - 1).to_string()]);
+    // In addition to model work, the dirty-range cut is a light, metered background job.
+    assert_eq!(db("SELECT power_state FROM jobs WHERE kind='context.cut' AND state='done' AND wall_ms IS NOT NULL AND cpu_ms IS NOT NULL"), ["ac"]);
+    assert_eq!(db("SELECT COUNT(*) FROM jobs WHERE state='done' AND power_state='ac' AND wall_ms IS NOT NULL AND cpu_ms IS NOT NULL"), [calls.len().to_string()]);
     // The ledger has every run; nothing waits any more.
     let client = store.lock().unwrap().register_client("SYNTHETIC agent", "mcp", &ClientScope::unbounded(), None).unwrap().client_id;
     let summary = store.lock().unwrap().energy_summary(&json!({"start": days[0]}), &client).unwrap();
     let runs: i64 = summary["days"].as_array().unwrap().iter().map(|d| d["runs"].as_i64().unwrap()).sum();
-    assert_eq!((runs, summary["waiting"]["total"].as_i64()), (calls.len() as i64, Some(0)), "{summary}");
+    assert_eq!((runs, summary["waiting"]["total"].as_i64()), (calls.len() as i64 + 1, Some(0)), "{summary}");
     stub.stop();
     let _ = std::fs::remove_dir_all(&root);
 }

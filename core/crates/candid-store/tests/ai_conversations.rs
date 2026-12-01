@@ -102,10 +102,32 @@ fn legacy_import_and_retention_preserve_identity_and_user_text() {
     assert_eq!(rows[0].text, chat.messages[0].text);
     assert_eq!(rows[1].references, ["synthetic-meeting"]);
     assert!(rows[1].summary_only);
-    assert_ne!(rows[1].text, chat.messages[1].text);
+    let sentence = "【合成】会议确定了样例交付日期。";
+    assert_eq!(rows[1].text, sentence);
+    assert_eq!(store.chat_evidence(&reference).unwrap().text, sentence);
     assert_eq!(rows[4].text, chat.messages[4].text);
     assert_eq!(store.chat_compact(64).unwrap(), 1);
     assert_eq!(store.chat_compact(64).unwrap(), 0);
+    // Simulate the already compacted rows written by the old character cutoff.
+    use candid_store::testing::rusqlite::types::Value::Text;
+    for suffix in [
+        "[[s…",
+        "[[…",
+        "[…",
+        "[[synthetic-meeting]…",
+        "[[synthetic-meeting]]",
+    ] {
+        store.raw_db().execute(
+            "UPDATE ai_chat_messages SET summary_json=json_set(summary_json,'$.text',?1) WHERE id=?2",
+            &[Text(format!("{sentence}{suffix}")), Text(chat.messages[1].id.as_str().into())],
+        ).unwrap();
+        let (_, messages) = store.chat_read(&chat.id, 0, 10).unwrap();
+        assert_eq!(messages[1].text, sentence);
+        assert_eq!(messages[1].references, ["synthetic-meeting"]);
+        let evidence = store.chat_evidence(&reference).unwrap();
+        assert_eq!(evidence.text, sentence);
+        assert_eq!(evidence.references, ["synthetic-meeting"]);
+    }
     assert!(store.chat_update(&chat.id, 1, &[], &[]).is_err());
     let renamed = store.chat_rename(&chat.id, 2, "SYNTHETIC renamed").unwrap();
     assert_eq!(store.chat_list("renamed", 0, 10).unwrap().len(), 1);

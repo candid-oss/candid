@@ -65,6 +65,7 @@
 - 本次文档体系重构：新增[文档规范](standard.md)、[产品定位](product.md)、[架构总图](architecture.md)、[工程规范](engineering.md)、[契约清单](contracts/README.md)；规格按主题拆分为 storage、data-model、curation、people-items、models、query、connectors、workflows、design-system；新增 `scripts/check.sh` 与 `scripts/check_docs.py`，一条命令检查文档与代码。
 - `candid-lab score`：对照标准日的标准答案出固定六行的成绩单；实验工具转发模型请求时遵守系统代理设置。（[产品定位](product.md#measure)）
 - 核心版本号仍为 0.1.0（`core/Cargo.toml`），下次发布时再升。
+- 核心可按天读取跨来源块，删源或撤权后立即撤下受影响的修订；旧 `day` 继续读取活动块。表结构升级到 v16。（[整理层](specs/curation.md#context-block-rules)）
 
 ## 0.1.0 · 2026-11-18
 

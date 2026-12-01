@@ -224,7 +224,7 @@ impl TimelineStore {
             }self.job_get(id)
         })
     }
-    fn job_get(&self, id: &str) -> Result<Value> {
+    pub(crate) fn job_get(&self, id: &str) -> Result<Value> {
         let mut result=self.db.first("SELECT j.job_id,j.kind,j.input_ref,j.config_version,j.state,j.attempts,j.lease_until_ms,c.owner,c.checkpoint,j.error_code,j.output_ref,j.feature,j.created_ms,j.updated_ms,j.manual FROM jobs j LEFT JOIN job_checkpoints c USING(job_id) WHERE j.job_id=?",&[text(id)],|r|json!({"id":r.text(0),"kind":r.text(1),"input_ref":r.text(2),"config_version":r.text(3),"state":r.text(4),"attempt":r.int(5),"lease_until_ms":r.opt_int(6),"owner":r.opt_text(7),"checkpoint":serde_json::from_str::<Value>(&r.text(8)).unwrap_or(json!({})),"error_code":r.opt_text(9),"output_ref":r.opt_text(10),"feature":r.opt_text(11),"created_ms":r.int(12),"updated_ms":r.int(13),"manual":r.int(14)==1}))?.ok_or_else(||TimelineError::NotFound("任务".into()))?;
         // Checkpoints of recording jobs hold transcript text (per-file results, finished windows).
         if matches!(result["kind"].as_str(), Some("speech.recording" | "speech.recognize" | "workflow.speakers")) {

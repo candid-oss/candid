@@ -189,6 +189,25 @@ The model is called only for segments that have curated content. A segment with 
 
 The `day` tool lists activity blocks by time (with their conversation and excerpt references and `by`: `model`, `user`, `rule`) and any existing daily digest. See [query.en.md](query.en.md).
 
+<a id="context-block-rules"></a>
+
+### 7.3 Rules for cutting cross-source blocks
+
+The core partitioner takes evidence admitted under one access scope and aligned by occurrence time. Evidence with a known point in time goes into the single block containing its best estimate and retains its original uncertainty. Passive evidence such as incoming mail or scheduled calendar events joins an existing block at its start. Evidence with unknown occurrence time stays with its original source.
+
+- Observed absence, idle time, foreground coverage gaps, and gaps of five minutes or more between active evidence break continuous periods. Foreground coverage gaps are reported separately. Participating recordings and other confirmed actions can form blocks during an absence or coverage gap.
+- A shared strong anchor or two independent types of weak signals match the main topic. Explicit goal conflicts take precedence. Two keywords count as one type. A brief diversion that returns to the same strong anchor within 90 seconds stays on the side when there is no explicit goal conflict. A clear new goal sustained for more than two minutes, or a confirmed output for a distinct target, starts a block at the earliest associated action. Ambiguous evidence stays on the side.
+- Block ranges are half-open and at most 60 minutes. The cut favors the latest natural boundary before the cap. Unknown topics favor short segments supplied by the upstream timeline. Interval evidence is allocated by intersection. Audio references are clipped in milliseconds relative to the original recording. References retain the original event dependencies, revisions, and text selectors.
+- An in-memory recut accepts both the prior and current occurrence ranges, expands through intersections between old blocks and current continuous periods until boundaries align, and returns changed blocks. When splitting, the matching main topic containing the previous start inherits its ID first. On a merge, the earliest matching ID survives.
+
+The core stores and replays UTC day partitions. Interval references are clipped at partition boundaries. Local date queries return blocks intersecting that date. Evidence writes, revisions, deletes and policy changes wake the background worker. It batches updates until five quiet minutes, with a sixty-minute cap when changes continue.
+
+Each block revision stores the evidence manifest and reverse event index. Reads and model requests recheck every dependency. If required evidence is invalidated, the whole revision is hidden. True deletion and source revocation erase dependent content and mark the range for rebuilding in the same transaction. A screenshot preview preserves the existing reference while its text remains locatable. Rule drafts are readable before the sealed block is sent to the existing `summary` role under the configured organization settings.
+
+Sealed blocks that combine desktop evidence with an independent source can run the cross-source reader. The model request records ownership of each input revision in the charge transaction. Each revision belongs to either the old or the cross-source model path. A legacy summary can be projected with its original proof when the new block contains all of it. Other affected blocks keep their rule drafts and legacy `day` continues to read existing activity blocks. The core resolves model citation numbers and verifies output actions. Causal and new-object claims still need dedicated validation signals.
+
+The core provides paginated local-date `day_blocks` and revalidation of reverse provenance by block revision. UI and external tool bindings are pending. [Block and provenance handoff](../plans/context-blocks-handoff.md#interfaces)
+
 <a id="extraction"></a>
 
 ## 8. Extraction
@@ -284,6 +303,7 @@ Without an evaluation set, the thresholds above are only guesses.
 | Curated layer queries | `query/curated.rs`, `query/day.rs` | `tests/curated.rs`, `candid-service/tests/mcp_contract.rs` |
 | Background scheduling order | `candid-service/src/workflows.rs` | `candid-service/tests/lifecycle.rs` |
 | Workflow catalog | `core/workflows/catalog.json` | `tests/workflows.rs` |
+| Cross-source block rules | [Partitioner](../../core/crates/candid-store/src/context_blocks/mod.rs) | [Synthetic partition and replay](../../core/crates/candid-store/tests/context_blocks.rs) |
 
 <a id="open"></a>
 
@@ -304,6 +324,7 @@ Without an evaluation set, the thresholds above are only guesses.
 | Later improvements to screenshot excerpts | In design | Send only changed regions; OCR coordinates and layout rules instead of a model; accessibility first; cache layout per window |
 | Role name for activity blocks and the feature catalog | Unverified | The code looks for a configured role in the order `episode`, `summary`, `title`, and the feature catalog gives `screen-episodes` the role `episode`. Repository rules allow only `vision`, `summary` and `agent_chat`. See [models.en.md](models.en.md) |
 | Evaluation metrics (recall@10, extraction accuracy, token usage) | Not implemented | Section 12 |
+| Cross-source block entry points and semantic validation | Partially implemented | The core serves blocks and their provenance. UI and public bindings, causal checks and new-object checks are pending. See the [handoff](../plans/context-blocks-handoff.md#interfaces). |
 
 <a id="sources"></a>
 

@@ -36,7 +36,7 @@ fn import(socket: &std::path::Path, path: PathBuf) -> String {
     );
     id
 }
-fn wait(socket: &std::path::Path) -> Value {
+fn wait(socket: &std::path::Path, kind: &str) -> Value {
     let until = Instant::now() + Duration::from_secs(150);
     loop {
         let v = post(socket, "/local/jobs", json!({"action":"list"}));
@@ -44,7 +44,7 @@ fn wait(socket: &std::path::Path) -> Value {
             .as_array()
             .unwrap()
             .iter()
-            .any(|j| j["state"] == "done" || j["state"] == "failed")
+            .any(|j| j["kind"] == kind && (j["state"] == "done" || j["state"] == "failed"))
         {
             return v;
         }
@@ -69,7 +69,7 @@ fn public_voice_is_consumed_searched_and_located() {
         "/local/media",
         json!({"action":"recognize","id":id,"mode":"quick"}),
     );
-    let jobs = wait(&socket);
+    let jobs = wait(&socket, "speech.recording");
     assert_eq!(jobs["jobs"][0]["state"], "done", "{jobs}");
     let item = post(&socket, "/local/media", json!({"action":"item","id":id}));
     let segment = &item["segments"][0];
@@ -143,7 +143,7 @@ fn malformed_provider_is_failed_without_hidden_retry() {
         "/local/media",
         json!({"action":"recognize","id":id,"mode":"quick"}),
     );
-    let jobs = wait(&socket);
+    let jobs = wait(&socket, "speech.recording");
     assert_eq!(jobs["jobs"][0]["state"], "failed", "{jobs}");
     assert!(jobs["jobs"][0]["error_code"].as_str().is_some_and(|c| c.contains("格式无效")), "{jobs}");
     let usage = post(&socket, "/local/models", json!({"action":"usage"}));
@@ -271,7 +271,7 @@ fn recording_pipeline_preserves_repetitions_gaps_and_manual_edits() {
         let jobs = post(&socket, "/local/jobs", json!({"action":"list"}));
         let rows = jobs["jobs"].as_array().unwrap();
         // The recording's one job, then its title and summary.
-        if rows.iter().filter(|j| j["state"] == "done").count() == 3 {
+        if rows.iter().filter(|j| j["input_ref"]==recording && j["state"] == "done").count() == 3 {
             break;
         }
         assert!(Instant::now() < until, "{jobs}");
@@ -364,7 +364,7 @@ fn public_conversation_preserves_anonymous_speakers_and_estimated_positions() {
         "/local/media",
         json!({"action":"recognize","id":id,"mode":"conversation"}),
     );
-    let jobs = wait(&socket);
+    let jobs = wait(&socket, "speech.recording");
     assert_eq!(jobs["jobs"][0]["state"], "done", "{jobs}");
     let item = post(&socket, "/local/media", json!({"action":"item","id":id}));
     let segments = item["segments"].as_array().unwrap();
@@ -422,7 +422,7 @@ fn screen_episode_summary_runs_through_real_queue_and_mock_model_once() {
     drop(store);
     let mut options=ServeOptions::new(root,dir.join("run")); options.power = Some(true);options.socket=Some(socket.clone());
     let service=Service::start(&options, |_|{}).unwrap();
-    let jobs=wait(&socket);assert!(jobs["jobs"].as_array().unwrap().iter().any(|j|j["kind"]=="screen.summarize"&&j["state"]=="done"),"{jobs}");
+    let jobs=wait(&socket,"screen.summarize");assert!(jobs["jobs"].as_array().unwrap().iter().any(|j|j["kind"]=="screen.summarize"&&j["state"]=="done"),"{jobs}");
     let screen=post(&socket,"/local/screen",json!({"action":"status"}));assert_eq!(screen["episodes"][0]["summary"],"预算从100元改成200元，仍待确认。");
     let usage=post(&socket,"/local/models",json!({"action":"usage"}));assert_eq!(usage["calls"].as_array().unwrap().iter().filter(|c|c["feature"]=="screen-episodes"&&c["status"]=="ok").count(),1);
     service.stop();server.join().unwrap();std::fs::remove_dir_all(dir).unwrap();
