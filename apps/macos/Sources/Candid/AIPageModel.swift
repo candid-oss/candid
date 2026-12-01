@@ -239,7 +239,9 @@ enum AIRun: Equatable, Sendable {
     private let agenda: SystemAgenda
     private let channel: () -> LocalChannel?
     private let agent: AIChatAgent
-    private let store: AIConversationStore
+    private let store: AIConversationStore?
+    private let coreHistory = AIConversationHistory()
+    private var chatHistoryTask: Task<Bool, Never>?
     private let now: () -> Date
     private let excludedCalendars: () -> Set<String>
     private let remoteAllowed: @MainActor () -> Bool
@@ -262,7 +264,7 @@ enum AIRun: Equatable, Sendable {
     init(agenda: SystemAgenda = EventKitAgenda(),
          channel: @escaping () -> LocalChannel? = { TimelineService.shared.channel },
          agent: AIChatAgent? = nil,
-         store: AIConversationStore = .standard,
+         store: AIConversationStore? = nil,
          now: @escaping () -> Date = Date.init,
          excludedCalendars: @escaping () -> Set<String> = { Set(UserDefaults.standard.stringArray(forKey: "ai.agenda.excludedCalendars") ?? []) },
          remoteAllowed: @escaping @MainActor () -> Bool = { AIPageModel.qaAgentIsRemote() },
@@ -288,7 +290,7 @@ enum AIRun: Equatable, Sendable {
         self.automation = AutomationModel(channel: channel)
         self.skillDefinitions = skills ?? AISkill.load(from: AISkill.folders(for: .resolved()))
         self.agent.onEvent = { [weak self] in self?.receive($0) }
-        history = store.list()
+        history = store?.list() ?? []
     }
 
     /// The `agent_chat` role's destination: a cloud or self-hosted model may be used because the user chose it for the role.
@@ -303,6 +305,12 @@ enum AIRun: Equatable, Sendable {
 
     /// Everything shown on Today. System calendar items are read fresh, never stored.
     func refresh() async {
+        if store == nil, channel() != nil {
+            let refresh = enqueueHistory { history, channel in
+                try await history.refresh(channel, allowStandardMigration: !TimelineService.isolated(isDemo: false))
+            }
+            _ = await refresh.value
+        }
         loading = true
         defer { loading = false }
         async let system: Void = refreshSystem()
@@ -605,6 +613,21 @@ enum AIRun: Equatable, Sendable {
     private func submit(display words: String, context items: [AIContextItem], prompt: String, run: AIRun) async {
         guard !turnRunning else { problems["run:" + run.key] = L("上一轮还没结束"); return }
         problems["run:" + run.key] = nil
+        if store == nil, !conversation.messages.isEmpty, let channel = channel() {
+            let currentID = conversation.id
+            _ = await chatHistoryTask?.value
+            do {
+                let persisted = try await coreHistory.open(currentID, channel: channel)
+                guard conversation.id == currentID, !turnRunning else { return }
+                let summaries = Dictionary(uniqueKeysWithValues: persisted.messages.filter { $0.summaryOnly == true }.map { ($0.id, $0) })
+                conversation.messages = conversation.messages.map { summaries[$0.id] ?? $0 }
+            } catch CoreError.service(404, _, _) {
+                // A new unsaved turn can still be retried from its in-memory draft.
+            } catch {
+                agentProblem = Self.explain(error)
+                return
+            }
+        }
         self.run = run
         let preparedPrompt = Self.turnPrompt(prompt, history: conversation.messages, now: now())
         conversation.messages.append(AIChatMessage(role: .user, text: words, context: items))
@@ -652,44 +675,71 @@ enum AIRun: Equatable, Sendable {
 
     func stopTurn() { agent.cancel() }
 
-    func newConversation() async {
+    @discardableResult
+    func newConversation() async -> Bool {
         if turnRunning { agent.cancel() }
-        persist()
         await agent.stop()
+        if let task = persist(), !(await task.value) { return false }
         conversation = AIConversation()
         context = []
         turnRunning = false
         agentProblem = nil
-        history = store.list()
+        if let store { history = store.list() }
+        return true
     }
 
     func open(_ past: AIConversation) async {
-        guard past.id != conversation.id else { return }
-        await newConversation()
-        conversation = past
-        for r in past.messages.flatMap({ $0.calls ?? [] }).flatMap(\.records) { records[r.eventID] = r }
-        syncActionCards()
+        guard past.id != conversation.id, await newConversation() else { return }
+        do {
+            if store == nil {
+                guard let channel = channel() else { throw PiAgentError.noCore }
+                conversation = try await coreHistory.open(past.id, channel: channel)
+            } else {
+                conversation = past
+            }
+            records = Dictionary(conversation.messages.flatMap { $0.calls ?? [] }.flatMap(\.records).map { ($0.eventID, $0) },
+                                 uniquingKeysWith: { first, _ in first })
+            syncActionCards()
+        } catch {
+            agentProblem = Self.explain(error)
+        }
     }
 
     /// Renames a conversation (the title is the first question until then). An empty name is refused.
     func rename(_ id: UUID, to title: String) {
-        let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = String(title.trimmingCharacters(in: .whitespacesAndNewlines).prefix(60))
         guard !name.isEmpty else { return }
-        if conversation.id == id { conversation.title = String(name.prefix(60)); try? store.save(conversation) }
-        else if var past = history.first(where: { $0.id == id }) { past.title = String(name.prefix(60)); try? store.save(past) }
-        history = store.list()
+        if let store {
+            if conversation.id == id { conversation.title = name; try? store.save(conversation) }
+            else if var past = history.first(where: { $0.id == id }) { past.title = name; try? store.save(past) }
+            history = store.list()
+            return
+        }
+        _ = enqueueHistory { [weak self] history, channel in
+            try await history.rename(id, title: name, channel: channel)
+            if self?.conversation.id == id { self?.conversation.title = name }
+        }
     }
 
     /// Deletes a conversation from this Mac; deleting the open one starts a new one.
     func deleteConversation(_ id: UUID) async {
-        store.delete(id)
         if conversation.id == id {
             if turnRunning { agent.cancel() }
             await agent.stop()
+        }
+        if let store {
+            store.delete(id)
+            history = store.list()
+        } else {
+            let deleted = enqueueHistory { history, channel in
+                try await history.delete(id, channel: channel)
+            }
+            guard await deleted.value else { return }
+        }
+        if conversation.id == id {
             conversation = AIConversation()
             turnRunning = false
         }
-        history = store.list()
     }
 
     /// 撤销 on a write card: the App may undo any agent write (`/v1/undo_write` without a token).
@@ -854,9 +904,40 @@ enum AIRun: Equatable, Sendable {
         for p in proposals { updateAction(p.id) { if $0.kind == .proposal { $0.status = p.status; $0.detail = p.result?.error ?? $0.detail } } }
     }
 
-    private func persist() {
+    @discardableResult
+    private func persist() -> Task<Bool, Never>? {
         conversation.updated = now()
-        try? store.save(conversation)
-        history = store.list()
+        if let store {
+            try? store.save(conversation)
+            history = store.list()
+            return nil
+        }
+        let snapshot = conversation
+        guard !snapshot.messages.isEmpty else { return nil }
+        return enqueueHistory { history, channel in
+            try await history.save(snapshot, channel: channel)
+        }
+    }
+
+    private func enqueueHistory(
+        _ work: @escaping @MainActor (AIConversationHistory, LocalChannel) async throws -> Void
+    ) -> Task<Bool, Never> {
+        let prior = chatHistoryTask
+        let task = Task { @MainActor [weak self] in
+            _ = await prior?.value
+            guard let self else { return false }
+            do {
+                guard let channel = self.channel() else { throw PiAgentError.noCore }
+                try await work(self.coreHistory, channel)
+                self.history = self.coreHistory.conversations
+                return true
+            } catch {
+                self.history = self.coreHistory.conversations
+                self.agentProblem = Self.explain(error)
+                return false
+            }
+        }
+        chatHistoryTask = task
+        return task
     }
 }

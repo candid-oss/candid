@@ -8,7 +8,7 @@ Candid 的数据只在本机。本文列出它写到磁盘上的每个位置，�
 
 | 位置 | 内容 | 备份 | 说明 |
 |---|---|---|---|
-| `timeline/timeline.sqlite` | 时间线库（事件、派生、人物、声纹、工作流……） | ✅ 一致性快照 | 用 `VACUUM INTO` 从只读连接做快照，App 运行中也能做 |
+| `timeline/timeline.sqlite` | 时间线库（事件、AI 对话、派生、人物、声纹、工作流……） | ✅ 一致性快照 | 用 `VACUUM INTO` 从只读连接做快照，App 运行中也能做 |
 | `timeline/timeline.sqlite-wal`、`-shm` | WAL 与共享内存 | ❌ | 已并入快照 |
 | `timeline/store.json` | 库标识、schema 版本、布局 | ✅ | |
 | `timeline/blobs/sha256/**` | 截图（WebP/PNG）、录音（AAC/m4a）原件 | ✅（`--no-media` 时不带） | 只带快照里 `blobs` 表引用的文件 |
@@ -16,13 +16,13 @@ Candid 的数据只在本机。本文列出它写到磁盘上的每个位置，�
 | `timeline/prompts/*.md` | 核心提示词覆盖（`activity-block.md`、`item-extract.md`、`screen-excerpt.md`） | ✅ | |
 | `timeline/staging`、`exports`、`logs`、`.lock` | 未提交批次、导出产物、日志、写锁 | ❌ | 启动时清空或重建 |
 | `capture/preferences.json`、`capture/outbox/` | 采集设置、未投递的采集 | ✅ | |
-| `conversations/*.json` | AI 对话 | ✅ | |
+| `conversations/*.json` | 等待迁移的旧 AI 对话 | ✅ | 核心导入并确认后移除本机旧文件。新备份先读待迁移文件，再拍 SQLite 快照，两处均按 30 天保留期处理 |
 | `ai-providers/config.json` | 模型、提供方、角色（含 App 的角色提示词覆盖） | ✅ | 不含密钥，密钥在 Keychain |
 | `ai-providers/ai_calls.jsonl` | AI 调用记账 | ✅ | |
 | `MediaWorkspace/Recordings/`、`Pending/`、`audio-preferences.json`、`pending.json` | 录音会话与音频设置 | ✅ | |
 | `MediaWorkspace/Hub/memory.sqlite`、`Hub/vault/**` | 旧媒体 Hub 库（已镜像进时间线） | ✅ | `*.sqlite` 一律做快照；`tmp_uploads`、`staging` 不带 |
 | `MediaWorkspace/connection.json`、`hub.pid`、`hub.log`、`launch.lock` | Hub 地址与令牌、进程文件 | ❌ | 运行时重建；令牌不该带走 |
-| `pi/sessions/*.jsonl`、`pi/agent/models-store.json` | Pi 代理会话与模型列表 | ✅ | |
+| `pi/sessions/*.jsonl`、`pi/agent/models-store.json` | 旧 Pi 代理会话与模型列表 | ✅ | App 管理的旧会话只保留到期摘要。新运行使用内存会话 |
 | `pi/agent/auth.json` | Pi 的明文登录令牌 | ❌ | 在新机器重新登录 |
 | `pi/home`、`pi/work`、`pi/pi.log` | 临时工作区、日志 | ❌ | |
 | `run/`（`cli.token`、`endpoint.json`、`core.sock`、`core.log`） | 核心运行目录 | ❌ | 每次启动重建；令牌按机器发放 |

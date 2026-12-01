@@ -245,6 +245,7 @@ The local channel (`/local/…`, plus `/health` and `/v1/…`) is served only on
 | `/local/desktop/delete` | POST | Delete by activity or record id (tombstone) |
 | `/local/desktop/retention` | POST | Delete desktop records before `before_ms` |
 | `/local/desktop/free-space` | POST | Drop the oldest screenshot blobs to a target byte count |
+| `/local/ai-conversations` | POST | App-only conversation list, search, reads, revision-checked writes, legacy import and local citation resolution |
 | `/local/agents` | GET | Grant settings and stored counts of AI session sources |
 | `/local/agents/consent` | POST | Save an agent's grant (can delete stored content at the same time) |
 | `/local/agents/query` | POST | Live-read AI sessions as the app (same as the `agent` tool) |

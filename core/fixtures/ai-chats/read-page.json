@@ -1,0 +1,26 @@
+{
+  "conversation": {
+    "id": "7076c3b8-7b23-46d0-ae43-a262989a3b2b",
+    "title": "【合成】样例项目回顾",
+    "created": "2026-10-31T09:00:00Z",
+    "updated": "2026-11-03T09:00:00.125Z",
+    "revision": 2,
+    "message_count": 5,
+    "preview": "【合成】会议确定交付日期。",
+    "reference_count": 2
+  },
+  "messages": [
+    {
+      "id": "ca678002-1e11-419a-bc50-e34a5f17e34d",
+      "role": "assistant",
+      "text": "【合成】会议确定交付日期。",
+      "at": "2026-10-31T09:00:01Z",
+      "context": [],
+      "steps": [],
+      "actions": [],
+      "summaryOnly": true,
+      "references": ["synthetic-meeting"]
+    }
+  ],
+  "next_cursor": "synthetic-next-page"
+}

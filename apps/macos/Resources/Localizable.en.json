@@ -2497,5 +2497,6 @@
  "链路账暂不可用，可重试。": "The pipeline ledger is unavailable. Try again.",
  "项目文件夹": "Project folders",
  "预览已失效，请重新试算。": "Preview expired. Run it again.",
- "首次扫描建立目录基线和项目简介，之后记录文件变化。": "The first scan indexes the folder and builds project summaries. Later scans record file changes."
+ "首次扫描建立目录基线和项目简介，之后记录文件变化。": "The first scan indexes the folder and builds project summaries. Later scans record file changes.",
+ "仅保留摘要": "Summary retained"
 }

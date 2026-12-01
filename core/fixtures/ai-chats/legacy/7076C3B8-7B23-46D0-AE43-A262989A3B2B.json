@@ -1,0 +1,85 @@
+{
+  "id": "7076C3B8-7B23-46D0-AE43-A262989A3B2B",
+  "title": "【合成】样例项目回顾",
+  "created": "2026-10-31T09:00:00Z",
+  "updated": "2026-11-03T09:00:00Z",
+  "messages": [
+    {
+      "id": "063BCE01-86DB-4A83-82B9-8A19A0B87DB1",
+      "role": "user",
+      "text": "【合成】找一下样例项目的会议回顾。",
+      "at": "2026-10-31T09:00:00Z",
+      "context": [
+        {
+          "id": "record:synthetic-meeting",
+          "kind": "录音",
+          "title": "【合成】项目会",
+          "detail": "【合成】测试上下文"
+        }
+      ],
+      "steps": [],
+      "actions": []
+    },
+    {
+      "id": "CA678002-1E11-419A-BC50-E34A5F17E34D",
+      "role": "assistant",
+      "text": "【合成】会议确定了样例交付日期。[[synthetic-meeting]]",
+      "at": "2026-10-31T09:00:01Z",
+      "context": [],
+      "steps": ["记录"],
+      "actions": []
+    },
+    {
+      "id": "0426B699-0ECA-40FF-B793-4E917DB38264",
+      "role": "note",
+      "text": "【合成】运行中断。",
+      "at": "2026-10-31T09:00:02Z",
+      "context": [],
+      "steps": [],
+      "actions": []
+    },
+    {
+      "id": "65E4611E-9F0F-4DFA-9C85-347AD2182C34",
+      "role": "user",
+      "text": "【合成】再找一条样例记录。",
+      "at": "2026-11-03T08:59:58Z",
+      "context": [],
+      "steps": [],
+      "actions": []
+    },
+    {
+      "id": "5B7BBE4D-4521-49D3-8CCE-71921BC8D367",
+      "role": "assistant",
+      "text": "【合成】写了回顾草稿。[[synthetic-note]]",
+      "at": "2026-11-03T08:59:59Z",
+      "context": [],
+      "steps": [],
+      "actions": [
+        {
+          "id": "synthetic-write",
+          "kind": "write",
+          "tool": "pv_save_draft",
+          "summary": "【合成】保存回顾草稿",
+          "status": "done"
+        }
+      ],
+      "calls": [
+        {
+          "id": "synthetic-call",
+          "tool": "pv_get_event",
+          "arguments": "{\"event_id\":\"synthetic-note\"}",
+          "state": "done",
+          "outcome": "【合成】找到记录",
+          "records": [
+            {
+              "eventID": "synthetic-note",
+              "kind": "note.text",
+              "start": "2026-11-03T08:30:00Z"
+            }
+          ]
+        }
+      ],
+      "stopped": true
+    }
+  ]
+}

@@ -87,7 +87,8 @@ pub const AUDIO_COMPACTION: Trigger = Trigger { name: "audio_compaction", reads:
 pub const AUDIO_COMPACTION_NEW: Trigger = Trigger { name: "audio_compaction", reads: &["media_objects"] };
 
 /// The service's own steps (the store's scans are [`candid_store::background::SCANS`]).
-pub const STEPS: &[Trigger] = &[JOB_QUEUE, VOICE_CLEANUP, AUDIO_COMPACTION];
+const CHAT_RETENTION: Trigger = Trigger { name: "chat_retention", reads: &["ai_chat_messages", "store_meta:power."] };
+pub const STEPS: &[Trigger] = &[JOB_QUEUE, VOICE_CLEANUP, AUDIO_COMPACTION, CHAT_RETENTION];
 
 /// Whether a write to `table` can give some step work: only those wake the thread (an audit row of an App query
 /// does not).
@@ -152,6 +153,7 @@ impl Background {
             again |= outcome.ran;
         }
         self.audio_compaction(store);
+        self.chat_retention(store, outside);
         again || self.due_now(store, outside)
     }
 
@@ -166,7 +168,36 @@ impl Background {
         let now = s.clock.now_ms();
         self.gate.scans_due(&s)
             || self.gate.is_due(&JOB_QUEUE, Gate::stamp(&s, &JOB_QUEUE, outside.wrapping_add(crate::workflows::authorization_revision())), now)
+            || self.gate.is_due(&CHAT_RETENTION, Gate::stamp(&s, &CHAT_RETENTION, outside), now)
             || self.gate.is_due(&VOICE_CLEANUP, Gate::stamp(&s, &VOICE_CLEANUP, 0), now)
+    }
+
+    fn chat_retention(&mut self, store: &SharedStore, outside: u64) {
+        use candid_store::job_priority::{class_of, Cost};
+        let s = lock(store);
+        let now = s.clock.now_ms();
+        let stamp = Gate::stamp(&s, &CHAT_RETENTION, outside);
+        if !self.gate.is_due(&CHAT_RETENTION, stamp, now) { return; }
+        let mut next = s.chat_expiry().ok().flatten();
+        if next.is_some_and(|due| due <= now) {
+            let cost = class_of("ai_chat.retention").map_or(Cost::Light, |job|job.cost);
+            if s.power_allows(cost, false).is_ok() {
+                let started = std::time::Instant::now();
+                let cpu = crate::scheduling::thread_cpu_ms();
+                match s.chat_compact(64) {
+                    Ok(n) => {
+                        if n > 0 {
+                            let _ = s.account_chat_compaction(crate::scheduling::thread_cpu_ms()-cpu, started.elapsed().as_millis() as i64);
+                        }
+                        next = s.chat_expiry().ok().flatten();
+                    }
+                    Err(_) => next = Some(now + FALLBACK.as_millis() as i64),
+                }
+            } else {
+                next = None;
+            }
+        }
+        self.gate.ran(&CHAT_RETENTION, Gate::stamp(&s, &CHAT_RETENTION, outside), next);
     }
 
     /// Runs when voice settings or the forget list change; while something could not be removed (voice service

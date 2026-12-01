@@ -19,6 +19,7 @@ pub(crate) struct CheckpointDelta {
     pub entries: Vec<(String,String,String,String)>,
     pub counts: Vec<(String,String,usize)>,
     pub reset_counts: Vec<String>,
+    pub summaries: Vec<(String,String,Option<String>,String,i64,String)>,
 }
 
 impl TimelineStore {
@@ -64,6 +65,10 @@ pub(super) fn session_checkpoint(stream: &str, state: &Session, delta: &mut Chec
 }
 
 pub(super) fn file_checkpoint(stream: &str, mut state: Session, delta: &mut CheckpointDelta) -> IngestCursor {
+    if let Some(path)=stream.strip_prefix("file:") {
+        delta.summaries.extend(state.pending_summaries.drain(..)
+            .map(|(id,time,body)|(state.key.clone(),id,state.project.clone(),path.to_owned(),time,body)));
+    }
     if state.reset_counts { delta.reset_counts.push(stream.into()); }
     delta.counts.extend(state.fallback_counts.iter()
         .filter(|(hash,n)| state.saved_counts.get(*hash) != Some(*n))

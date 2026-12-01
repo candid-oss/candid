@@ -1,4 +1,4 @@
-//! Transactional upgrades v1 → … → v14. The database commit precedes atomic store.json replacement;
+//! Transactional upgrades v1 → … → v15. The database commit precedes atomic store.json replacement;
 //! a durable marker permits only that particular interrupted replacement to resume.
 use crate::{
     db::{text, Db, RowExt},
@@ -32,7 +32,8 @@ pub(crate) fn upgrade(
         result?;
     } else if version != identity.schema_version {
         let marker = db.first("SELECT value FROM store_meta WHERE key='schema.upgrade'", &[], |r| r.text(0))?;
-        let pending = (version == 14 && identity.schema_version <= 13 && marker.as_deref() == Some("13:14"))
+        let pending = (version == 15 && identity.schema_version <= 14 && marker.as_deref() == Some("14:15"))
+            || (version == 14 && identity.schema_version <= 13 && marker.as_deref() == Some("13:14"))
             || (version == 13 && identity.schema_version <= 12 && marker.as_deref() == Some("12:13"))
             || (version == 12 && identity.schema_version <= 11 && marker.as_deref() == Some("11:12"))
             || (version == 11 && identity.schema_version <= 10 && marker.as_deref() == Some("10:11"))
@@ -248,6 +249,13 @@ pub(crate) fn upgrade(
         db.execute("PRAGMA legacy_alter_table=OFF", &[])?;
         db.execute("PRAGMA foreign_keys=ON", &[])?;
         result?;
+    }
+    if db.scalar("PRAGMA user_version", &[])? == 14 {
+        db.transaction(|| {
+            db.script(crate::ai_conversations::DDL)?;
+            db.execute("INSERT OR REPLACE INTO store_meta VALUES('schema.upgrade','14:15')", &[])?;
+            db.execute("PRAGMA user_version=15", &[])
+        })?;
     }
     if vacuum {
         // Give the freed pages back once; outside the transactions by necessity.

@@ -38,7 +38,7 @@ fn library() -> PathBuf {
     fs::write(root.join("prompts/item-extract.md"), "SYNTHETIC prompt").unwrap();
     let app = [
         ("capture/preferences.json", "{\"a\":1}"),
-        ("conversations/one.json", "{\"m\":[]}"),
+        ("conversations/one.json", include_str!("../../../fixtures/ai-chats/legacy/7076C3B8-7B23-46D0-AE43-A262989A3B2B.json")),
         ("ai-providers/config.json", "{\"roles\":[]}"),
         ("MediaWorkspace/Recordings/r1/session.json", "{}"),
         ("MediaWorkspace/connection.json", "{\"token\":\"secret\"}"),
@@ -113,7 +113,22 @@ fn backup_then_restore_round_trips_the_library_and_leaves_secrets_behind() {
             assert_eq!(b.get(rel), Some(sha), "{rel}");
         }
     }
-    for rel in ["capture/preferences.json", "conversations/one.json", "ai-providers/config.json", "MediaWorkspace/Recordings/r1/session.json", "pi/sessions/s.jsonl", "pi/agent/models-store.json"] {
+    let legacy_original = candid_store::ai_conversations::decode_legacy_conversation(&fs::read(src.join("conversations/one.json")).unwrap()).unwrap();
+    let legacy_restored = candid_store::ai_conversations::decode_legacy_conversation(&fs::read(target.join("conversations/one.json")).unwrap()).unwrap();
+    assert_eq!(legacy_original.id, legacy_restored.id);
+    assert_eq!(legacy_original.messages.len(), legacy_restored.messages.len());
+    let now = chrono::Utc::now().timestamp_millis();
+    for (original, restored) in legacy_original.messages.iter().zip(&legacy_restored.messages) {
+        assert_eq!(original.id, restored.id);
+        assert_eq!(original.role, restored.role);
+        if original.role != candid_store::ai_conversations::ChatRole::User &&
+            original.at.timestamp_millis() + candid_store::ai_conversations::RETENTION_MS <= now {
+            assert!(restored.summary_only);
+        } else {
+            assert_eq!(original.text, restored.text);
+        }
+    }
+    for rel in ["capture/preferences.json", "ai-providers/config.json", "MediaWorkspace/Recordings/r1/session.json", "pi/sessions/s.jsonl", "pi/agent/models-store.json"] {
         assert_eq!(fs::read(src.join(rel)).unwrap(), fs::read(target.join(rel)).unwrap(), "{rel}");
     }
     assert!(!target.join("pi/agent/auth.json").exists() && !target.join("run").exists());

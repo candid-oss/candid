@@ -616,7 +616,7 @@ fn v13_root() -> PathBuf {
 fn v13_upgrade_registers_project_sources_and_preserves_references() {
     let root = v13_root();
     let store = open(&root).unwrap();
-    assert_eq!(store.identity.schema_version, 14);
+    assert_eq!(store.identity.schema_version, SCHEMA_VERSION);
     let db = store.raw_db();
     assert_eq!(db.scalar("SELECT COUNT(*) FROM events e JOIN source_cursors c USING(source_id) WHERE e.source_key='synthetic-original' AND c.cursor='synthetic'", &[]).unwrap(), 1);
     assert_eq!(db.scalar("SELECT COUNT(*) FROM event_kinds WHERE kind='project.file_change'", &[]).unwrap(), 1);
@@ -644,8 +644,34 @@ fn v13_failed_upgrade_restores_sources_and_can_resume_after_metadata_failure() {
     assert!(open(&root).is_err());
     fs::remove_dir(root.join(".store.json.tmp")).unwrap();
     let store = open(&root).unwrap();
-    assert_eq!(store.identity.schema_version, 14);
+    assert_eq!(store.identity.schema_version, SCHEMA_VERSION);
     assert!(store.integrity_check(false).unwrap().ok);
     drop(store);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn v14_ai_chat_upgrade_rolls_back_if_table_installation_fails() {
+    let root = v13_root();
+    drop(open(&root).unwrap());
+    let db = Db::open(&root.join("timeline.sqlite"), false, false).unwrap();
+    db.script("DROP TABLE agent_chat_summaries; DROP TABLE ai_chat_messages; DROP TABLE ai_chat_sessions;
+        CREATE TABLE ai_chat_messages(synthetic_blocker TEXT) STRICT;
+        PRAGMA user_version=14;").unwrap();
+    drop(db);
+    let mut identity: StoreIdentity = serde_json::from_slice(&fs::read(root.join("store.json")).unwrap()).unwrap();
+    identity.schema_version = 14;
+    fs::write(root.join("store.json"), json::canonical_of(&identity)).unwrap();
+    assert!(open(&root).is_err());
+    let db = Db::open(&root.join("timeline.sqlite"), false, false).unwrap();
+    assert_eq!(db.scalar("PRAGMA user_version", &[]).unwrap(), 14);
+    assert_eq!(db.scalar("SELECT count(*) FROM sqlite_master WHERE name='ai_chat_sessions'", &[]).unwrap(), 0);
+    assert_eq!(db.scalar("SELECT count(*) FROM events WHERE source_key='synthetic-original'", &[]).unwrap(), 1);
+    db.script("DROP TABLE ai_chat_messages;").unwrap();
+    drop(db);
+    let upgraded = open(&root).unwrap();
+    assert_eq!(upgraded.identity.schema_version, 15);
+    assert!(upgraded.integrity_check(false).unwrap().ok);
+    drop(upgraded);
     fs::remove_dir_all(root).unwrap();
 }

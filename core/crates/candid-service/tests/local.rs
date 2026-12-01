@@ -728,3 +728,33 @@ fn local_model_budget_and_ledger_use_the_app_channel() {
     assert_eq!(ledger["cleaned"], 0);
     svc.stop();
 }
+
+#[test]
+fn local_conversation_import_is_retryable_and_pages_keep_references() {
+    const PATH: &str = "/local/ai-conversations";
+    let f = fixture("ai-chat");
+    let svc = Service::start(&options(&f), |_| {}).unwrap();
+    let staged = uuid_v4();
+    let id = "7076c3b8-7b23-46d0-ae43-a262989a3b2b";
+    let path=f.root.join("staging").join(format!("ai-chat-{staged}.json"));
+    let fixture=include_bytes!("../../../fixtures/ai-chats/legacy/7076C3B8-7B23-46D0-AE43-A262989A3B2B.json");
+    std::fs::write(&path,b"SYNTHETIC broken file").unwrap();
+    let import=json!({"action":"import_legacy","staging_id":staged,"expected_id":id});
+    assert_eq!(call(&f.socket,"POST",PATH,import.clone()).0,400);
+    std::fs::write(&path,fixture).unwrap();
+    let (status,receipt)=call(&f.socket,"POST",PATH,import.clone());
+    assert_eq!(status,200,"{receipt}");
+    assert_eq!(receipt["messages"],5);
+    assert_eq!(receipt["imported"],true);
+    assert_eq!(call(&f.socket,"POST",PATH,import).1["imported"],false);
+    let (status,header)=call(&f.socket,"POST",PATH,json!({"action":"read","id":id,"limit":2}));
+    assert_eq!(status,200,"{header}");
+    assert_eq!(header["conversation"]["message_count"],5);
+    assert_eq!(header["messages"].as_array().unwrap().len(),2);
+    let next=header["next_cursor"].as_str().unwrap();
+    let (status,page)=call(&f.socket,"POST",PATH,json!({"action":"read","id":id,"limit":2,"cursor":next}));
+    assert_eq!(status,200,"{page}");
+    assert_eq!(page["messages"][0]["role"],"note");
+    assert_eq!(call(&f.socket,"POST",PATH,json!({"action":"rename","id":id,"expected_revision":100,"title":"SYNTHETIC stale"})).0,409);
+    svc.stop();
+}

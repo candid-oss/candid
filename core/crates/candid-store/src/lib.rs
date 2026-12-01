@@ -4,6 +4,7 @@
 //! The root layout and identity fields retain v1 compatibility; v1 databases upgrade forward to v2.
 //! The retired Swift v1 writer refuses v2. All versions take the same exclusive root lock.
 
+pub mod ai_conversations;
 mod chunk;
 mod clock;
 mod compose;

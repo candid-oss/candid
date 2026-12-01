@@ -594,6 +594,9 @@ impl Core {
         if let Some(response) = crate::pi::route(self, request) {
             return response;
         }
+        if path == crate::ai_conversations::PATH {
+            return crate::ai_conversations::handle(&lock(&self.store), &self.root, request);
+        }
         if let Some(response) = crate::agenda::route(self, request) {
             return response;
         }

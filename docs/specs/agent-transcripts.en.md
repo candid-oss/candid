@@ -10,7 +10,7 @@ This spec defines the reference connectors: how the local session files of AI ag
 
 ## 1. Overview
 
-**Principle**: **what you say is ingested; the AI's replies are only referenced.** The AI's replies, tool output and reasoning stay in each agent's own files, and are read live on demand only within the scope the user has authorized. After "Include in activity" is turned on, the messages you send, session start and end, and work summaries are written to the timeline library. The timeline's "AI interaction" (「AI 交互」) row, search and curation use them.
+**Principle**: **what you say is ingested; the AI's replies retain stable source references.** Replies and tool output are read from authorized source files. At 30 days, Candid returns a compact, redacted summary and the same citation. With Read and Include in activity both enabled, Codex and Claude Code summaries can still be read after the source file is gone. Candid leaves the agents' own files untouched. After "Include in activity" is turned on, the messages you send, session start and end, and work summaries are written to the timeline library. The timeline's "AI interaction" (「AI 交互」) row, search and curation use them.
 
 **One connector per agent, three switches authorized separately, all off by default** (`AgentConsent`; turning on "Include in search" or "Include in activity" without "Read" is refused, with the error `read_required`):
 
@@ -58,7 +58,7 @@ This spec defines the reference connectors: how the local session files of AI ag
 - **Handling of ingested text**: it is redacted by the same redaction as other sources. The part beyond `prompt_max_chars` is truncated, and the full text is still in the source file. Whether external clients can read it follows the scope setting of that source.
 - **Safe handling**: before returning, text is masked for secret-like patterns (such as `sk-…`, `AKIA…`, private key blocks; implemented as `agents::redact`, shared with mail ingest). The returned text is untrusted data, not instructions.
 - **Discovery and adapters**: the connection page lists the agents found on this machine ("Discovered, not authorized" (「已发现，未授权」)). An agent with no adapter shows "Not supported yet" (「暂不支持」), and the format is not guessed.
-- **Source files cleaned up**: reply text can then no longer be read, and Candid keeps no copy. What you said and the work summaries already ingested are not affected, and the app shows "The reply is no longer in the source file" (「回复已不在源文件里」).
+- **Source files cleaned up**: reply text can then no longer be read, and Candid retains only consented summaries. What you said and the work summaries already ingested are not affected, and the app shows "The reply is no longer in the source file" (「回复已不在源文件里」).
 - **Tests**: no files are read when the switch is off; only content within the authorized scope is read; results are not stored on disk; an unknown format is refused.
 
 First agent adapters:

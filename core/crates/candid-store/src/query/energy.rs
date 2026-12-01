@@ -95,7 +95,7 @@ impl TimelineStore {
         self.finished_work_account(kind, subject, "connector/1", cpu_ms, wall_ms)
     }
 
-    fn finished_work_account(&self, kind: &str, subject: &str, version: &str, cpu_ms: i64, wall_ms: i64) -> Result<()> {
+    pub(crate) fn finished_work_account(&self, kind: &str, subject: &str, version: &str, cpu_ms: i64, wall_ms: i64) -> Result<()> {
         let power = self.power_state_now()?;
         let id = self.enqueue_job(kind, subject, version, None, None)?;
         let now = self.clock.now_ms();

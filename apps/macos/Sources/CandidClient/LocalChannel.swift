@@ -77,11 +77,12 @@ public struct LocalChannel: Sendable {
         }
     }
 
-    public func send(_ method: String, _ path: String, body: Data? = nil, timeout: TimeInterval = 30) async throws -> Response {
+    public func send(_ method: String, _ path: String, body: Data? = nil, timeout: TimeInterval = 30,
+                     maxResponseBytes: Int? = nil) async throws -> Response {
         let socketPath = socketPath
         return try await withCheckedThrowingContinuation { continuation in
             DispatchQueue.global(qos: .utility).async {
-                continuation.resume(with: Result { try Self.exchange(socketPath, method, path, body ?? Data(), timeout: timeout) })
+                continuation.resume(with: Result { try Self.exchange(socketPath, method, path, body ?? Data(), timeout: timeout, maxResponseBytes: maxResponseBytes) })
             }
         }
     }
@@ -132,7 +133,8 @@ public struct LocalChannel: Sendable {
         return Data(head.utf8) + body
     }
 
-    static func exchange(_ socketPath: String, _ method: String, _ path: String, _ body: Data, timeout: TimeInterval) throws -> Response {
+    static func exchange(_ socketPath: String, _ method: String, _ path: String, _ body: Data, timeout: TimeInterval,
+                         maxResponseBytes: Int? = nil) throws -> Response {
         let fd = try connect(socketPath, timeout: timeout)
         defer { close(fd) }
         try writeAll(fd, request(method, path, body))
@@ -142,6 +144,7 @@ public struct LocalChannel: Sendable {
             let n = read(fd, &buffer, buffer.count)
             if n == 0 { break }
             if n < 0 { throw CoreError.unreachable(String(cString: strerror(errno))) }
+            if let maxResponseBytes, n > maxResponseBytes - raw.count { throw CoreError.badResponse }
             raw.append(buffer, count: n)
         }
         return try parse(raw)

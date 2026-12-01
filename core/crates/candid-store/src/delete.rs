@@ -58,6 +58,7 @@ impl TimelineStore {
             let ids = self.db.query("SELECT event_id FROM events WHERE source_id=?", &[text(source_id)], |r| r.text(0))?;
             let mut r = self.delete_in_transaction(&ids, reason, &mut files)?;
             self.db.execute("DELETE FROM source_cursors WHERE source_id=?", &[text(source_id)])?;
+            self.db.execute("DELETE FROM agent_chat_summaries WHERE source_id=?", &[text(source_id)])?;
             self.db.execute("DELETE FROM agent_session_entries WHERE source_id=?", &[text(source_id)])?;
             self.db.execute("DELETE FROM agent_file_counts WHERE source_id=?", &[text(source_id)])?;
             let threads = self.db.query("SELECT thread_id FROM threads WHERE source_id=?", &[text(source_id)], |r| r.text(0))?;

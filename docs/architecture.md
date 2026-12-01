@@ -179,7 +179,8 @@ flowchart TB
 |---|---|---|
 | 时间线库与原件 | 数据根目录 | 只有核心 |
 | 采集设置、未投递的采集、录音会话 | App 的支持目录 | App |
-| AI 对话、模型配置、调用记账的 App 侧副本 | App 的支持目录 | App。这是欠账，见第 9 节 |
+| AI 对话历史 | 时间线库 | Rust 核心。旧 JSON 经本地通道导入 |
+| 模型配置、调用记账的 App 侧副本 | App 的支持目录 | App。这是欠账，见第 9 节 |
 | 密钥 | 系统钥匙串 | App 写入，经本地通道交给核心使用 |
 | Pi 的会话与工作区 | 支持目录下的 `pi/` | Pi |
 
@@ -219,7 +220,7 @@ flowchart TB
 | 1 | 截图识别的提示词拼装、证据裁切与结果回填在 Swift 里 | `DesktopPlatform/DesktopImageRecognition.swift`、`DesktopMarkdownEvidence.swift` | 约 320 行 | 规则 6 |
 | 2 | 识别的批次、重试、引擎轮换调度在 Swift 里 | `Candid/DesktopRecognitionSession.swift` | 约 120 行 | 规则 6 |
 | 3 | 云端语音转写由 Swift 直连服务商，不经核心，也不进调用记账 | `Candid/VoiceInput.swift` | 约 90 行 | 规则 4 |
-| 4 | AI 对话存成 Swift 端的 JSON 文件，不在时间线库里；提示词与历史截断、技能提示词拼装也在 Swift | `Candid/AIConversation.swift`、`AIPageModel.swift`、`AISkills.swift`、`PromptCatalog.swift` | 约 250 行 | 规则 1、6 |
+| 4 | AI 对话提示词、历史截断与技能提示词拼装仍在 Swift | `Candid/AIConversation.swift`、`AIPageModel.swift`、`AISkills.swift`、`PromptCatalog.swift` | 约 250 行（迁移存储前的估计） | 规则 1、6 |
 | 5 | 模型配置和用量在 Swift 端另存一份，再同步进核心 | `AIProviders/TemporaryStores.swift`、`Candid/AIRuntime.swift` | 约 150 行 | 规则 6 |
 | 6 | Swift 里留着一整套直连模型的实现（回退链、日预算、记账、协议转换），只在测试时启用，与核心重复 | `AIProviders/AIClient.swift`、`Cost.swift`、`Wire.swift` | 约 600 行 | 重复实现 |
 | 7 | 活动切分、内容签名去重、发送确认匹配这类推断逻辑在采集会话里 | `Candid/DesktopSession.swift`、`DesktopCore/` | 约 150 行 | 规则 6，灰色地带 |

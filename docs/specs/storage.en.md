@@ -103,7 +103,7 @@ The runtime schema follows the DDL in `core/crates/candid-store/src/schema.rs` (
 
 ### 4.0 Schema upgrades
 
-- The upgrade chain v1 → … → v14 runs automatically when the library is opened. Each step is one transaction, and a failure rolls back the whole step. The database commit comes before the atomic replacement of `store.json`. `store_meta.schema.upgrade` (for example `11:12`) lets an interrupted replacement resume only that step. Any other version mismatch is refused.
+- The upgrade chain v1 → … → v15 runs automatically when the library is opened. Each step is one transaction, and a failure rolls back the whole step. The database commit comes before the atomic replacement of `store.json`. `store_meta.schema.upgrade` (for example `11:12`) lets an interrupted replacement resume only that step. Any other version mismatch is refused.
 - Tables whose columns or constraints change are rebuilt as "create new table, copy, drop old table, rename". The target DDL is taken from the current `schema.rs`.
 - When a kind, an enum value or a table is added, the version is raised and an upgrade test is added at the same time (including failure rollback and resuming after interruption).
 

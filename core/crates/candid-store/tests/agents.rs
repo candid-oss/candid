@@ -980,7 +980,7 @@ fn old_file_checkpoints_replay_to_recover_source_provenance_without_duplicate_ac
     let db=store.raw_db();
     assert_eq!(db.scalar("SELECT COUNT(*) FROM events WHERE kind='ai.prompt'",&[]).unwrap(),1);
     assert_eq!(db.scalar("SELECT COUNT(*) FROM agent_session_entries WHERE COALESCE(json_extract(entry_json,'$.source_file'),'')=''",&[]).unwrap(),0);
-    assert_eq!(db.scalar("SELECT COUNT(*) FROM source_cursors WHERE stream LIKE 'file:%' AND json_extract(cursor,'$.checkpoint_format')='agent-source-checkpoint/4'",&[]).unwrap(),1);
+    assert_eq!(db.scalar("SELECT COUNT(*) FROM source_cursors WHERE stream LIKE 'file:%' AND json_extract(cursor,'$.checkpoint_format')='agent-source-checkpoint/5'",&[]).unwrap(),1);
 }
 
 #[test]
@@ -1146,4 +1146,34 @@ fn codex_session_takes_its_thread_name_from_the_session_index() {
     w.save(&c);
     w.sync();
     assert_eq!(w.strings("SELECT COALESCE(title,'') FROM threads WHERE kind='agent_session'"), ["SYNTHETIC renamed thread"]);
+}
+
+#[test]
+fn agent_transcripts_use_retention_and_require_persistence_consent() {
+    for agent in ["codex", "claude_code"] {
+        let w=World::new();
+        let mut consent=w.consent(agent);
+        consent.activity=false;
+        w.save(&consent);
+        let mut reply=msg(agent,4,"synthetic-old-assistant","assistant",json!("SYNTHETIC a sufficiently long answer with an expired suffix"));
+        reply["timestamp"]=json!(chrono::DateTime::from_timestamp_millis(NOW-31*86_400_000).unwrap().to_rfc3339());
+        w.write(agent,&[header(agent),reply]);
+        let reference=format!("agent:{agent}:synthetic-session");
+        let live=w.call(agent,"read",Some(&reference)).unwrap();
+        let messages=live["messages"].as_array().unwrap();
+        assert_eq!(messages.len(),1,"{live}");
+        assert_eq!(messages[0]["summaryOnly"],true);
+        assert!(!messages[0]["text"].as_str().unwrap().contains("expired suffix"));
+        w.sync();
+        assert_eq!(w.count("SELECT count(*) FROM agent_chat_summaries"),0);
+        consent.activity=true;
+        w.save(&consent);
+        w.sync();
+        assert_eq!(w.count("SELECT count(*) FROM agent_chat_summaries"),1);
+        fs::remove_file(w.path(agent)).unwrap();
+        assert_eq!(w.call(agent,"read",Some(&reference)).unwrap()["messages"][0]["stored"],true);
+        consent.activity=false;
+        w.save(&consent);
+        assert!(w.call(agent,"read",Some(&reference)).is_err());
+    }
 }
