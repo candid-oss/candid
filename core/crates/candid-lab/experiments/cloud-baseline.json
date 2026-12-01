@@ -5,6 +5,7 @@
   },
   "upstream": "https://api.siliconflow.cn/v1",
   "token_file": "siliconflow.token",
+  "offline": true,
   "remote": true,
   "limit_usd": 1.0,
   "roles": {

@@ -39,6 +39,8 @@ Progress and successful input IDs are persisted per source and pass. Successful 
 - Batch validation rechecks the attempt, lease, authorization fingerprint, frozen inputs including uncited material, object revisions, and protections. Proposals may cite permitted frozen references or observations staged earlier in the same batch. Block links require the exact block revision and citation. Thread splits and merges reject missing endpoints and cycles. C1 entries and supporting observations require self-note references. The persistence adapter supplies provenance, object scope, sensitive data policy, and witness authority.
 - Entry Markdown contains the agreed header and a citation for each sentence. The core derives affected objects from actual changes and writes a change note only for a changed batch. The successful receipt keeps the completion request fingerprint for replay and conflict detection.
 
+- The core can issue one contextual question per seven days on an explicit floating panel expansion. Its answer transaction rechecks the live rule, caller, evidence revisions, deadline, offered version, and option ID. The workflow receipt records the version and selected option. Skip closes the offer without a self-note.
+
 <a id="code"></a>
 
 ## 5. Implementation
@@ -50,6 +52,7 @@ Progress and successful input IDs are persisted per source and pass. Successful 
 | CLI backup and restore | [Migration commands](../../core/crates/candid-cli/src/migrate.rs) | [CLI archives](../../core/crates/candid-cli/tests/migrate.rs) |
 | Candidates, read and write types, and batch validation | [Memory rules](../../core/crates/candid-store/src/memory_rules/mod.rs) | [Synthetic rules tests](../../core/crates/candid-store/tests/memory_rules.rs) |
 | Recent window and cold-start phases | [Cold start](../../core/crates/candid-store/src/memory_coldstart.rs) | Daylight saving and phase tests in the same file |
+| Contextual question offer and answer transaction | [Question core](../../core/crates/candid-store/src/memory_store/questions.rs) | [Synthetic question cases](../../core/crates/candid-store/tests/context_questions.rs) |
 
 <a id="open"></a>
 
@@ -59,6 +62,7 @@ Progress and successful input IDs are persisted per source and pass. Successful 
 |---|---|---|
 | Scheduled runs and public entry points | Not implemented | I2 connects the job, runtime, power gate, and usage ledger. I4 connects identity, recipes, pagination, and audit for local and public queries. [Handoff](../plans/memory-rules-handoff.md#interfaces) |
 | Complete feedback and retrieval | Partially implemented | The core supports notes, corrections, denials, reader limits, and undo by object revision. Field-level undo, controlled history, configurable promotion, and file reclamation within retention jobs remain open. [Roadmap](../roadmap.md#memory-publication) |
+| Production contextual question | Not implemented | A grounded rule and delivery binding are pending. [Handoff](../plans/context-tools-integration.md#context-questions) |
 
 <a id="sources"></a>
 

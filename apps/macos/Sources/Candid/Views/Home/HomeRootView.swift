@@ -34,18 +34,19 @@ struct HomeRootView: View {
     @ViewState private var overlayID: String?
     @ViewState private var contextDay = Date()
     @ViewState private var contextThread: String?
+    @ViewState private var contextBlock: String?
     @ViewState private var contextEntry: String?
     @ViewState private var contextReview: ContextReviewRoute?
     @ViewState private var showingContextProfile = false
     @ViewState private var contextSettingsRoute: String?
     private let contextPreview = ContextPreview.shared
+    private var contextSource: ContextSurfaceSource? { ContextSurfaceSource(assistant: assistant, preview: contextPreview) }
 
     private struct ContextReviewRoute {
         let reference: ContextRef
         let time: Date
         let origin: HomePage
         let access: ContextEvidenceAccess
-        let live: Bool
         let returnToFloating: Bool
     }
     /// Development reference (`--design-specimen`): adds a chrome button for the design specimen.
@@ -58,9 +59,12 @@ struct HomeRootView: View {
     }
     /// The floating ball also shows on demo data when asked (`--mock --floating-ball`), to try it without capture.
     private var enablesFloatingBall: Bool {
-        enablesQuickControls || (session.isDemo && ProcessInfo.processInfo.arguments.contains("--floating-ball"))
+        enablesQuickControls || forcesFloatingBall
     }
-    private var forcesFloatingBall: Bool { session.isDemo && ProcessInfo.processInfo.arguments.contains("--floating-ball") }
+    private var forcesFloatingBall: Bool {
+        let arguments = ProcessInfo.processInfo.arguments
+        return (session.isDemo || arguments.contains("--qa-snapshot-dir")) && arguments.contains("--floating-ball")
+    }
     /// Today and the floating ball share one conversation.
     private var assistant: FloatingAssistant { FloatingAssistant.shared(session: session, media: media) }
 
@@ -101,6 +105,9 @@ struct HomeRootView: View {
             }
             if destination != .aboutMe { showingContextProfile = false }
             if destination != .settings { contextSettingsRoute = nil }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: ModelSettingsModel.configChanged)) { _ in
+            if !session.isDemo { assistant.contextModels.reload() }
         }
         .onChange(of: floating) { _, value in
             if enablesFloatingBall { FloatingControl.shared.setVisible(value || forcesFloatingBall, session: session, media: media) }
@@ -156,18 +163,18 @@ struct HomeRootView: View {
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .candidContextThread)) { note in
-            guard session.isDemo, let id = note.object as? String else { return }
+            guard let id = note.object as? String else { return }
             contextThread = id
             page = .today
             raiseMainWindow()
         }
         .onReceive(NotificationCenter.default.publisher(for: .candidContextSettings)) { note in
-            guard session.isDemo, let route = note.object as? String else { return }
+            guard let route = note.object as? String else { return }
             openContextSettings(route)
         }
         .onReceive(NotificationCenter.default.publisher(for: .candidContextEvidence)) { note in
-            guard session.isDemo, let record = note.object as? ContextEvidenceRecord else { return }
-            openContextEvidence(record)
+            guard let record = note.object as? ContextEvidenceRecord else { return }
+            openContextEvidence(record, returnToFloating: true)
             raiseMainWindow()
         }
         .onReceive(NotificationCenter.default.publisher(for: .candidActionError)) { actionError = $0.object as? String }
@@ -192,6 +199,7 @@ struct HomeRootView: View {
             contextPreview.select(scenario)
             contextDay = contextPreview.day
             contextThread = nil
+            contextBlock = nil
             contextEntry = nil
             contextReview = nil
             showingContextProfile = false
@@ -208,21 +216,28 @@ struct HomeRootView: View {
         case "page specimen": page = .specimen
         case "ball summon" where enablesFloatingBall:
             FloatingControl.shared.toggleFromShortcut(session: session, media: media)
-        case "ball open" where contextPreview.canDrive && enablesFloatingBall: FloatingControl.shared.openPanel()
-        case "ball close" where contextPreview.canDrive: FloatingControl.shared.closePanel()
-        case "context review back" where contextPreview.canDrive: returnFromContextEvidence()
+        case "ball open" where (contextPreview.canDrive || ContextPreview.canDriveLive) && enablesFloatingBall: FloatingControl.shared.openPanel()
+        case "ball close" where contextPreview.canDrive || ContextPreview.canDriveLive: FloatingControl.shared.closePanel()
+        case "context review back" where contextPreview.canDrive || ContextPreview.canDriveLive: returnFromContextEvidence()
         case "context profile" where contextPreview.canDrive: page = .aboutMe; showingContextProfile = true
         case "context about entry" where contextPreview.canDrive:
             page = .aboutMe; showingContextProfile = false; contextEntry = ContextSamples.entryID
         case "context status" where contextPreview.canDrive: snapshotContextStatus()
+        case "context status" where ContextPreview.canDriveLive: snapshotLiveContextStatus()
         case "search": session.searchText = ""; openReviewTimeline()
         default:
             if line.hasPrefix("search ") { session.searchText = String(line.dropFirst(7)); openReviewTimeline() }
+            if ContextPreview.canDriveLive, line.hasPrefix("context day "),
+               let date = ContextDates.date(String(line.dropFirst("context day ".count))) {
+                contextThread = nil
+                contextDay = date
+                page = .today
+            }
         }
     }
 
     private func snapshotContextStatus() {
-        let samples = contextPreview.samples
+        guard let samples = contextPreview.samples else { return }
         let route = String(describing: page)
         let isRecording = session.isRecording
         let organizationEnabled = OrganizationControl.shared.enabled
@@ -242,6 +257,26 @@ struct HomeRootView: View {
                 "entry_line": entries?.items.first?.line as Any? ?? NSNull(),
                 "entry_audience": entries?.items.first?.audience.rawValue as Any? ?? NSNull(),
                 "questions": attention?.items.count as Any? ?? NSNull()
+            ])
+        }
+    }
+
+    private func snapshotLiveContextStatus() {
+        guard let source = contextSource else { return }
+        let activePage = String(describing: page)
+        let ref = contextReview?.reference
+        let date = ContextDates.key(contextDay)
+        let ballOpen = assistant.expanded
+        Task {
+            let entries = try? await source.channel.read(.aboutMe())
+            let blocks = try? await source.channel.read(.dayBlocks(date))
+            let prompts = try? await source.channel.readIfPublished(.attention)
+            let referenceAvailable = if let ref { (try? await source.evidence.resolve(ref)) != nil } else { false }
+            QASnapshot.writeContextStatus([
+                "page": activePage, "qa_source": "core", "recording": session.isRecording,
+                "model_configured": source.modelConfigured, "ball_open": ballOpen,
+                "blocks": blocks?.items.count as Any? ?? NSNull(), "entries": entries?.items.count as Any? ?? NSNull(),
+                "prompts_available": prompts != nil, "reference_open": ref != nil, "reference_available": referenceAvailable
             ])
         }
     }
@@ -323,43 +358,46 @@ struct HomeRootView: View {
     }
 
     private var todayContext: ContextTodayView? {
-        guard session.isDemo, contextPreview.enabled else { return nil }
-        let samples = contextPreview.samples
-        return ContextTodayView(channel: samples.channel, evidence: samples.evidence, day: $contextDay,
-                                todayKey: contextPreview.todayKey, modelConfigured: samples.scenario.modelConfigured,
-                                recordingStarted: session.isRecording || samples.scenario.recordingStarted,
-                                revision: contextPreview.revision, openModel: { openContextSettings("ai") },
+        guard let source = contextSource else { return nil }
+        return ContextTodayView(channel: source.channel, evidence: source.evidence, day: $contextDay,
+                                todayKey: source.todayKey, modelConfigured: source.modelConfigured,
+                                recordingStarted: source.recordingStarted, revision: source.revision,
+                                openModel: { openContextSettings("ai") },
                                 openSources: { openContextSettings("capture") }, startRecording: OnboardingLinks.showGuide,
-                                openReview: openContextEvidence, openAbout: { id in contextEntry = id; page = .aboutMe },
-                                requestedThread: contextThread)
+                                openReview: { openContextEvidence($0) }, openAbout: { id in contextEntry = id; page = .aboutMe },
+                                requestedThread: contextThread, previewIdentity: source.previewIdentity,
+                                currentDayFallback: session.isDemo ? nil : AnyView(AITodayColumn(model: assistant.ai)),
+                                selectedBlock: $contextBlock)
     }
 
     @ViewBuilder private var aboutMe: some View {
-        if session.isDemo, contextPreview.enabled {
-            let samples = contextPreview.samples
+        if let source = contextSource {
             Group {
-                if showingContextProfile {
-                    ContextCollaborationView(channel: samples.channel, allowsInstallation: false) { showingContextProfile = false }
+                if showingContextProfile, source.previewIdentity != nil {
+                    ContextCollaborationView(channel: source.channel, allowsInstallation: false) { showingContextProfile = false }
                 } else {
-                    ContextAboutView(channel: samples.channel, evidence: samples.evidence,
-                                     modelConfigured: samples.scenario.modelConfigured, revision: contextPreview.revision,
+                    ContextAboutView(channel: source.channel, evidence: source.evidence,
+                                     modelConfigured: source.modelConfigured, revision: source.revision,
                                      requestedEntry: contextEntry, openModel: { openContextSettings("ai") },
                                      openSources: { openContextSettings("capture") }, openReview: { record, id in
                                          contextEntry = id
                                          openContextEvidence(record)
-                                     }, openProfile: { showingContextProfile = true })
+                                     }, openProfile: source.previewIdentity == nil ? nil : { showingContextProfile = true })
                 }
             }
             .padding(.top, 62)
-        } else {
+        } else if session.isDemo {
             AboutMePlaceholder()
+        } else if case .failed(let problem) = TimelineService.shared.phase {
+            AboutMePlaceholder(problem: problem)
+        } else {
+            AboutMePlaceholder(loading: true)
         }
     }
 
     private var reviewEvidence: ContextReviewEvidenceView? {
         guard let route = contextReview else { return nil }
         return ContextReviewEvidenceView(ref: route.reference, evidence: route.access,
-                                         revision: route.live ? TimelineService.shared.dataVersion : 0,
                                          returnToOrigin: returnFromContextEvidence)
     }
 
@@ -369,24 +407,24 @@ struct HomeRootView: View {
         raiseMainWindow()
     }
 
-    private func openContextEvidence(_ record: ContextEvidenceRecord) {
-        guard session.isDemo else { return }
-        routeEvidence(record, access: contextPreview.samples.evidence, live: false)
+    private func openContextEvidence(_ record: ContextEvidenceRecord, returnToFloating: Bool = false) {
+        guard let source = contextSource else { return }
+        routeEvidence(record, access: source.evidence, returnToFloating: returnToFloating)
     }
 
     private func openConversationEvidence(_ record: ContextEvidenceRecord, _ access: ContextEvidenceAccess) {
         let returnToFloating = assistant.expanded
         FloatingControl.shared.closePanel()
-        routeEvidence(record, access: access, live: true, returnToFloating: returnToFloating)
+        routeEvidence(record, access: access, returnToFloating: returnToFloating)
         raiseMainWindow()
     }
 
-    private func routeEvidence(_ record: ContextEvidenceRecord, access: ContextEvidenceAccess, live: Bool,
+    private func routeEvidence(_ record: ContextEvidenceRecord, access: ContextEvidenceAccess,
                                returnToFloating: Bool = false) {
         let origin = page
         openReviewTimeline(at: record.time, retainingEvidence: true)
         contextReview = ContextReviewRoute(reference: record.ref, time: record.time, origin: origin, access: access,
-                                           live: live, returnToFloating: returnToFloating)
+                                           returnToFloating: returnToFloating)
     }
 
     private func returnFromContextEvidence() {

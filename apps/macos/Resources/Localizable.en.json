@@ -2636,5 +2636,12 @@
  "关闭后继续记录，自动整理等你再次开启。你仍可手动处理。": "Recording continues while automatic organization waits for you to turn it back on. You can still start processing manually.",
  "无法读取自动整理状态。": "Could not read the automatic organization setting.",
  "无法确认已保存自动整理设置。": "Could not confirm that the automatic organization setting was saved.",
- "未能暂停自动整理，请重试。": "Could not pause automatic organization. Try again."
+ "未能暂停自动整理，请重试。": "Could not pause automatic organization. Try again.",
+ "加载整理进度失败": "Could not load organization progress.",
+ "等待开启自动整理": "Waiting for automatic organization to resume.",
+ "跨来源块": "Activity Blocks",
+ "观察": "Observation",
+ "提示尚未可用": "Prompts are not available yet.",
+ "等待整理结果": "Waiting for organized results.",
+ "自述": "Personal Note"
 }

@@ -9,7 +9,7 @@ struct ContextFloatingView: View {
     let channel: ContextChannel
     let evidence: ContextEvidenceAccess
     let recordingStarted: Bool
-    var modelConfigured = true
+    var modelConfigured: Bool? = true
     var revision = 0
     var openModel: (() -> Void)?
     var openSources: (() -> Void)?
@@ -18,7 +18,7 @@ struct ContextFloatingView: View {
     var openReview: ((ContextEvidenceRecord) -> Void)?
     var showsNote = true
 
-    @ViewState private var current = ContextLoad<ContextNow>()
+    @ViewState private var current = ContextLoad<ContextNow?>()
     @ViewState private var retry = 0
     @ViewState private var showingAttention = false
     @ViewState private var noting = false
@@ -28,14 +28,18 @@ struct ContextFloatingView: View {
             switch current.phase {
             case .loading: ProgressView().controlSize(.small)
             case .failed: ContextFeedback(text: L("加载此刻失败"), actionTitle: L("重试")) { retry += 1 }
-            case .loaded(let now): summary(now)
+            case .loaded(let now?): summary(now)
+            case .loaded(nil):
+                if !recordingStarted, let startRecording {
+                    ContextFeedback(text: L("未开始记录"), actionTitle: L("开始记录"), action: startRecording)
+                }
             }
-            if !modelConfigured, let openModel {
+            if modelConfigured == false, let openModel {
                 ContextFeedback(text: L("尚未配置模型"), actionTitle: L("设置模型"), action: openModel)
             }
             DisclosureRow(L("提示"), isExpanded: $showingAttention) {
                 if showingAttention {
-                    ContextAttentionView(channel: channel, evidence: evidence, openReview: openReview) {
+                    ContextAttentionView(channel: channel, evidence: evidence, openReview: openReview, revision: revision) {
                         showingAttention = false
                     }
                 }
@@ -49,10 +53,9 @@ struct ContextFloatingView: View {
             }
         }
         .environment(\.locale, Locale(identifier: Localization.language.rawValue))
-        .task(id: retry) { await reload() }
-        .onChange(of: revision) { retry += 1 }
+        .task(id: [revision, retry]) { await reload(preservingCurrent: current.value != nil) }
         .onReceive(NotificationCenter.default.publisher(for: QASnapshot.command)) { note in
-            if ContextPreview.shared.canDrive, note.object as? String == "ball question" { showingAttention = true }
+            if ContextPreview.shared.canDrive || ContextPreview.canDriveLive, note.object as? String == "ball question" { showingAttention = true }
         }
     }
 
@@ -82,7 +85,7 @@ struct ContextFloatingView: View {
     }
 
     private func reload(preservingCurrent: Bool = false) async {
-        await current.load(preservingCurrent: preservingCurrent) { try await channel.read(.now) }
+        await current.load(preservingCurrent: preservingCurrent) { try await channel.readIfPublished(.now) }
     }
 }
 
@@ -92,15 +95,15 @@ struct FloatingContextContent: View {
     let assistant: FloatingAssistant
     private let preview = ContextPreview.shared
 
-    var isAvailable: Bool { assistant.expanded && assistant.session.isDemo && preview.enabled }
+    var isAvailable: Bool {
+        assistant.expanded && (assistant.session.isDemo ? preview.enabled : TimelineService.shared.channel != nil)
+    }
 
     var body: some View {
-        if isAvailable {
-            let samples = preview.samples
-            ContextFloatingView(channel: samples.channel, evidence: samples.evidence,
-                                recordingStarted: assistant.session.isRecording || samples.scenario.recordingStarted,
-                                modelConfigured: samples.scenario.modelConfigured,
-                                revision: preview.revision, openModel: { route(.candidContextSettings, "ai") },
+        if isAvailable, let source = ContextSurfaceSource(assistant: assistant, preview: preview) {
+            ContextFloatingView(channel: source.channel, evidence: source.evidence,
+                                recordingStarted: source.recordingStarted, modelConfigured: source.modelConfigured,
+                                revision: source.revision, openModel: { route(.candidContextSettings, "ai") },
                                 openSources: { route(.candidContextSettings, "capture") },
                                 startRecording: {
                                     FloatingControl.shared.closePanel()
@@ -108,7 +111,7 @@ struct FloatingContextContent: View {
                                 },
                                 openThread: { route(.candidContextThread, $0) },
                                 openReview: { route(.candidContextEvidence, $0) }, showsNote: false)
-                .id(preview.revision)
+                .id(source.previewIdentity)
         }
     }
 
@@ -143,9 +146,10 @@ struct ContextAttentionView: View {
     let channel: ContextChannel
     let evidence: ContextEvidenceAccess
     let openReview: ((ContextEvidenceRecord) -> Void)?
+    var revision = 0
     let close: () -> Void
 
-    @ViewState private var result = ContextLoad<ContextPage<ContextAttention>>()
+    @ViewState private var result = ContextLoad<ContextPage<ContextAttention>?>()
     @ViewState private var mutation = ContextMutation()
     @ViewState private var retry = 0
 
@@ -155,17 +159,18 @@ struct ContextAttentionView: View {
                 switch result.phase {
                 case .loading: ProgressView().controlSize(.small)
                 case .failed: ContextFeedback(text: L("加载提示失败"), actionTitle: L("重试")) { retry += 1 }
-                case .loaded(let page):
+                case .loaded(let page?):
                     if let item = page.items.first { prompt(item) }
                     else { ContextFeedback(text: L("暂无提示")) }
+                case .loaded(nil): ContextFeedback(text: L("提示尚未可用"))
                 }
                 if mutation.failed { ContextFeedback(text: L("保存失败，请重试。")) }
             }
         }
-        .task(id: retry) { await reload() }
+        .task(id: [revision, retry]) { await reload() }
         .onReceive(NotificationCenter.default.publisher(for: QASnapshot.command)) { note in
             guard ContextPreview.shared.canDrive, let line = note.object as? String, line.hasPrefix("ball answer "),
-                  let item = result.value?.items.first, let version = item.questionVersion else { return }
+                  let item = (result.value ?? nil)?.items.first, let version = item.questionVersion else { return }
             let id = String(line.dropFirst("ball answer ".count))
             if item.options?.contains(where: { $0.id == id }) == true {
                 submit(.answer(question: item.id, version: version, choice: id))
@@ -197,7 +202,7 @@ struct ContextAttentionView: View {
     }
 
     private func reload() async {
-        await result.load(preservingCurrent: mutation.saving) { try await channel.read(.attention) }
+        await result.load(preservingCurrent: mutation.saving || result.value != nil) { try await channel.readIfPublished(.attention) }
     }
 
     private func submit(_ request: ContextWrite) {
@@ -212,7 +217,6 @@ struct ContextAttentionView: View {
 struct ContextReviewEvidenceView: View {
     let ref: ContextRef
     let evidence: ContextEvidenceAccess
-    var revision = 0
     var returnToOrigin: (() -> Void)?
 
     var body: some View {
@@ -221,7 +225,7 @@ struct ContextReviewEvidenceView: View {
                 if let returnToOrigin {
                     QuietButton(title: L("返回"), action: returnToOrigin)
                 }
-                ContextEvidenceList(refs: [ref], access: evidence).id(revision)
+                ContextEvidenceList(refs: [ref], access: evidence)
             }
         }
     }

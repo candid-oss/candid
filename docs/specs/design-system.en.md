@@ -36,6 +36,8 @@ An ordinary question in Today uses the selected local day as its default search 
 
 Settings → AI → Let Candid Organize shows the value confirmed by the core. If you choose Record Only for Now in the guide, Start Recording first pauses automatic organization. Continuing through the guide with a configured model keeps the library’s current setting. The app rereads the setting from the core after a failed save.
 
+The core provides activity blocks for the selected day and published threads and insights. While live deliveries are unavailable, Today shows the existing agenda and activity blocks, and the floating panel says its prompts are unavailable. Failed reads offer a retry. The app rereads evidence from the core using the reference’s revision, fingerprint and span. It shows the source as unavailable if access has changed or the exact revision can no longer be read.
+
 <a id="styles"></a>
 
 ## 3. Styles
@@ -181,7 +183,7 @@ Ordinary controls use neutral colors that adapt to light and dark mode. Sources,
 
 ## 12. Review timeline (multi-lane)
 
-The main window opens on Today. Its navigation is Today, Review, About Me, and Settings. Today places the conversation below the agenda and keeps the composer at the bottom. Review contains the multi-track timeline, media browsing and audio or image import. A media item can jump to its time on the timeline. About Me shows an empty state for insights. The understanding layer is not implemented.
+The main window opens on Today. Its navigation is Today, Review, About Me, and Settings. Today places the conversation below the agenda and keeps the composer at the bottom. Review contains the multi-track timeline, media browsing and audio or image import. A media item can jump to its time on the timeline. About Me reads published insights and their currently authorized sources from the core. With no insights, it shows an empty state or processing progress.
 
 The home timeline is several lanes on one time axis. Information order: the stage above answers "what is being done now", the lanes below answer "what happened this day", and the two share one playhead.
 

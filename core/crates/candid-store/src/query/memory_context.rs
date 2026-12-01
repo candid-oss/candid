@@ -373,7 +373,7 @@ impl TimelineStore {
         Ok(value)
     }
 
-    pub(super) fn context_refs<'a>(&self, refs: impl Iterator<Item = &'a EvidenceRef>) -> Result<Value> {
+    pub(crate) fn context_refs<'a>(&self, refs: impl Iterator<Item = &'a EvidenceRef>) -> Result<Value> {
         let refs: BTreeSet<_> = refs.collect();
         let mut numbered = BTreeMap::new();
         for reference in &refs {

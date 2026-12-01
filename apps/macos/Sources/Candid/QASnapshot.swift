@@ -89,7 +89,7 @@ import Foundation
     }
 
     static func writeContextStatus(_ fields: [String: Any]) {
-        guard ContextPreview.shared.canDrive, let directory,
+        guard ContextPreview.shared.canDrive || ContextPreview.canDriveLive, let directory,
               let data = try? JSONSerialization.data(withJSONObject: fields, options: [.prettyPrinted, .sortedKeys]) else { return }
         try? data.write(to: directory.appendingPathComponent("context-status.json"), options: .atomic)
     }

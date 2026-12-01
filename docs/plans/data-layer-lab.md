@@ -208,7 +208,7 @@ AI 默认只读整理层和理解层（原则不变）。实验把「整理好�
 
 ## 10. E2 云端基线
 
-用[开发档位](../../core/crates/candid-lab/experiments/cloud-baseline.json)跑冻结样本包 `base-1125` 的两个独立副本。截图摘录、活动块、人物判断和条目抽取都启用并允许远端。硅基流动的 `vision` 用 Qwen3-VL-8B-Instruct 单帧读取，`summary`、`episode` 和 `agent_chat` 用 DeepSeek-V3.2。视觉模型选用独立的 Instruct 版本，沿用历史实验的请求参数。密钥由 `candid-lab` 从本机实验目录加载，模型回复以完整请求为键留在本机缓存。
+在线实验在冻结样本包 `base-1125` 的两个独立副本上进行。当时截图摘录、活动块、人物判断和条目抽取都启用并允许远端。硅基流动的 `vision` 用 Qwen3-VL-8B-Instruct 单帧读取，`summary`、`episode` 和 `agent_chat` 用 DeepSeek-V3.2。视觉模型选用独立的 Instruct 版本，沿用历史实验的请求参数。密钥由 `candid-lab` 从本机实验目录加载，模型回复以完整请求为键留在本机缓存。现在[仓库示例](../../core/crates/candid-lab/experiments/cloud-baseline.json)开着 `offline`，缓存未命中直接记缺口。
 
 - 标准日为 2026-11-23。一周为 2026-11-18 至 2026-11-24，时区均为 UTC+8。一周配置从开发档位复制，只把 `window` 改为 `2026-11-18T00:00:00+08:00` 至 `2026-11-25T00:00:00+08:00`。两次运行各设独立的 `CANDID_RUN_DIR`。
 - 截图模型范围沿用上次标准日的微信和 QQ。活动块、人物和条目仍使用副本中符合各自规则的证据。标准日与上次使用同一份答案；上次是合帧，这次是单帧，差异同时包含配置和提示词的变化。

@@ -99,7 +99,82 @@ enum ContextDates {
         return formatter.string(from: date)
     }
 
+    static func date(_ key: String) -> Date? {
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = .autoupdatingCurrent
+        formatter.dateFormat = "yyyy-MM-dd"
+        guard let date = formatter.date(from: key), self.key(date) == key else { return nil }
+        return date
+    }
+
     static func timestamp(_ ms: Int64) -> Date {
         Date(timeIntervalSince1970: Double(ms) / 1_000)
+    }
+}
+
+enum ContextDayProjection: Sendable {
+    case published(ContextToday)
+    case blocks(date: String, ContextPage<ContextBlock>)
+}
+
+extension ContextChannel {
+    /// A staged core reports an unpublished operation with a specific error. Other failures still reach the view.
+    func readIfPublished<Response>(_ request: ContextRead<Response>) async throws -> Response? {
+        do { return try await read(request) }
+        catch CoreError.service(404, "unknown_tool", _) { return nil }
+    }
+
+    func dayProjection(_ date: String, blockCursor: String? = nil) async throws -> ContextDayProjection {
+        if let today = try await readIfPublished(.today(date)) {
+            guard today.date == date else { throw CoreError.badResponse }
+            return .published(today)
+        }
+        return .blocks(date: date, try await read(.dayBlocks(date, cursor: blockCursor)))
+    }
+}
+
+/// Both the main window and the floating panel use the active App channel and exact permission checks.
+@MainActor struct ContextSurfaceSource {
+    let channel: ContextChannel
+    let evidence: ContextEvidenceAccess
+    let modelConfigured: Bool
+    let recordingStarted: Bool
+    let revision: Int
+    let todayKey: String
+    let previewIdentity: Int?
+
+    init?(assistant: FloatingAssistant, preview: ContextPreview) {
+        if assistant.session.isDemo {
+            guard let samples = preview.samples else { return nil }
+            channel = samples.channel
+            evidence = samples.evidence
+            modelConfigured = samples.scenario.modelConfigured
+            recordingStarted = assistant.session.isRecording || samples.scenario.recordingStarted
+            revision = preview.revision
+            todayKey = preview.todayKey
+            previewIdentity = preview.revision
+        } else {
+            let service = TimelineService.shared
+            guard let local = service.channel else { return nil }
+            channel = local.context
+            evidence = .versioned(via: local.context)
+            modelConfigured = assistant.contextModels.hasConnectedTextModel
+            recordingStarted = assistant.session.isRecording || service.events > 0
+                || UserDefaults.standard.bool(forKey: OnboardingModel.doneKey)
+            revision = service.jobsVersion
+            todayKey = ContextDates.key(Date())
+            previewIdentity = nil
+        }
+    }
+}
+
+extension ModelSettingsModel {
+    var hasConnectedTextModel: Bool {
+        config.providers.contains { provider in
+            provider.enabled && config.models(of: provider.providerID).contains { $0.modalities.contains("text") }
+                && (provider.secretRef == nil || keyPresent.contains(provider.providerID))
+        }
     }
 }

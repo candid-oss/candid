@@ -183,14 +183,14 @@ C 阶段（并行实现）
 
 ### 5.2 模型服务与密钥
 
-开发与验证阶段统一用硅基流动（[决定流水](../decisions/log.md) 2026-12-02）。核心内部的固定流程直接调模型接口，不经过任何 agent。
+硅基流动是已完成的标准日基线使用的服务商。该配置留作结果对照，当前开发和验收使用合成数据与本地缓存，见 [E2 云端基线](#e2-cloud-baseline)。核心内部的固定流程直接调模型接口，不经过任何 agent。
 
 | 项 | 值 |
 |---|---|
 | 服务商 | 硅基流动，接口 `openai-chat`，地址 `https://api.siliconflow.cn/v1` |
 | 读截图（`vision`） | `Qwen/Qwen3-VL-8B-Instruct`：单帧、关 thinking。实验里单帧最好；30B 啰嗦且尾延迟会超时，32B 召回更低，三帧合并对 8B 是负优化（[数据层对照实验](data-layer-lab.md)） |
 | 整理与认识（`summary`，活动块的 `episode`） | `deepseek-ai/DeepSeek-V3.2`：实验里条目抽取抽对，9B 漏抽 |
-| 对话与写作（`agent_chat`） | 先同样用 `deepseek-ai/DeepSeek-V3.2`（未实测），跑基线时比较 |
+| 对话与写作（`agent_chat`） | 开发档位预设 `deepseek-ai/DeepSeek-V3.2`，本轮标准日基线未测 |
 
 **密钥不进仓库。** 仓库规则禁止提交密钥，这里只写它在哪、怎么用：
 
@@ -444,7 +444,7 @@ C 阶段（并行实现）
 | D2 界面设计 | `codex/surfaces-design` | [设计稿](surfaces-design.md)已合并，已纳入 C1 |
 | D3 AI 任务设计 | `codex/ai-tasks-design` | [设计稿](ai-tasks-design.md)已合并，已纳入 C1 |
 | E1 链路稳健性 | `codex/pipeline-robust` | 已合并，Rust 与契约检查通过，设置接线由 E3 完成 |
-| E2 云端基线 | `codex/cloud-baseline` | 标准日云端基线已完成；一周云端回放已停止。保留已有结果，补做合成测试和离线缓存对照 |
+| E2 云端基线 | `codex/cloud-baseline` | [标准日结果和中断记录](data-layer-lab.md#cloud-baseline)已合并。一周云端回放已停止。合成验收通过，标准日离线对照报告已有缓存覆盖，未完成 E7 处理组对照 |
 | E3 设置与引导 | `codex/settings-onboarding` | 已合并。项目文件夹、金额上限、链路账和日历接线已复验，完整回填等 C 阶段 |
 | E4 主窗口与入口 | `codex/home-entries` | 已合并，构建、Swift 与中文浅色和英文深色演示通过 |
 | E5 项目文件夹 | `codex/project-folders` | 已合并至表结构 v14，主分支复验通过，设置接线由 E3 完成 |
@@ -457,7 +457,7 @@ C 阶段（并行实现）
 | I1b 事、观察、认识与发布 | `codex/memory-publication` | v17 已合并并通过主分支检查，覆盖升级、原子发布和备份恢复。标准日副本从原出处读回三条新观察 |
 | I2 AI 任务与运行时 | `codex/memory-runtime`、`codex/pi-memory-run` | 组织开关核心已合并。实际 Pi 通过七个合成场景，正在接 v17 生产批次和交付物 |
 | I3 新界面 | `codex/context-ui` | 组织开关、引导及对话上下文已合并。中文浅色、英文深色的合成界面和原生引导复验通过，继续接生产投影 |
-| I4 对外接口 | `codex/context-tools` | `day_blocks` 已合并，App、Pi、MCP 和 CLI 沿同一权限投影，保留来源修订指纹。继续接 v17 正式读写 |
+| I4 对外接口 | `codex/context-tools` | 已合并活动块、v17 的事和认识、冷启动、精确出处与用户反馈。通过 App、Pi、MCP 和 CLI 的权限及契约检查，包含撤权续页和引用失效。交付类投影随 I2 接入，情境选择题验证待合并 |
 | U1 简洁单色主题 | `codex/monochrome-ui` | 悬浮球和单色默认外观已合并并复验。设置侧栏、顶栏和正文的底色修正通过主分支检查和隔离窗口验收 |
 
 <a id="decisions"></a>

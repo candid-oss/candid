@@ -13,6 +13,7 @@
 
 | 日期 | 决定 | 理由（一两句） | 落在 |
 |---|---|---|---|
+| 2026-12-02 | Windows 界面优先考虑 Flutter，Avalonia 作为对照；先用同样三个页面在 Mac 上并排对照两者和现有 SwiftUI 版，再定 Windows 用哪个、Mac 是否也改用同一套界面。取代同日「Windows 界面先用 Avalonia」一条。 | 主人想要 Mac 原生质感，又担心维护两套界面太复杂。Flutter 一套界面能覆盖 Mac、Windows 和以后的手机，是全平台统一时最合适的选项；用对照的结果来定，比凭印象选可靠。 | [Windows 界面与系统接入](../plans/windows-platform-v1.md#cleanup) · [架构总图](../architecture.md#platforms) |
 | 2026-12-02 | 停止改版验收使用云端模型批量回放历史资料。保留已有的标准日结果，后续验收使用合成数据和本地缓存，缓存未命中记为缺口。 | 主人叫停一周回放。本轮不以一周云端结果作为改版完成条件。 | [E2 云端基线](../plans/respec-v2.md#e2-cloud-baseline) |
 | 2026-12-02 | Windows 界面先用 Avalonia（C#）：页面状态与逻辑、系统接入都是不引用界面框架的 C# 代码，页面层可换。真机验收时手感不对，只把页面层换成 WinUI 3。Windows 本机语音另立计划，候选为 CPU 上的 sherpa-onnx，云端作可选来源。 | agent 平时在 Mac 上开发，Avalonia 能在 Mac 上编译、运行和测试；C# 调 Windows 系统接口最方便。主人最后用真机或虚拟机验收。sglang-omni 依赖 MLX 或 N 卡，不适合 Windows。补上 ADR-024 里「Windows 界面未定」一项。 | [Windows 界面与系统接入](../plans/windows-platform-v1.md) · [Windows 本机语音](../plans/windows-voice-v1.md) · [架构总图](../architecture.md#platforms) |
 | 2026-12-02 | 设置的顶栏、侧栏和正文在纯色主题下共用底色。侧栏的竖分隔线从内容区开始，选中态沿用中性色。 | 消除顶栏下灰底骤变。自选底色时也连续，侧栏仍易扫读。 | [界面规范](../specs/design-system.md#styles) |

@@ -30,6 +30,13 @@ public struct ContextRead<Response: Decodable & Sendable>: Encodable, Sendable {
         return request
     }
 
+    public static func dayBlocks(_ date: String, cursor: String? = nil) -> Self where Response == ContextPage<ContextBlock> {
+        var request = Self(action: "day_blocks")
+        request.date = date
+        request.cursor = cursor
+        return request
+    }
+
     public static func workThread(_ id: String) -> Self where Response == ContextThread {
         var request = Self(action: "work_thread")
         request.id = id

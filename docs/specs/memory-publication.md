@@ -39,6 +39,8 @@
 - 发布校验整批复验尝试、租约、授权指纹、含未引用材料的冻结输入、对象版本与保护状态。候选只能使用冻结的获准引用或本批更早已暂存的观察，块链接重验具体修订和引用，事的分叉、合并拒绝悬空或循环。C1 的认识及其观察只接受自述出处。具体出处、目标范围、敏感属性与自述权威由核心的持久化适配提供。
 - 认识 Markdown 写规则约定的文件头，一句话和段落各句带引用。核心比对实际变化后确定要写的对象，只有变化时需要变更说明。成功回执保存完成请求指纹，重试据此重放或拒绝冲突。
 
+- 情境选择题在悬浮球明确展开时至多七天发一道。答题事务同时复验当前规则、访问身份、出处修订、期限、已展示的版本和选项。工作流回执记录版本和所选编号。略过结束本次问题，且不写自述。
+
 <a id="code"></a>
 
 ## 5. 实现位置
@@ -50,6 +52,7 @@
 | CLI 备份与恢复 | [迁移命令](../../core/crates/candid-cli/src/migrate.rs) | [CLI 归档](../../core/crates/candid-cli/tests/migrate.rs) |
 | 候选、读写类型和批次校验 | [记忆规则](../../core/crates/candid-store/src/memory_rules/mod.rs) | [合成规则测试](../../core/crates/candid-store/tests/memory_rules.rs) |
 | 冷启动近期窗口和阶段 | [冷启动](../../core/crates/candid-store/src/memory_coldstart.rs) | 同文件内的夏令时及阶段测试 |
+| 情境选择题领取与答题事务 | [选择题核心](../../core/crates/candid-store/src/memory_store/questions.rs) | [选择题合成用例](../../core/crates/candid-store/tests/context_questions.rs) |
 
 <a id="open"></a>
 
@@ -59,6 +62,7 @@
 |---|---|---|
 | 自动记忆运行与公开入口 | 未实现 | I2 接作业、运行时、功耗与使用账。I4 接本机及公开查询的身份、配方、分页和审计。 [交接](../plans/memory-rules-handoff.md#interfaces) |
 | 完整反馈与检索 | 部分实现 | 核心支持自述、纠正、否认、读者范围和按对象修订撤销。字段级部分撤销、受控历史读、配置分层的条目晋升与保留任务的文件回收仍待接入。 [待办](../roadmap.md#memory-publication) |
+| 生产情境选择题 | 未实现 | 待接真实触发规则和交付入口。 [交接](../plans/context-tools-integration.md#context-questions) |
 
 <a id="sources"></a>
 

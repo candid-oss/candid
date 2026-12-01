@@ -16,6 +16,7 @@ actor ContextSamples {
     static let commitment = "synthetic-commitment"
     static let question = "synthetic-question"
     static let refID = "msg:synthetic"
+    static let refFingerprint = "candid-synthetic-fingerprint"
     static let rawRecordID = "synthetic-context-evidence"
     static let entryID = "A2"
     static let threadID = "thread:synthetic"
@@ -65,7 +66,8 @@ actor ContextSamples {
 
     func evidenceRecord(_ ref: ContextRef) -> ContextEvidenceRecord? {
         defer { completedReads.insert("evidence") }
-        guard ref.id == Self.refID, ref.revision == 1 else { return nil }
+        guard ref.id == Self.refID, ref.kind == "message", ref.revision == 1,
+              ref.revisionFingerprint == Self.refFingerprint, ref.span?.start == 0, ref.span?.end == 14 else { return nil }
         return ContextEvidenceRecord(ref: ref, source: "mail", title: Self.demoTitle,
                                      excerpt: Self.demoExcerpt,
                                      time: evidenceTime,
@@ -126,7 +128,8 @@ actor ContextSamples {
     }
 
     private var ref: [String: Any] {
-        ["id": Self.refID, "kind": "message", "revision": 1, "span": ["start": 0, "end": 14]]
+        ["id": Self.refID, "kind": "message", "revision": 1,
+         "revision_fingerprint": Self.refFingerprint, "span": ["start": 0, "end": 14]]
     }
 
     private var thread: [String: Any] {
