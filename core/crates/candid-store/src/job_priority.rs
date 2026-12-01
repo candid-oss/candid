@@ -30,6 +30,8 @@ pub enum Runner {
     App,
     /// An event from a consented file connector.
     Connector,
+    /// Local maintenance driven by a deadline or by writes.
+    Maintenance,
     /// Pi runs it after claiming it from the automation queue.
     Agent,
 }
@@ -76,6 +78,7 @@ pub const JOB_CLASSES: &[JobClass] = &[
     // Screenshot analysis or OCR through the 「图像理解」/「文字识别」 role's model.
     app("app.vision", Cost::ByModel),
     app("app.calendar_sync", Cost::Light),
+    JobClass { kind: "ai_chat.retention", priority: 3, max_age_ms: None, cost: Cost::Light, runner: Runner::Maintenance },
     JobClass { kind: "connector.project_scan", priority: 3, max_age_ms: None, cost: Cost::Light, runner: Runner::Connector },
 ];
 

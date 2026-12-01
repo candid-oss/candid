@@ -96,8 +96,8 @@ struct PiInstall: Sendable {
 
     /// The command line: RPC mode, no built-in tools, no other extensions, skills, templates, themes, context files,
     /// MCP or project trust; only our extension, our system prompt and our provider.
-    func arguments(sessions: URL) -> [String] {
-        [cli.path, "--mode", "rpc", "--session-dir", sessions.path,
+    func arguments() -> [String] {
+        [cli.path, "--mode", "rpc", "--no-session",
          "--no-builtin-tools", "--no-extensions", "-e", home.appendingPathComponent("index.ts").path, "--tools", "pv_*",
          "--no-mcp", "--no-skills", "--no-prompt-templates", "--no-themes", "--no-context-files", "--no-approve", "--offline",
          "--system-prompt", home.appendingPathComponent("system-prompt.md").path, "--provider", "candid", "--model", "agent_chat"]
@@ -180,7 +180,7 @@ enum PiRecord {
     private var launchedAt = Date.distantPast
     private var restartTask: Task<Void, Never>?
 
-    /// `directory` holds Pi's own HOME, agent folder, sessions and working folder (never the user's `~/.pi`).
+    /// `directory` holds Pi's own HOME, agent folder and working folder (never the user's `~/.pi`).
     /// `prepare` brings the core's model settings and keys up to date before a run (the App's `AIRuntime`).
     init(channel: @escaping () -> LocalChannel? = { TimelineService.shared.channel },
          install: PiInstall? = nil,
@@ -256,13 +256,13 @@ enum PiRecord {
         guard let channel = channel() else { throw PiAgentError.noCore }
         let fm = FileManager.default
         let home = directory.appendingPathComponent("home"), agent = directory.appendingPathComponent("agent")
-        let sessions = directory.appendingPathComponent("sessions"), work = directory.appendingPathComponent("work")
-        for folder in [home, agent, sessions, work] {
+        let work = directory.appendingPathComponent("work")
+        for folder in [home, agent, work] {
             try fm.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         }
         let process = Process()
         process.executableURL = install.node
-        process.arguments = install.arguments(sessions: sessions)
+        process.arguments = install.arguments()
         process.currentDirectoryURL = work
         // Nothing of the user's environment (keys, proxies, PATH tools) reaches Pi.
         process.environment = [

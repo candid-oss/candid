@@ -31,8 +31,8 @@ import Testing
 
     @Test func commandLineKeepsPiIsolated() {
         let install = PiInstall(node: URL(fileURLWithPath: "/n"), home: URL(fileURLWithPath: "/p"))
-        let args = install.arguments(sessions: URL(fileURLWithPath: "/s"))
-        for flag in ["--mode", "rpc", "--no-builtin-tools", "--no-extensions", "--no-mcp", "--no-skills", "--no-context-files", "--no-approve", "--offline"] {
+        let args = install.arguments()
+        for flag in ["--mode", "rpc", "--no-session", "--no-builtin-tools", "--no-extensions", "--no-mcp", "--no-skills", "--no-context-files", "--no-approve", "--offline"] {
             #expect(args.contains(flag), "\(flag)")
         }
         #expect(args[args.firstIndex(of: "-e")! + 1] == "/p/index.ts")

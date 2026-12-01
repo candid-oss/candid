@@ -32,7 +32,17 @@ struct AIConversationClient: Sendable {
     private struct Revision: Decodable { let revision: UInt64 }
     private struct Deleted: Decodable { let deleted: UUID }
 
-    private enum Action: String, Encodable { case list, read, create, update, rename, delete }
+    struct ImportReceipt: Decodable {
+        let id: UUID
+        let messages: Int
+        let imported: Bool
+    }
+
+    private enum Action: String, Encodable {
+        case list, read, create, update, rename, delete
+        case importLegacy = "import_legacy"
+        case compactManagedPi = "compact_managed_pi"
+    }
 
     private struct Request: Encodable {
         let action: Action
@@ -46,6 +56,8 @@ struct AIConversationClient: Sendable {
         var messages: [AIChatMessage]? = nil
         var upsert: [AIChatMessage]? = nil
         var remove: [UUID]? = nil
+        var staging_id: UUID? = nil
+        var expected_id: UUID? = nil
     }
 
     private let send: @Sendable (String, String, Data) async throws -> Data
@@ -90,6 +102,16 @@ struct AIConversationClient: Sendable {
     func delete(_ id: UUID, revision: UInt64) async throws {
         let result: Deleted = try await post(Request(action: .delete, id: id, expected_revision: revision))
         guard result.deleted == id else { throw CoreError.badResponse }
+    }
+
+    func importLegacy(staged id: UUID, expected: UUID) async throws -> ImportReceipt {
+        try await post(Request(action: .importLegacy, staging_id: id, expected_id: expected))
+    }
+
+    func compactManagedPi(staged id: UUID) async throws -> Bool {
+        struct Result: Decodable { let compacted: Bool }
+        let result: Result = try await post(Request(action: .compactManagedPi, staging_id: id))
+        return result.compacted
     }
 
     private func post<Response: Decodable>(_ request: Request) async throws -> Response {

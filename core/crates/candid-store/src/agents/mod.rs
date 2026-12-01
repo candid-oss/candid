@@ -19,7 +19,7 @@ pub const AGENTS: [&str; 3] = ["codex", "claude_code", "pi"];
 /// File checkpoints written by an older parser are replayed once from the start (existing activity is matched,
 /// not duplicated). /3: Codex `item_completed` UserMessage sends; /4: Claude Code `origin.kind = human`
 /// prompts (both 2026-11-12).
-pub(crate) const CHECKPOINT_FORMAT: &str = "agent-source-checkpoint/4";
+pub(crate) const CHECKPOINT_FORMAT: &str = "agent-source-checkpoint/5";
 fn yes() -> bool {
     true
 }
@@ -296,6 +296,8 @@ struct Session {
     title: Option<String>,
     model: Option<String>,
     entries: Vec<Entry>,
+    #[serde(skip)]
+    pending_summaries: Vec<(String, i64, String)>,
     #[serde(default, skip_serializing_if = "is_false")]
     entries_external: bool,
     #[serde(skip)]

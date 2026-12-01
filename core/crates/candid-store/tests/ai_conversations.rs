@@ -63,3 +63,55 @@ fn corrupt_files_are_rejected_without_exposing_personal_text() {
     assert_rejected(&invalid);
     assert!(decode_legacy_conversation(&FIXTURE[..100]).is_err());
 }
+
+#[test]
+fn legacy_import_and_retention_preserve_identity_and_user_text() {
+    use candid_store::{ai_conversations::RETENTION_MS, Clock, TimelineStore, Zone};
+    use std::sync::{
+        atomic::{AtomicI64, Ordering},
+        Arc,
+    };
+    let chat = decode_legacy_conversation(FIXTURE).unwrap();
+    let early = chat.messages[1].at.timestamp_millis();
+    let virtual_time = Arc::new(AtomicI64::new(early + RETENTION_MS - 1));
+    let clock = Clock::with(
+        {
+            let time = virtual_time.clone();
+            move || time.load(Ordering::SeqCst)
+        },
+        Zone::named("UTC").unwrap(),
+    );
+    let root = candid_store::fixtures::temp_root("chat-retention");
+    let store = TimelineStore::open(&root, "synthetic", true, clock).unwrap();
+    let imported = store.chat_import(FIXTURE).unwrap();
+    assert!(imported.imported);
+    assert_eq!(imported.messages, 5);
+    assert!(!store.chat_import(FIXTURE).unwrap().imported);
+    let reference = format!(
+        "agent:candid:{}#{}",
+        chat.id.as_str(),
+        chat.messages[1].id.as_str()
+    );
+    assert_eq!(
+        store.chat_evidence(&reference).unwrap().text,
+        chat.messages[1].text
+    );
+    virtual_time.fetch_add(1, Ordering::SeqCst);
+    let (_, rows) = store.chat_read(&chat.id, 0, 10).unwrap();
+    assert_eq!(rows.len(), 5);
+    assert_eq!(rows[0].text, chat.messages[0].text);
+    assert_eq!(rows[1].references, ["synthetic-meeting"]);
+    assert!(rows[1].summary_only);
+    assert_ne!(rows[1].text, chat.messages[1].text);
+    assert_eq!(rows[4].text, chat.messages[4].text);
+    assert_eq!(store.chat_compact(64).unwrap(), 1);
+    assert_eq!(store.chat_compact(64).unwrap(), 0);
+    assert!(store.chat_update(&chat.id, 1, &[], &[]).is_err());
+    let renamed = store.chat_rename(&chat.id, 2, "SYNTHETIC renamed").unwrap();
+    assert_eq!(store.chat_list("renamed", 0, 10).unwrap().len(), 1);
+    store.chat_delete(&chat.id, renamed).unwrap();
+    assert!(!store.chat_import(FIXTURE).unwrap().imported);
+    assert!(store.chat_evidence(&reference).is_err());
+    drop(store);
+    std::fs::remove_dir_all(root).unwrap();
+}

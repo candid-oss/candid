@@ -95,6 +95,12 @@ struct AIChatMessage: Codable, Identifiable, Equatable, Sendable {
     var summaryOnly: Bool? = nil
     var references: [String]? = nil
 
+    var replyMarkdown: String {
+        guard summaryOnly == true else { return text }
+        let missing = (references ?? []).filter { !text.contains("[[\($0)]]") }.map { "[[\($0)]]" }.joined(separator: " ")
+        return [L("仅保留摘要"), text, missing].filter { !$0.isEmpty }.joined(separator: "\n\n")
+    }
+
     /// 「查了 4 条记录 · 录音 11月12日 15:30、邮件 2 条」, or the tools used when nothing was found.
     var stepsSummary: String? {
         let calls = calls ?? []
@@ -135,6 +141,7 @@ extension AIConversation {
     /// How many different records Pi looked at or cited in this conversation.
     var recordCount: Int {
         var ids = Set(messages.flatMap { $0.calls ?? [] }.flatMap(\.records).map(\.eventID))
+        ids.formUnion(messages.flatMap { $0.references ?? [] })
         let cited = try! NSRegularExpression(pattern: "\\[\\[\\s*([^\\]\\s]+)\\s*\\]\\]")
         for m in messages where m.role == .assistant {
             let ns = m.text as NSString

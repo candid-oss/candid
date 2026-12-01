@@ -245,6 +245,7 @@
 | `/local/desktop/delete` | POST | 按活动或记录 id 删除（墓碑） |
 | `/local/desktop/retention` | POST | 删除 `before_ms` 之前的桌面记录 |
 | `/local/desktop/free-space` | POST | 按目标字节数丢弃最旧的截图原件 |
+| `/local/ai-conversations` | POST | App 的对话列表、搜索、读取、按版本写入、旧历史迁移和本地引用解析 |
 | `/local/agents` | GET | AI 会话来源的授权设置与已存条数 |
 | `/local/agents/consent` | POST | 保存某 agent 的授权（可同时删除已存内容） |
 | `/local/agents/query` | POST | 以 App 身份现读 AI 会话（同 `agent` 工具） |

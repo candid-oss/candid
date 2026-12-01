@@ -531,6 +531,12 @@ pub(super) fn load_until(path:&Path,c:&AgentConsent,previous:Option<Session>,per
             let order = e.ts.max(st.order_watermark.unwrap_or(i64::MIN));
             e.order_ms = Some(order);
             st.order_watermark = Some(order);
+            if persist && c.activity && c.agent != "pi" && !st.key.is_empty()
+                && super::access::summarizable(e) && super::access::visible(e,c)
+            {
+                let summary=super::access::summary_message(&st,e,c);
+                st.pending_summaries.push((e.id.clone(),e.ts,crate::json::canonical(&summary)));
+            }
             if persist {
                 if e.role != "user"
                     || !["message", "humanMessage", "candidateUser"].contains(&e.kind.as_str())

@@ -1,9 +1,15 @@
 //! The on-disk format of the old macOS conversation files and the shared conversation types.
 //! Decoding one conversation needs neither a database nor a file-system path.
 use crate::{clock::parse_internet_date_time, Result, TimelineError};
+mod storage;
 use chrono::{DateTime, SecondsFormat, Utc};
 use serde::{de::Error, Deserialize, Deserializer, Serialize, Serializer};
 use std::collections::HashSet;
+pub(crate) use storage::DDL;
+pub use storage::{
+    compact_chat_snapshot, compact_legacy_chat, compact_managed_pi, summarize, ChatImport,
+    ConversationHeader, RETENTION_MS,
+};
 
 /// Swift writes upper-case UUIDs. A single spelling gives a stable key when an import is retried.
 #[derive(Clone, Debug, Eq, Hash, PartialEq, Serialize)]

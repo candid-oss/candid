@@ -882,6 +882,10 @@ impl TimelineStore {
                 };
                 self.db.execute("INSERT INTO agent_event_revisions VALUES(?,?,?,?)",&[text(&id),int(rev),text(snapshot),int(self.clock.now_ms())])?;
             }
+            for (session,id,project,path,time,body) in &delta.summaries {
+                self.db.execute("INSERT INTO agent_chat_summaries VALUES(?,?,?,?,?,?,?) ON CONFLICT(source_id,session_key,entry_id) DO UPDATE SET project=excluded.project,file_path=excluded.file_path,at_ms=excluded.at_ms,summary_json=excluded.summary_json WHERE agent_chat_summaries.summary_json IS NOT excluded.summary_json",
+                    &[text(&batch.source_id),text(session),text(id),crate::db::opt_text(project.as_deref()),text(path),int(*time),text(body)])?;
+            }
             // Empty files and unchanged batches still advance the durable checkpoint.
             for (stream,id,kind,body) in &delta.entries {
                 self.db.execute("INSERT INTO agent_session_entries VALUES(?,?,?,?,?) ON CONFLICT(source_id,session_stream,entry_id,entry_kind) DO UPDATE SET entry_json=excluded.entry_json WHERE agent_session_entries.entry_json IS NOT excluded.entry_json",

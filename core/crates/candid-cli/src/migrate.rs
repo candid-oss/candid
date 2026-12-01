@@ -334,10 +334,44 @@ pub fn backup(o: &Options, report: &mut Report) -> Res<Value> {
 
 fn write_backup(o: &Options, root: &Path, partial: &Path, report: &mut Report) -> Res<Value> {
     let started = Instant::now();
+    let now = chrono::Utc::now().timestamp_millis();
+    let mut files = vec![];
+    let mut locked_dbs: Vec<Value> = vec![];
+    // Snapshot loose App chats before SQLite. If an import retires a file during this step,
+    // the later database snapshot already contains it.
+    for entry in ["conversations", "pi/sessions"] {
+        let mut items = Vec::new();
+        walk(&o.support.join(entry), &format!("app/{entry}"), &skipped, &mut items);
+        for (src, rel) in items {
+            let bytes = match fs::read(src) {
+                Ok(bytes) => bytes,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(error) => return Err(error.to_string()),
+            };
+            let compacted = if entry == "conversations" {
+                candid_store::ai_conversations::compact_legacy_chat(&bytes, now).map(Some)
+            } else {
+                candid_store::ai_conversations::compact_managed_pi(&bytes, now)
+            };
+            let bytes = match compacted {
+                Ok(compacted) => compacted.unwrap_or(bytes),
+                Err(error) => { locked_dbs.push(json!({"path":rel,"error":error.message()})); continue; }
+            };
+            let dst=partial.join(&rel);
+            if let Some(parent)=dst.parent() { mkdirs(parent)?; }
+            fs::OpenOptions::new().create_new(true).write(true).mode(0o600).open(&dst)
+                .and_then(|mut file|file.write_all(&bytes)).map_err(|e|e.to_string())?;
+            files.push(json!({"path":rel,"bytes":bytes.len(),"sha256":sha256_file(&dst)?}));
+        }
+    }
     report.phase("snapshot", 1);
     let snap_rel = "timeline/timeline.sqlite";
     snapshot(&root.join("timeline.sqlite"), &partial.join(snap_rel))?;
     report.add(1);
+    {
+        let writable = Connection::open(partial.join(snap_rel)).map_err(|e|e.to_string())?;
+        candid_store::ai_conversations::compact_chat_snapshot(&writable,now).map_err(|e|e.to_string())?;
+    }
     let snap = Connection::open_with_flags(partial.join(snap_rel), OpenFlags::SQLITE_OPEN_READ_ONLY)
         .map_err(|e| format!("无法读取快照：{e}"))?;
     let schema: i64 = snap.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(|e| e.to_string())?;
@@ -360,13 +394,11 @@ fn write_backup(o: &Options, root: &Path, partial: &Path, report: &mut Report) -
         }
     }
     drop(snap);
-    for entry in APP_ENTRIES {
+    for entry in APP_ENTRIES.iter().filter(|entry| !matches!(**entry,"conversations"|"pi/sessions")) {
         walk(&o.support.join(entry), &format!("app/{entry}"), &skipped, &mut items);
     }
 
-    let mut files = vec![];
     let mut missing = vec![];
-    let mut locked_dbs: Vec<Value> = vec![];
     let total: u64 = items.iter().filter_map(|(p, _)| fs::metadata(p).ok()).map(|m| m.len()).sum();
     report.phase("copy", total);
     for (src, rel) in &items {

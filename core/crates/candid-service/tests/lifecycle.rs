@@ -786,3 +786,36 @@ fn lifecycle_project_folder_consent_events_live_reads_and_revocation() {
     drop(service);
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn lifecycle_chat_retention_waits_for_power_and_records_cpu() {
+    use candid_store::ai_conversations::{decode_legacy_conversation, RETENTION_MS};
+    let legacy=include_bytes!("../../../fixtures/ai-chats/legacy/7076C3B8-7B23-46D0-AE43-A262989A3B2B.json");
+    let chat=decode_legacy_conversation(legacy).unwrap();
+    let expires=chat.messages[1].at.timestamp_millis()+RETENTION_MS;
+    let now=Arc::new(AtomicI64::new(expires-1));
+    let clock=Clock::with({let now=now.clone(); move ||now.load(Ordering::SeqCst)},Zone::named("UTC").unwrap());
+    let root=candid_store::fixtures::temp_root("chat-lifecycle");
+    let s=TimelineStore::open(&root,"synthetic",true,clock).unwrap();
+    s.power_set_pace("manual").unwrap();
+    s.chat_import(legacy).unwrap();
+    let store=Arc::new(Mutex::new(s));
+    let mut worker=background::Background::default();
+    worker.pass(&store,0,&||{});
+    assert_eq!(worker.next_due(),Some(expires));
+    now.store(expires,Ordering::SeqCst);
+    worker.pass(&store,0,&||{});
+    let db_count=|query:&str|store.lock().unwrap().raw_db().scalar(query,&[]).unwrap();
+    assert_eq!(db_count("SELECT count(*) FROM ai_chat_messages WHERE body_json IS NULL"),0);
+    assert!(store.lock().unwrap().chat_read(&chat.id,0,10).unwrap().1[1].summary_only);
+    store.lock().unwrap().power_set_pace("saver").unwrap();
+    worker.pass(&store,1,&||{});
+    assert_eq!(db_count("SELECT count(*) FROM ai_chat_messages WHERE body_json IS NULL"),1);
+    assert_eq!(db_count("SELECT count(*) FROM jobs WHERE kind='ai_chat.retention' AND state='done' AND cpu_ms IS NOT NULL"),1);
+    let cpu=db_count("SELECT cpu_ms FROM jobs WHERE kind='ai_chat.retention'");
+    eprintln!("SYNTHETIC ai_chat.retention CPU {cpu} ms (one expired reply)");
+    worker.pass(&store,1,&||{});
+    assert_eq!(db_count("SELECT attempts FROM jobs WHERE kind='ai_chat.retention'"),1);
+    drop(store);
+    let _=std::fs::remove_dir_all(root);
+}

@@ -145,6 +145,8 @@ Scheduling, cost, idempotence and recovery (queue, lease, budget, cancel, `ai_ca
 
 The AI page stays in the app, where you can talk to the AI and operate on content. We do not build the agent ourselves: we attach an external Pi, with our own interface, extension and strict guardrails, and we do not use pi-agent-core to build a loop.
 
+The core stores the conversation history. Opening the AI page imports the old per-conversation files and retires a file after the core confirms its identity. User messages are kept long-term. After 30 days, an assistant message or a tool result is available as a compact summary and citations. The App's Pi runs keep their active sessions in memory.
+
 <a id="pi-attach"></a>
 
 ### 5.1 How Pi Is Attached

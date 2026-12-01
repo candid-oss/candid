@@ -1,6 +1,6 @@
-//! Timeline database v14. Older roots upgrade transactionally through schema_upgrade.
+//! Timeline database v15. Older roots upgrade transactionally through schema_upgrade.
 
-pub const SCHEMA_VERSION: i64 = 14;
+pub const SCHEMA_VERSION: i64 = 15;
 pub const LAYOUT: &str = "timeline-root/1";
 
 pub struct Kind {
@@ -378,6 +378,7 @@ pub(crate) fn create(db: &crate::db::Db) -> crate::Result<()> {
         crate::performance::install_media_projection(db)?;
         db.script(crate::agents::CHECKPOINT_DDL)?;
         db.script(crate::curated::DDL)?;
+        db.script(crate::ai_conversations::DDL)?;
         for k in KINDS {
             db.execute(
                 "INSERT INTO event_kinds(kind,layer,is_span,payload_version,description) VALUES(?,?,?,?,?)",

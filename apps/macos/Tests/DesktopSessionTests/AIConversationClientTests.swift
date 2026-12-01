@@ -73,3 +73,26 @@ struct AIConversationClientTests {
         }
     }
 }
+
+extension AIConversationClientTests {
+    @MainActor @Test func migratedHistoryReadsFromCoreAndRetiresTheVerifiedFile() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("e6-test-" + UUID().uuidString.prefix(8))
+        defer { TestCore.finish(root); try? FileManager.default.removeItem(at: root) }
+        let legacy = root.appendingPathComponent("legacy", isDirectory: true)
+        try FileManager.default.createDirectory(at: legacy, withIntermediateDirectories: true)
+        let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("../../../../core/fixtures/ai-chats/legacy/7076C3B8-7B23-46D0-AE43-A262989A3B2B.json").standardizedFileURL
+        let old = legacy.appendingPathComponent(fixture.lastPathComponent)
+        try FileManager.default.copyItem(at: fixture, to: old)
+        let channel = try #require(try await TestCore.ready(root, cutover: false).channel)
+        let history = AIConversationHistory(legacyDirectory: legacy)
+        try await history.refresh(channel, allowStandardMigration: false)
+        let conversation = try await history.open(id, channel: channel)
+        #expect(conversation.messages.count == 5)
+        #expect(!FileManager.default.fileExists(atPath: old.path))
+        try await history.rename(id, title: "【合成】已修改", channel: channel)
+        #expect(try await history.open(id, channel: channel).title == "【合成】已修改")
+        try await history.delete(id, channel: channel)
+        #expect(history.conversations.isEmpty)
+    }
+}

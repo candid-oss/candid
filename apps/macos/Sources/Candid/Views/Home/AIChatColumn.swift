@@ -175,8 +175,8 @@ struct AIMessageView: View {
                     } else if message.text.isEmpty && live {
                         HStack(spacing: Space.xs) { ProgressView().controlSize(.mini); Text(L("正在想…")).typography(.secondary).foregroundStyle(.secondary) }
                     }
-                    if !message.text.isEmpty {
-                        AIMarkdownView(text: message.text, label: model.recordLabel)
+                    if !message.replyMarkdown.isEmpty {
+                        AIMarkdownView(text: message.replyMarkdown, label: model.recordLabel)
                     }
                     ForEach(message.actions) { action in AIActionCard(model: model, action: action) }
                     if message.stopped == true { Text(L("已停止")).typography(.caption).foregroundStyle(.tertiary) }

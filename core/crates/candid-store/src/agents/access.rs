@@ -36,7 +36,7 @@ fn project_matches(s: &Session, r: &AgentRequest) -> bool {
         .as_deref()
         .is_none_or(|p| s.project.as_deref().is_some_and(|s| below(s, p)))
 }
-fn visible(e: &Entry, c: &AgentConsent) -> bool {
+pub(super) fn visible(e: &Entry, c: &AgentConsent) -> bool {
     match e.kind.as_str() {
         "message" | "candidateUser" => {
             (e.role == "user" && c.content.user) || (e.role == "assistant" && c.content.assistant)
@@ -47,7 +47,26 @@ fn visible(e: &Entry, c: &AgentConsent) -> bool {
         _ => false,
     }
 }
-fn message(s: &Session, e: &Entry, c: &AgentConsent) -> Value {
+pub(super) fn summarizable(e: &Entry) -> bool {
+    (e.kind == "message" && e.role == "assistant") || e.kind == "toolOutput"
+}
+
+pub(super) fn summary_message(s: &Session, e: &Entry, c: &AgentConsent) -> Value {
+    let mut value = raw_message(s, e, c);
+    value["text"] = json!(e.text.as_deref().map(crate::ai_conversations::summarize));
+    value["summaryOnly"] = json!(true);
+    value["truncated"] = json!(true);
+    value
+}
+
+fn message(s: &Session, e: &Entry, c: &AgentConsent, now: i64) -> Value {
+    if summarizable(e) && e.ts <= now.saturating_sub(crate::ai_conversations::RETENTION_MS) {
+        return summary_message(s, e, c);
+    }
+    raw_message(s, e, c)
+}
+
+fn raw_message(s: &Session, e: &Entry, c: &AgentConsent) -> Value {
     let max = if e.kind == "toolOutput" { 4000 } else { 131_072 };
     let t = e.text.as_deref().map(redact);
     let truncated = t.as_ref().is_some_and(|t| t.chars().count() > max);
@@ -89,6 +108,28 @@ impl TimelineStore {
             json!({"consents":AGENTS.iter().map(|a|self.agent_consent(a)).collect::<Result<Vec<_>>>()?,"stored_counts":counts}),
         )
     }
+    fn retained_agent_messages(&self, source: &str, c: &AgentConsent, r: &AgentRequest, key: &str, anchor: &str, limit: usize) -> Result<Vec<Value>> {
+        let source_rows=self.db.query(
+            "SELECT project,file_path,at_ms,summary_json FROM agent_chat_summaries WHERE source_id=?1 AND session_key=?2
+             AND (?3='' OR entry_id=?3) ORDER BY at_ms,entry_id",
+            &[text(source),text(key),text(anchor)],
+            |row|(row.opt_text(0),row.text(1),row.int(2),row.text(3)))?;
+        let mut messages = Vec::new();
+        for (project,path,time,body) in source_rows {
+            if c.excluded(key,project.as_deref()) || !listed(c,Path::new(&path))
+                || !in_range(time,r.start_ms,r.end_ms)
+                || r.project.as_deref().is_some_and(|p| project.as_deref().is_none_or(|v| !below(v,p))) { continue; }
+            let mut stored:Value=serde_json::from_str(&body)?;
+            let role=stored["role"].as_str();
+            if (role==Some("assistant") && c.content.assistant) || (role==Some("tool") && c.content.tool_output) {
+                stored["stored"]=json!(true);
+                messages.push(stored);
+                if messages.len() == limit { break; }
+            }
+        }
+        Ok(messages)
+    }
+
     pub fn agent_call(&self, req: &AgentRequest, client: &str) -> Result<Value> {
         self.audited("agent",client,req,|_|None,|ctx|{
             let internal=self.db.first("SELECT transport FROM clients WHERE client_id=?",&[text(client)],|r|r.text(0))?.as_deref()==Some("internal");
@@ -125,7 +166,11 @@ impl TimelineStore {
             }else{None};
             if r.action=="read" {
                 if let Some((key,anchor))=ref_parts.filter(|(_,a)|!a.is_empty()) {
-                    if let Some(found)=self.agent_read_at(&c,&r,key,anchor,limit,started+Duration::from_millis(deadline),ctx.scope.max_result_bytes)? {return Ok(found);}
+                    match self.agent_read_at(&c,&r,key,anchor,limit,started+Duration::from_millis(deadline),ctx.scope.max_result_bytes) {
+                        Ok(Some(found))=>return Ok(found),
+                        Ok(None)|Err(TimelineError::NotFound(_))=>{},
+                        Err(error)=>return Err(error.into()),
+                    }
                 }
             }
             let mut sessions=vec![];let mut hits=vec![];let mut issues=vec![];let mut loaded=std::collections::BTreeMap::<String,Session>::new();let mut scanned=0;let mut limited=false;let mut usage=Usage::default();let mut usage_sessions=0;
@@ -169,7 +214,7 @@ impl TimelineStore {
                             if v["fingerprint"]!=fingerprint{return Err(failure("stale_cursor").into());}index=v["index"].as_u64().ok_or_else(||failure("invalid_cursor"))? as usize;
                         }else if !anchor.is_empty(){index=session.entries.iter().position(|e|e.id==anchor).ok_or_else(||failure("message_not_found"))?;}
                         let mut messages=vec![];let mut next=None;
-                        for (i,e) in session.entries.iter().enumerate().skip(index){if visible(e,&c)&&in_range(e.ts,r.start_ms,r.end_ms){if messages.len()==limit{next=Some(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(crate::json::canonical(&json!({"fingerprint":fingerprint,"index":i}))));break;}messages.push(message(&session,e,&c));}}
+                        for (i,e) in session.entries.iter().enumerate().skip(index){if visible(e,&c)&&in_range(e.ts,r.start_ms,r.end_ms){if messages.len()==limit{next=Some(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(crate::json::canonical(&json!({"fingerprint":fingerprint,"index":i}))));break;}messages.push(message(&session,e,&c,self.clock.now_ms()));}}
                         if limited { return Err(failure("source_scan_incomplete").into()); }
                         let response=json!({"ref":session.reference(&c.agent),"messages":messages,"nextCursor":next,"layer":"external","stored":false});
                         if crate::json::canonical(&response).len() as i64>ctx.scope.max_result_bytes{return Err(TimelineError::Denied("result_too_large".into()).into());}
@@ -183,7 +228,7 @@ impl TimelineStore {
                     "search"=>{
                         let q=fold(r.query.as_deref().unwrap_or("").trim());
                         if !q.is_empty(){for e in &session.entries{if !in_range(e.ts,r.start_ms,r.end_ms)||!["message","candidateUser"].contains(&e.kind.as_str())||!visible(e,&c){continue;}
-                            let m=message(&session,e,&c);let t=m["text"].as_str().unwrap_or("");
+                            let m=message(&session,e,&c,self.clock.now_ms());let t=m["text"].as_str().unwrap_or("");
                             if fold(t).contains(&q){hits.push(json!({"ref":m["ref"],"tsMs":e.ts,"role":e.role,"snippet":snippet(t,&q),"project":session.project,"layer":"external","stored":false}));if hits.len()>=limit{limited=true;break;}}
                         }}
                     },
@@ -192,6 +237,16 @@ impl TimelineStore {
                 if limited{break;}
             }
             sessions.sort_by_key(|s|std::cmp::Reverse(s["startMs"].as_i64().unwrap_or(0)));hits.sort_by_key(|s|std::cmp::Reverse(s["tsMs"].as_i64().unwrap_or(0)));
+            if req.action=="read" && c.activity && r.cursor.is_none() && !limited {
+                if let Some((key,anchor))=ref_parts {
+                    let available=self.retained_agent_messages(&sid,&c,&r,key,anchor,limit)?;
+                    if !available.is_empty() {
+                        let response=json!({"ref":format!("agent:{}:{key}",c.agent),"messages":available,"nextCursor":null,"layer":"external","stored":true});
+                        if crate::json::canonical(&response).len() as i64>ctx.scope.max_result_bytes{return Err(TimelineError::Denied("result_too_large".into()).into());}
+                        return Ok(response);
+                    }
+                }
+            }
             let result=match req.action.as_str(){"sessions"=>json!({"sessions":sessions,"issues":issues,"limited":limited,"layer":"external","stored":false}),"usage"=>json!({"agent":c.agent,"totals":usage,"sessions":usage_sessions,"issues":issues,"layer":"external","stored":false}),"search"=>json!({"hits":hits,"limited":limited,"scannedSessions":scanned,"issues":issues,"layer":"external","stored":false}),"read"=>return Err(TimelineError::NotFound("reply_source_missing".into()).into()),_=>return Err(failure("unknown_agent_action").into())};
             if crate::json::canonical(&result).len() as i64>ctx.scope.max_result_bytes{return Err(TimelineError::Denied("result_too_large".into()).into());}Ok(result)
         })
@@ -275,7 +330,7 @@ impl TimelineStore {
             for mut e in entries {
                 if line_no == at.source_line { e.id = anchor.into(); }
                 if visible(&e, c) && in_range(e.ts, r.start_ms, r.end_ms) {
-                    let m = message(&session, &e, c);
+                    let m = message(&session, &e, c, self.clock.now_ms());
                     size_so_far += m["text"].as_str().map_or(0, str::len) + 256;
                     messages.push(m);
                 }
