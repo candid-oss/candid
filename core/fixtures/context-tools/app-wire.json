@@ -22,7 +22,7 @@
     "request": {"action":"work_thread","id":"thread:synthetic"},
     "response": {
       "id":"thread:synthetic","title":"Synthetic thread","summary":"Synthetic summary","detail":"Synthetic detail","state":"active","last_active":1796169600000,
-      "blocks":[{"id":"block:synthetic","start":1796169500000,"end":1796169600000,"main":"Synthetic block","refs":[{"id":"msg:synthetic","kind":"message","revision":2,"span":{"start":4,"end":11}}]}],
+      "blocks":[{"id":"block:synthetic","start":1796169500000,"end":1796169600000,"main":"Synthetic block","refs":[{"id":"msg:synthetic","kind":"message","revision":2,"span":{"start":4,"end":11}},{"id":"msg:synthetic-fingerprint","kind":"message","revision":1,"revision_fingerprint":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}]}],
       "refs":[{"id":"msg:synthetic","kind":"message","revision":2}]
     }
   },

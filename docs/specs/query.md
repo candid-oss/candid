@@ -105,7 +105,7 @@
 
 `day_blocks(date, limit, cursor)` 按开始时间与块 ID 返回和本地日期相交的已发布块。`date` 必填，格式为 `YYYY-MM-DD`。默认每页 50 条，上限 200。App、Pi、MCP 和 CLI 使用同一查询和审计。结果以 `items` 列出块，以 `next_cursor` 续页。空页返回 `{"items":[],"next_cursor":null}`。
 
-块的 `start` 和 `end` 用 Unix 毫秒。`main` 是已发布主线的一句话，尚待读懂时为空值。已发布主线自带 `main_refs`，块的 `refs` 最多列 64 条，`ref_count` 给出全部可读出处的条数。出处当前沿用已有记录 ID，无编号修订的旧证据以整数 `1` 返回。调用方只看见所有必要出处仍可读的块。
+块的 `start` 和 `end` 用 Unix 毫秒。`main` 是已发布主线的一句话，尚待读懂时为空值。已发布主线自带 `main_refs`，块的 `refs` 最多列 64 条，`ref_count` 给出全部可读出处的条数。出处沿用已有记录 ID，`revision` 保留来源的整数版本。只有指纹的证据以整数 `1` 返回，并用可选的 `revision_fingerprint` 保留完整指纹。来源的整数版本和指纹都可用时一并返回。调用方只看见所有必要出处仍可读的块。
 
 游标绑定访问方、日期范围和页大小。续页只读首屏时已发布的结果，已删、撤权或由新修订取代的块会消失。查询按访问方的响应字节上限截取完整前缀，截断时用 `truncated_by_size` 标明。若首条可读块放不进一页，返回 `max_result_bytes_too_small`。
 

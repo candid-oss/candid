@@ -2,7 +2,8 @@
 use candid_service::proxy::Route;
 use candid_service::{local_request, McpShell, ServeOptions, Service, ServiceClient};
 use candid_store::{
-    uuid_v4, ClientScope, Clock, IngestBatch, IngestEvent, IngestText, SourcePolicy, TimelineStore,
+    uuid_v4, ClientScope, Clock, IngestBatch, IngestEvent, IngestText, PayloadRevision,
+    SourcePolicy, TimelineStore,
 };
 use serde_json::{json, Value};
 use std::io::{Read, Write};
@@ -78,8 +79,7 @@ fn item_ids(page: &Value) -> Vec<&str> {
         .collect()
 }
 
-#[test]
-fn day_blocks_projects_the_same_revisions_for_each_authorized_view() {
+fn block_service() -> (Root, PathBuf, Service) {
     let root = Root(PathBuf::from(format!(
         "/tmp/candid-blocks-{}",
         &uuid_v4()[..8]
@@ -88,6 +88,12 @@ fn day_blocks_projects_the_same_revisions_for_each_authorized_view() {
     let socket = root.0.join("run/core.sock");
     options.socket = Some(socket.clone());
     let service = Service::start(&options, |_| {}).unwrap();
+    (root, socket, service)
+}
+
+#[test]
+fn day_blocks_projects_the_same_revisions_for_each_authorized_view() {
+    let (_root, socket, service) = block_service();
     let clock = Clock::default();
     let date = clock.zone.local(clock.now_ms()).date().pred_opt().unwrap();
     let start = clock.zone.day_start(date);
@@ -343,5 +349,105 @@ fn day_blocks_projects_the_same_revisions_for_each_authorized_view() {
         .unwrap();
     assert_eq!(mcp(&shell, continuation)["isError"], true);
     assert_eq!(call(&socket, "/local/pi/stop", json!({})).0, 200);
+    service.stop();
+}
+
+#[test]
+fn published_evidence_distinguishes_revisions_of_the_same_source_record() {
+    use candid_store::context_blocks::DayBlocksRequest;
+
+    let (_root, socket, service) = block_service();
+    let clock = Clock::default();
+    let date = clock.zone.local(clock.now_ms()).date().pred_opt().unwrap();
+    let at = clock.zone.day_start(date) + HOUR;
+    let date = date.to_string();
+    let (source, event_id, owner) = {
+        let store = service.store.lock().unwrap();
+        let source = store
+            .register_source(
+                "mac.desktop",
+                "Synthetic revised desktop",
+                &SourcePolicy::new(true, false),
+            )
+            .unwrap();
+        let id = focus(&store, &source, "revision-source", at);
+        assert_eq!(store.event_count().unwrap(), 1);
+        let owner = store
+            .internal_client("Synthetic provenance owner", &ClientScope::unbounded())
+            .unwrap();
+        (source, id, owner)
+    };
+    let read = || {
+        let (status, page) = call(
+            &socket,
+            "/local/context",
+            json!({"action":"day_blocks","date":date}),
+        );
+        assert_eq!(status, 200, "{page}");
+        assert_eq!(page["items"].as_array().unwrap().len(), 1);
+        page["items"][0].clone()
+    };
+    let before = read();
+    let before_ref = &before["refs"][0];
+    let before_fingerprint = before_ref["revision_fingerprint"].as_str().unwrap();
+    assert_eq!(before_ref["id"], event_id);
+    assert_eq!(before_ref["revision"], 1);
+
+    let after_fingerprint = {
+        let store = service.store.lock().unwrap();
+        let req = DayBlocksRequest {
+            date: date.clone(),
+            ..Default::default()
+        };
+        let internal = store.day_blocks(&req, &owner).unwrap();
+        assert_eq!(
+            internal["blocks"][0]["refs"][0]["revision"],
+            before_fingerprint
+        );
+
+        for marker in [
+            "SYNTHETIC source revision one",
+            "SYNTHETIC source revision two",
+        ] {
+            let mut batch = IngestBatch::events(&source, vec![]);
+            batch.payload_revisions.push(PayloadRevision {
+                source_key: "revision-source".into(),
+                payload: json!({"marker":marker}),
+            });
+            assert_eq!(store.ingest(&batch).unwrap().revised, 1);
+        }
+        assert_eq!(
+            store
+                .event_id(&source, "revision-source")
+                .unwrap()
+                .as_deref(),
+            Some(event_id.as_str())
+        );
+        assert!(store
+            .context_block_event_ids(
+                before["id"].as_str().unwrap(),
+                before["revision"].as_i64().unwrap(),
+                &owner,
+            )
+            .unwrap()
+            .is_none());
+        assert!(
+            store
+                .refresh_context_blocks(at.div_euclid(DAY) * DAY)
+                .unwrap()
+                > 0
+        );
+        let internal = store.day_blocks(&req, &owner).unwrap();
+        internal["blocks"][0]["refs"][0]["revision"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let after = read();
+    let after_ref = &after["refs"][0];
+    assert_eq!(after_ref["id"], before_ref["id"]);
+    assert_eq!(after_ref["revision"], 2);
+    assert_eq!(after_ref["revision_fingerprint"], after_fingerprint);
+    assert_ne!(after_fingerprint, before_fingerprint);
     service.stop();
 }

@@ -321,11 +321,11 @@ impl TimelineStore {
     }
 
     pub fn day_blocks(&self, req: &DayBlocksRequest, client_id: &str) -> Result<Value> {
-        self.read_day_blocks(req, client_id, "blocks", projection)
+        self.read_day_blocks(req, client_id, "blocks", |block| Ok(projection(block)))
     }
 
     pub(crate) fn day_blocks_wire(&self, req: &DayBlocksRequest, client_id: &str) -> Result<Value> {
-        self.read_day_blocks(req, client_id, "items", wire_projection)
+        self.read_day_blocks(req, client_id, "items", |block| self.wire_projection(block))
     }
 
     fn read_day_blocks(
@@ -333,7 +333,7 @@ impl TimelineStore {
         req: &DayBlocksRequest,
         client_id: &str,
         list_key: &str,
-        project: impl Fn(&StoredBlock) -> Value,
+        project: impl Fn(&StoredBlock) -> Result<Value>,
     ) -> Result<Value> {
         self.audited(
             "day_blocks",
@@ -349,7 +349,7 @@ impl TimelineStore {
         req: &DayBlocksRequest,
         ctx: &ClientContext,
         list_key: &str,
-        project: impl Fn(&StoredBlock) -> Value,
+        project: impl Fn(&StoredBlock) -> Result<Value>,
     ) -> QResult<Value> {
         let date = chrono::NaiveDate::parse_from_str(&req.date, "%Y-%m-%d")
             .ok().filter(|date| req.date.len() == 10 && date.format("%Y-%m-%d").to_string() == req.date)
@@ -380,7 +380,7 @@ impl TimelineStore {
                 if refs.is_empty() || !self.context_may_read(ctx, &refs)? {
                     continue;
                 }
-                items.push((at, id, project(&block)));
+                items.push((at, id, project(&block)?));
                 if items.len() > limit {
                     break;
                 }
@@ -438,32 +438,106 @@ fn projection(block: &StoredBlock) -> Value {
     view
 }
 
-fn wire_projection(block: &StoredBlock) -> Value {
-    let mut view = projection(block);
-    let main = view["main"].take();
-    view["main"] = main["statement"].clone();
-    if let Some(refs) = main.get("refs") {
-        view["main_refs"] = refs.clone();
+impl TimelineStore {
+    fn wire_projection(&self, block: &StoredBlock) -> Result<Value> {
+        let mut view = projection(block);
+        let main = view["main"].take();
+        view["main"] = main["statement"].clone();
+        if let Some(refs) = main.get("refs") {
+            view["main_refs"] = refs.clone();
+        }
+
+        // A raw record can carry a numbered source revision even though the stored I1a
+        // reference uses a fingerprint. Only use that number for the matching fingerprint.
+        let numbered = self
+            .db
+            .query(
+                "SELECT DISTINCT e.event_id,json_extract(e.payload_json,'$.revision')
+             FROM block_evidence be JOIN events e
+               ON e.event_id=be.event_id AND e.event_id=be.object_id AND e.kind=be.object_kind
+             WHERE be.block_id=? AND be.rev=?
+               AND json_type(e.payload_json,'$.revision')='integer'
+               AND json_extract(e.payload_json,'$.revision')>0",
+                &[text(&block.draft.id), int(block.rev)],
+                |r| (r.text(0), r.int(1)),
+            )?
+            .into_iter()
+            .map(|(id, number)| {
+                let fingerprint = self.fingerprint_stored(&id)?;
+                Ok((id, (fingerprint, number)))
+            })
+            .collect::<Result<BTreeMap<_, _>>>()?;
+
+        public_references(&mut view, &numbered);
+        Ok(view)
     }
-    public_references(&mut view);
-    view
 }
 
-// I1a uses content fingerprints to fence internal revisions. Existing evidence
-// lookups use stable IDs and have no numbered revisions.
-fn public_references(value: &mut Value) {
+// The wire keeps an integer for existing decoders and the I1a content fingerprint
+// for exact resolution. A numbered source revision takes precedence over the fallback.
+fn public_references(value: &mut Value, numbered_revisions: &BTreeMap<String, (String, i64)>) {
     match value {
         Value::Object(fields)
             if fields.get("revision").is_some_and(Value::is_string)
-                && fields.contains_key("id") && fields.contains_key("kind") =>
+                && fields.contains_key("id")
+                && fields.contains_key("kind") =>
         {
-            fields.insert("revision".into(), json!(1));
+            let Some(Value::String(identity)) = fields.remove("revision") else {
+                unreachable!("matched a string revision");
+            };
+            let numbered = fields["id"]
+                .as_str()
+                .and_then(|id| numbered_revisions.get(id))
+                .filter(|(fingerprint, _)| fingerprint == &identity)
+                .map(|(_, number)| *number);
+            let decimal = identity
+                .parse::<i64>()
+                .ok()
+                .filter(|value| *value > 0 && value.to_string() == identity);
+            fields.insert("revision".into(), json!(numbered.or(decimal).unwrap_or(1)));
+            if decimal.is_none() {
+                fields.insert("revision_fingerprint".into(), Value::String(identity));
+            }
             if fields.get("span").is_some_and(Value::is_null) {
                 fields.remove("span");
             }
         }
-        Value::Object(fields) => fields.values_mut().for_each(public_references),
-        Value::Array(items) => items.iter_mut().for_each(public_references),
+        Value::Object(fields) => fields
+            .values_mut()
+            .for_each(|v| public_references(v, numbered_revisions)),
+        Value::Array(items) => items
+            .iter_mut()
+            .for_each(|v| public_references(v, numbered_revisions)),
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod wire_reference_tests {
+    use super::*;
+
+    #[test]
+    fn wire_reference_preserves_numeric_versions_and_opaque_fingerprints() {
+        let hash = format!("{:064}", 7);
+        let mut value = json!({
+            "main_refs": [{"id":"synthetic-a","kind":"app.focus","revision":hash,"span":null}],
+            "links": [{"from":[{"id":"synthetic-b","kind":"message","revision":hash}],
+                       "to":[{"id":"synthetic-c","kind":"message","revision":"12","span":{"start":0,"end":3}}]}],
+            "refs": [{"id":"synthetic-d","kind":"message","revision":17}]
+        });
+        let numbered = BTreeMap::from([
+            ("synthetic-a".to_string(), (hash.clone(), 3)),
+            ("synthetic-b".to_string(), (format!("{:064}", 8), 5)),
+        ]);
+        public_references(&mut value, &numbered);
+        assert_eq!(
+            value,
+            json!({
+                "main_refs": [{"id":"synthetic-a","kind":"app.focus","revision":3,"revision_fingerprint":hash}],
+                "links": [{"from":[{"id":"synthetic-b","kind":"message","revision":1,"revision_fingerprint":hash}],
+                           "to":[{"id":"synthetic-c","kind":"message","revision":12,"span":{"start":0,"end":3}}]}],
+                "refs": [{"id":"synthetic-d","kind":"message","revision":17}]
+            })
+        );
     }
 }

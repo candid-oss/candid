@@ -13,6 +13,8 @@ struct Reference {
     kind: String,
     revision: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
+    revision_fingerprint: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     span: Option<Span>,
 }
 

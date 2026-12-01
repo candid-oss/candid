@@ -44,6 +44,8 @@ import Testing
         let block = try #require(thread.blocks?.first)
         let ref = try #require(block.refs.first)
         #expect(ref.revision == 2 && ref.span?.start == 4 && ref.span?.end == 11)
+        let fingerprintRef = try #require(block.refs.last)
+        #expect(fingerprintRef.id == "msg:synthetic-fingerprint" && fingerprintRef.revision == 1)
 
         let loops = try read(.loops(owner: .other, cursor: "synthetic-page-one"), "loops")
         let loop = try #require(loops.items.first)
