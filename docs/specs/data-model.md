@@ -155,7 +155,7 @@ OCR 和转写属于派生，不属于记录：它们由原件经模型生成，�
 
 ## 10. 表清单（骨架）
 
-只列表和关键字段与状态；字段级清单以 `core/crates/candid-store/src/schema.rs` 为准，说明见[存储规格](storage.md)。当前 `SCHEMA_VERSION` 为 12。
+只列表和关键字段与状态；字段级清单以 `core/crates/candid-store/src/schema.rs` 为准，说明见[存储规格](storage.md)。当前 `SCHEMA_VERSION` 为 17。
 
 | 组 | 表 | 设计要求 | 状态 |
 |---|---|---|---|
@@ -201,7 +201,7 @@ OCR 和转写属于派生，不属于记录：它们由原件经模型生成，�
 
 ### 表结构沿革
 
-版本沿革：v2 增加 `ai.prompt`、`ai.work` 与 `agent_event_revisions`；v3 持久队列与媒体表（`durable.rs`）；v4 邮件、浏览器历史来源种类、`quoted` 字段、`source_deleted` 墓碑原因、`browser.visit`；v5 派生层的 `digests`、`entities`、`entity_aliases`、`entity_mentions` 与 `jobs.feature`；v6 查询索引与 `background_revisions` 变更计数；v7 来源 `mac.system_audio`；v8 Agent 会话检查点两表与媒体投影变更计数；v9 删除只写不读的截屏片段修订、片段输入改存引用；v10 证据定位改为 `screen-selector/2`（读取时还原）；v11 整理层表（见[整理层](curation.md)）；v13 作业能耗账（`jobs.cpu_ms` 等四列）；v12 Agent 会话与条目表（见[整理层](curation.md)、[人物与条目](people-items.md)）。 v14 增加项目文件夹来源和文件变化事件。v15 增加 Candid AI 对话和已授权外部会话的保留摘要。 v16 增加跨来源块、修订、反向出处、待重切范围和重模型归属。
+版本沿革：v2 增加 `ai.prompt`、`ai.work` 与 `agent_event_revisions`；v3 持久队列与媒体表（`durable.rs`）；v4 邮件、浏览器历史来源种类、`quoted` 字段、`source_deleted` 墓碑原因、`browser.visit`；v5 派生层的 `digests`、`entities`、`entity_aliases`、`entity_mentions` 与 `jobs.feature`；v6 查询索引与 `background_revisions` 变更计数；v7 来源 `mac.system_audio`；v8 Agent 会话检查点两表与媒体投影变更计数；v9 删除只写不读的截屏片段修订、片段输入改存引用；v10 证据定位改为 `screen-selector/2`（读取时还原）；v11 整理层表（见[整理层](curation.md)）；v13 作业能耗账（`jobs.cpu_ms` 等四列）；v12 Agent 会话与条目表（见[整理层](curation.md)、[人物与条目](people-items.md)）。 v14 增加项目文件夹来源和文件变化事件。v15 增加 Candid AI 对话和已授权外部会话的保留摘要。 v16 增加跨来源块、修订、反向出处、待重切范围和重模型归属。v17 增加记忆修订、暂存、出处、冷启动水位和 Markdown 提交清单。
 
 <a id="code"></a>
 

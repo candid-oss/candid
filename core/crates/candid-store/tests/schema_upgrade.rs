@@ -27,7 +27,24 @@ fn old_root() -> PathBuf {
     .unwrap();
     root
 }
+fn strip_v17(db: &Db) {
+    db.script("DROP TRIGGER IF EXISTS memory_event_deleted;
+        DROP TRIGGER IF EXISTS memory_block_invalidated;
+        DROP TRIGGER IF EXISTS memory_source_policy;
+        DROP TABLE IF EXISTS memory_processed;
+        DROP TABLE IF EXISTS memory_progress;
+        DROP TABLE IF EXISTS memory_notes;
+        DROP TABLE IF EXISTS memory_denials;
+        DROP TABLE IF EXISTS memory_run_inputs;
+        DROP TABLE IF EXISTS memory_runs;
+        DROP TABLE IF EXISTS memory_blocks;
+        DROP TABLE IF EXISTS memory_inputs;
+        DROP TABLE IF EXISTS memory_revisions;
+        DROP TABLE IF EXISTS memory_heads;
+        DROP TABLE IF EXISTS memory_export_epoch;").unwrap();
+}
 fn strip_v16(db: &Db) {
+    strip_v17(db);
     for name in db.query("SELECT name FROM sqlite_master WHERE type='trigger' AND (name GLOB 'block_*' OR name GLOB 'blocks_*')", &[], |r| r.text(0)).unwrap() {
         db.script(&format!("DROP TRIGGER {name}")).unwrap();
     }
@@ -719,6 +736,39 @@ fn v15_context_upgrade_rolls_back_and_recovers_the_identity() {
     let upgraded=open(&root).unwrap();
     assert_eq!(upgraded.identity.schema_version,SCHEMA_VERSION);
     assert_eq!(upgraded.event_id(&source,"previous").unwrap(),prior_id);
+    assert!(upgraded.integrity_check(false).unwrap().ok);
+    drop(upgraded);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn v16_memory_upgrade_rolls_back_and_resumes_committed_identity() {
+    let root=fixtures::temp_root("v16-memory-upgrade");
+    let initial=TimelineStore::open(&root,"SYNTHETIC",true,fixtures::test_clock()).unwrap();
+    let source=initial.register_source("manual","SYNTHETIC",&SourcePolicy::default()).unwrap();
+    initial.ingest(&IngestBatch{source_id:source.clone(),events:vec![IngestEvent::new("previous","note",Some(7))],..Default::default()}).unwrap();
+    let before=initial.event_id(&source,"previous").unwrap();
+    drop(initial);
+    let db=Db::open(&root.join("timeline.sqlite"),false,false).unwrap();
+    strip_v17(&db);
+    db.script("PRAGMA user_version=16; CREATE TABLE memory_notes(synthetic_blocker TEXT) STRICT;").unwrap();
+    drop(db);
+    let mut identity:StoreIdentity=serde_json::from_slice(&fs::read(root.join("store.json")).unwrap()).unwrap();
+    identity.schema_version=16;
+    fs::write(root.join("store.json"),json::canonical_of(&identity)).unwrap();
+
+    assert!(open(&root).is_err());
+    let db=Db::open(&root.join("timeline.sqlite"),false,false).unwrap();
+    assert_eq!(db.scalar("PRAGMA user_version",&[]).unwrap(),16);
+    assert_eq!(db.scalar("SELECT COUNT(*) FROM sqlite_master WHERE name IN ('memory_heads','memory_runs','memory_revisions')",&[]).unwrap(),0);
+    db.script("DROP TABLE memory_notes;").unwrap();
+    drop(db);
+    fs::create_dir(root.join(".store.json.tmp")).unwrap();
+    assert!(open(&root).is_err());
+    fs::remove_dir(root.join(".store.json.tmp")).unwrap();
+    let upgraded=open(&root).unwrap();
+    assert_eq!(upgraded.identity.schema_version,SCHEMA_VERSION);
+    assert_eq!(upgraded.event_id(&source,"previous").unwrap(),before);
     assert!(upgraded.integrity_check(false).unwrap().ok);
     drop(upgraded);
     fs::remove_dir_all(root).unwrap();

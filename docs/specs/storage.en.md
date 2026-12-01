@@ -99,7 +99,7 @@ Rules:
 
 ## 4. Schema overview and sources
 
-The runtime schema follows the DDL in `core/crates/candid-store/src/schema.rs` (the main part) and in `durable.rs`, `performance.rs`, `agents/checkpoints.rs` and `curated.rs`. `core/fixtures/schema-v*.sql` are snapshots of old versions used by upgrade tests. The current schema version is `SCHEMA_VERSION = 14`, recorded in `PRAGMA user_version` and `store.json`.
+The runtime schema follows the DDL in `core/crates/candid-store/src/schema.rs` (the main part) and in `durable.rs`, `performance.rs`, `agents/checkpoints.rs` and `curated.rs`. `core/fixtures/schema-v*.sql` are snapshots of old versions used by upgrade tests. The current schema version is `SCHEMA_VERSION = 17`, recorded in `PRAGMA user_version` and `store.json`.
 
 ### 4.0 Schema upgrades
 

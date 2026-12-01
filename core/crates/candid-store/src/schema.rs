@@ -1,6 +1,6 @@
 //! Timeline database v16. Older roots upgrade transactionally through schema_upgrade.
 
-pub const SCHEMA_VERSION: i64 = 16;
+pub const SCHEMA_VERSION: i64 = 17;
 pub const LAYOUT: &str = "timeline-root/1";
 
 pub struct Kind {
@@ -519,6 +519,7 @@ pub(crate) fn create(db: &crate::db::Db) -> crate::Result<()> {
         db.script(crate::curated::DDL)?;
         db.script(crate::ai_conversations::DDL)?;
         install_context_blocks(db)?;
+        install_memory(db)?;
         for k in KINDS {
             db.execute(
                 "INSERT INTO event_kinds(kind,layer,is_span,payload_version,description) VALUES(?,?,?,?,?)",
@@ -531,4 +532,95 @@ pub(crate) fn create(db: &crate::db::Db) -> crate::Result<()> {
         db.execute(&format!("PRAGMA user_version={SCHEMA_VERSION}"), &[])?;
         Ok(())
     })
+}
+
+pub(crate) fn install_memory(db: &crate::db::Db) -> crate::Result<()> {
+    db.script(r#"
+CREATE TABLE memory_heads(
+ kind TEXT NOT NULL, id TEXT NOT NULL, revision INTEGER NOT NULL,
+ pinned INTEGER NOT NULL DEFAULT 0, denied INTEGER NOT NULL DEFAULT 0, audience TEXT,
+ PRIMARY KEY(kind,id)
+) STRICT;
+CREATE TABLE memory_revisions(
+ kind TEXT NOT NULL,id TEXT NOT NULL,revision INTEGER NOT NULL,at_ms INTEGER NOT NULL,
+ body TEXT,file_hash TEXT, audience TEXT NOT NULL, unavailable INTEGER NOT NULL DEFAULT 0,
+ PRIMARY KEY(kind,id,revision)
+) STRICT;
+CREATE TABLE memory_inputs(
+ kind TEXT NOT NULL,id TEXT NOT NULL,revision INTEGER NOT NULL,event_id TEXT NOT NULL,
+ PRIMARY KEY(kind,id,revision,event_id)
+) STRICT;
+CREATE INDEX memory_input_event ON memory_inputs(event_id,kind,id,revision);
+CREATE TABLE memory_blocks(
+ kind TEXT NOT NULL,id TEXT NOT NULL,revision INTEGER NOT NULL,block_id TEXT NOT NULL,block_rev INTEGER NOT NULL,
+ PRIMARY KEY(kind,id,revision,block_id,block_rev)
+) STRICT;
+CREATE INDEX memory_block_source ON memory_blocks(block_id,block_rev,kind,id,revision);
+CREATE TABLE memory_runs(
+ run_id TEXT PRIMARY KEY,client_id TEXT NOT NULL,input_key TEXT NOT NULL UNIQUE,
+ attempt INTEGER NOT NULL,lease_until INTEGER NOT NULL,state TEXT NOT NULL,
+ authorization TEXT NOT NULL,plan TEXT NOT NULL,staged TEXT NOT NULL DEFAULT '[]',
+ finish_key TEXT,receipt TEXT
+) STRICT;
+CREATE TABLE memory_run_inputs(
+ run_id TEXT NOT NULL REFERENCES memory_runs(run_id) ON DELETE CASCADE,event_id TEXT NOT NULL,
+ PRIMARY KEY(run_id,event_id)
+) STRICT;
+CREATE INDEX memory_run_input_event ON memory_run_inputs(event_id,run_id);
+CREATE TABLE memory_notes(
+ id TEXT PRIMARY KEY,target TEXT,kind TEXT NOT NULL,content TEXT NOT NULL,
+ via TEXT NOT NULL,created_at INTEGER NOT NULL
+) STRICT;
+CREATE INDEX memory_note_target ON memory_notes(target,kind);
+CREATE TABLE memory_denials(
+ target TEXT PRIMARY KEY,claim TEXT,families TEXT NOT NULL
+) STRICT;
+CREATE TABLE memory_progress(
+ source TEXT NOT NULL, phase TEXT NOT NULL, cursor INTEGER, total INTEGER,
+ settled INTEGER NOT NULL DEFAULT 0, reason TEXT, needs_user_action INTEGER NOT NULL DEFAULT 0,
+ progressed_at INTEGER, PRIMARY KEY(source,phase)
+) STRICT;
+CREATE TABLE memory_processed(
+ source TEXT NOT NULL, phase TEXT NOT NULL, input TEXT NOT NULL,
+ PRIMARY KEY(source,phase,input),
+ FOREIGN KEY(source,phase) REFERENCES memory_progress(source,phase) ON DELETE CASCADE
+) STRICT;
+CREATE TABLE memory_export_epoch(epoch INTEGER NOT NULL) STRICT;
+INSERT INTO memory_export_epoch VALUES(0);
+
+CREATE TRIGGER memory_event_deleted AFTER DELETE ON events
+WHEN EXISTS(SELECT 1 FROM memory_inputs WHERE event_id=old.event_id)
+  OR EXISTS(SELECT 1 FROM memory_run_inputs WHERE event_id=old.event_id)
+BEGIN
+ DELETE FROM memory_notes WHERE kind IN ('correction','denial') AND target IN
+ (SELECT m.id FROM memory_inputs m WHERE m.event_id=old.event_id);
+ UPDATE memory_revisions SET unavailable=1,body=NULL,file_hash=NULL
+ WHERE (kind,id,revision) IN (SELECT kind,id,revision FROM memory_inputs WHERE event_id=old.event_id);
+ UPDATE memory_runs SET state='cancelled',staged='[]' WHERE state='running'
+ AND run_id IN (SELECT run_id FROM memory_run_inputs WHERE event_id=old.event_id);
+ UPDATE memory_export_epoch SET epoch=epoch+1;
+END;
+CREATE TRIGGER memory_block_invalidated AFTER UPDATE OF invalidated ON block_revisions
+WHEN new.invalidated=1 AND old.invalidated=0
+ AND EXISTS(SELECT 1 FROM memory_blocks WHERE block_id=new.block_id AND block_rev=new.rev)
+BEGIN
+ UPDATE memory_revisions SET unavailable=1,body=NULL,file_hash=NULL
+ WHERE (kind,id,revision) IN (SELECT kind,id,revision FROM memory_blocks
+   WHERE block_id=new.block_id AND block_rev=new.rev);
+ UPDATE memory_export_epoch SET epoch=epoch+1;
+END;
+CREATE TRIGGER memory_source_policy AFTER UPDATE OF status,policy_json ON sources
+WHEN (new.status='revoked' AND old.status<>'revoked') OR new.policy_json<>old.policy_json
+BEGIN
+ DELETE FROM memory_notes WHERE kind IN ('correction','denial') AND target IN
+ (SELECT m.id FROM memory_inputs m JOIN events e USING(event_id) WHERE e.source_id=new.source_id);
+ UPDATE memory_revisions SET unavailable=1,body=NULL,file_hash=NULL
+ WHERE (kind,id,revision) IN (SELECT m.kind,m.id,m.revision FROM memory_inputs m JOIN events e USING(event_id)
+   WHERE e.source_id=new.source_id);
+ UPDATE memory_runs SET state='cancelled',staged='[]' WHERE state='running'
+ AND run_id IN (SELECT r.run_id FROM memory_run_inputs r JOIN events e USING(event_id)
+   WHERE e.source_id=new.source_id);
+ UPDATE memory_export_epoch SET epoch=epoch+1;
+END;
+"#)
 }

@@ -21,8 +21,9 @@ impl Snapshot {
         // v2 adds AI records, v4 mail/browser source kinds, v5 the derived layer (digests, entities), v9–v10 slimmer
         // stored inputs and selectors, v11 the AI-readable layer and v12 its items and sources.
         // The desktop tables and columns read below are unchanged by v12, v13 (the jobs energy ledger) and v14 (project files). v15 adds AI history tables outside this reader.
-        if !(1..=16).contains(&version) {
-            return Err("离线适配器支持时间线库 v1–v16；未知版本须先更新字段映射，不执行迁移".into());
+        // v17 only adds memory tables, outside this reader's desktop projection.
+        if !(1..=17).contains(&version) {
+            return Err("离线适配器支持时间线库 v1–v17；未知版本须先更新字段映射，不执行迁移".into());
         }
         let mut data = Dataset {
             format: "candid-measurement/1".into(),

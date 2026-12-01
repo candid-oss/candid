@@ -248,6 +248,7 @@ impl TimelineStore {
             agent_file_stamps: Default::default(),
             agent_probe: Box::new(|| (false, Some("not_configured".into()))),
         };
+        store.refresh_memory_files()?;
         // Pre-v5 workflow drafts move into the derived tables once; a failure rolls back and retries next open.
         let _ = store.migrate_workflow_drafts();
         // A WAL left large by an earlier run (or by the upgrade above) is given back once at open.
@@ -423,6 +424,7 @@ impl TimelineStore {
         if !["active", "paused", "error", "revoked"].contains(&status) {
             return Err(TimelineError::InvalidInput(format!("状态 {status}")));
         }
+        let memory_before = self.memory_epoch()?;
         self.db.transaction(|| {
             let old = self.db.first("SELECT status FROM sources WHERE source_id=?", &[text(source_id)], |r| r.text(0))?;
             if old.as_deref().is_some_and(|old| (old == "revoked") != (status == "revoked")) {
@@ -437,11 +439,13 @@ impl TimelineStore {
                 return Err(TimelineError::UnknownSource(source_id.into()));
             }
             self.record_change("source", source_id, "update")
-        })
+        })?;
+        self.refresh_memory_after(memory_before)
     }
 
     pub fn update_policy(&self, source_id: &str, policy: &SourcePolicy) -> Result<()> {
         let policy_json = json::canonical_of(policy);
+        let memory_before = self.memory_epoch()?;
         self.db.transaction(|| {
             let old = self.db.first("SELECT policy_json FROM sources WHERE source_id=?", &[text(source_id)], |r| r.text(0))?;
             if old.as_ref().is_some_and(|old| *old != policy_json) {
@@ -456,7 +460,8 @@ impl TimelineStore {
                 return Err(TimelineError::UnknownSource(source_id.into()));
             }
             self.record_change("source", source_id, "update")
-        })
+        })?;
+        self.refresh_memory_after(memory_before)
     }
 
     pub fn sources(&self) -> Result<Vec<SourceInfo>> {
