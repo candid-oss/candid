@@ -52,9 +52,12 @@ func contextSourceTitle(_ source: String) -> String {
     switch source {
     case "mail": L("邮件")
     case "calendar": L("日历")
-    case "recording", "audio": L("录音")
-    case "screen": L("屏幕")
-    case "agent": L("AI 会话")
+    case "recording", "audio", "speech": L("录音")
+    case "screen", "app", "window", "mac.desktop": L("屏幕")
+    case "agent", "ai": L("AI 会话")
+    case "project_folder": L("项目文件夹")
+    case "note": L("自述")
+    case "observation": L("观察")
     default: source
     }
 }
@@ -64,7 +67,10 @@ func contextGapReason(_ reason: String) -> String {
     case "permission_denied", "waiting_authorization", "waiting_feature_source": L("未授权")
     case "not_recorded", "paused", "asleep": L("未记录")
     case "waiting_power", "waiting_thermal", "waiting_low_power": L("等待电源条件")
-    case "offline", "source_offline", "waiting_model_offline": L("来源暂时离线")
+    case "offline", "source_offline": L("来源暂时离线")
+    case "waiting_model_offline": L("模型离线")
+    case "waiting_model": L("等待选择模型")
+    case "waiting_organization": L("等待开启自动整理")
     case "waiting_budget", "waiting_global_budget", "waiting_feature_budget", "waiting_model_rate_limit": L("等待额度恢复")
     case "permanent", "unrecoverable", "expired": L("无法补回")
     case "pending", "queued": L("还在处理")
@@ -88,19 +94,44 @@ struct ContextEvidenceRecord: Equatable, Sendable {
     let excerpt: String?
     let time: Date
     let availability: Availability
+    var refs: [ContextRef] = []
 }
 
 struct ContextEvidenceAccess: Sendable {
-    let resolve: @Sendable (ContextRef) async throws -> ContextEvidenceRecord?
+    let rechecksOnDataChange: Bool
+    private let read: @Sendable (ContextRef) async throws -> ContextEvidenceRecord?
+
+    init(rechecksOnDataChange: Bool = false, read: @escaping @Sendable (ContextRef) async throws -> ContextEvidenceRecord?) {
+        self.rechecksOnDataChange = rechecksOnDataChange
+        self.read = read
+    }
+
+    static func versioned(via channel: ContextChannel) -> Self {
+        ContextEvidenceAccess(rechecksOnDataChange: true) { ref in
+            guard ref.span == nil || ref.span?.unit != nil else { return nil }
+            let response = try await channel.read(.reference(ref))
+            guard response.status == .available, let source = response.source, let time = response.time else { return nil }
+            let title = response.title ?? contextSourceTitle(source)
+            return ContextEvidenceRecord(ref: ref, source: source, title: title,
+                                         excerpt: response.excerpt, time: ContextDates.timestamp(time),
+                                         availability: .original, refs: response.refs ?? [])
+        }
+    }
+
+    func resolve(_ ref: ContextRef) async throws -> ContextEvidenceRecord? {
+        guard let record = try await read(ref), record.ref == ref else { return nil }
+        return record
+    }
 }
 
 struct ContextEvidenceList: View {
     let refs: [ContextRef]
     let access: ContextEvidenceAccess
     var openReview: ((ContextEvidenceRecord) -> Void)?
+    var visited: Set<ContextRef> = []
 
     private var uniqueRefs: [ContextRef] {
-        var seen: Set<ContextRef> = []
+        var seen = visited
         return refs.filter { seen.insert($0).inserted }
     }
 
@@ -110,7 +141,7 @@ struct ContextEvidenceList: View {
         } else {
             VStack(alignment: .leading, spacing: Space.xs) {
                 ForEach(uniqueRefs, id: \.self) { ref in
-                    ContextEvidenceRow(ref: ref, access: access, openReview: openReview)
+                    ContextEvidenceRow(ref: ref, access: access, openReview: openReview, visited: visited)
                 }
             }
         }
@@ -121,8 +152,20 @@ private struct ContextEvidenceRow: View {
     let ref: ContextRef
     let access: ContextEvidenceAccess
     let openReview: ((ContextEvidenceRecord) -> Void)?
+    let visited: Set<ContextRef>
+    @ViewState private var showingSources = false
     @ViewState private var result = ContextLoad<ContextEvidenceRecord?>()
     @ViewState private var retry = 0
+
+    private struct Read: Hashable {
+        let reference: ContextRef
+        let revision: Int
+        let retry: Int
+    }
+
+    private var read: Read {
+        Read(reference: ref, revision: access.rechecksOnDataChange ? TimelineService.shared.dataVersion : 0, retry: retry)
+    }
 
     var body: some View {
         Group {
@@ -146,9 +189,22 @@ private struct ContextEvidenceRow: View {
                         if record.availability == .retainedExcerpt {
                             Text(L("原件已清理")).typography(.secondary).foregroundStyle(.secondary)
                         }
-                        if let openReview {
-                            QuietButton(title: L("在回看中打开"), emphasized: true) { openReview(record) }
+                        let childRefs = record.refs.filter { !visited.contains($0) && $0 != ref }
+                        if !childRefs.isEmpty {
+                            DisclosureRow(L("查看依据"), isExpanded: $showingSources) {
+                                if showingSources {
+                                    AnyView(ContextEvidenceList(refs: childRefs, access: access, openReview: openReview,
+                                                                visited: visited.union([ref])))
+                                }
+                            }
+                        }
+                        if let openReview, record.refs.isEmpty {
+                            QuietButton(title: L("在回看中打开"), emphasized: true) { open(openReview) }
                                 .fixedSize()
+                                .onReceive(NotificationCenter.default.publisher(for: QASnapshot.command)) { note in
+                                    if ContextPreview.canDriveLive,
+                                       note.object as? String == "context open reference " + ref.id { open(openReview) }
+                                }
                         }
                     }
                 } else {
@@ -158,7 +214,17 @@ private struct ContextEvidenceRow: View {
                 ContextFeedback(text: L("读取依据失败"), actionTitle: L("重试")) { retry += 1 }
             }
         }
-        .task(id: retry) { await result.load { try await access.resolve(ref) } }
+        .task(id: read) { await reload() }
+    }
+
+    private func open(_ show: @escaping (ContextEvidenceRecord) -> Void) {
+        Task {
+            if await reload(), let confirmed = result.value ?? nil { show(confirmed) }
+        }
+    }
+
+    @discardableResult private func reload() async -> Bool {
+        await result.load { try await access.resolve(ref) }
     }
 }
 

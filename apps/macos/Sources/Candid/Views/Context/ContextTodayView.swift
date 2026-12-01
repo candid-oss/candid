@@ -7,7 +7,7 @@ struct ContextTodayView: View {
     let evidence: ContextEvidenceAccess
     @Binding var day: Date
     let todayKey: String
-    let modelConfigured: Bool
+    let modelConfigured: Bool?
     let recordingStarted: Bool
     var revision = 0
     var openModel: (() -> Void)?
@@ -17,13 +17,18 @@ struct ContextTodayView: View {
     var openAbout: ((String) -> Void)?
     var requestedThread: String?
     var embedded = false
+    var previewIdentity: Int?
     var headerAccessory: AnyView?
+    var currentDayFallback: AnyView?
+    var selectedBlock: Binding<String?> = .constant(nil)
 
-    @ViewState private var result = ContextLoad<ContextToday>()
+    @ViewState private var result = ContextLoad<ContextDayProjection>()
     @ViewState private var progress = ContextLoad<ContextColdStart>()
-    @ViewState private var otherLoops = ContextLoad<ContextPage<ContextLoop>>()
+    @ViewState private var otherLoops = ContextLoad<ContextPage<ContextLoop>?>()
     @ViewState private var threadID: String?
     @ViewState private var retry = 0
+    @ViewState private var progressRetry = 0
+    @ViewState private var blockCursor: String?
     @ViewState private var mutation = ContextMutation()
 
     private var dateKey: String { ContextDates.key(day) }
@@ -44,18 +49,25 @@ struct ContextTodayView: View {
             async let others: Void = reloadOtherLoops()
             _ = await (main, others)
         }
-        .onChange(of: dateKey) { threadID = nil }
-        .task(id: revision) { await progress.load { try await channel.read(.coldStart) } }
+        .onChange(of: dateKey) { threadID = nil; blockCursor = nil; selectedBlock.wrappedValue = nil }
+        .onChange(of: blockCursor) { Task { await reload() } }
+        .task(id: [revision, progressRetry]) { await loadProgress() }
         .onChange(of: retry) { Task { await reload() } }
         .onChange(of: revision) {
             Task {
-                async let main: Void = reload()
-                async let others: Void = reloadOtherLoops()
+                async let main: Void = reload(preservingCurrent: true)
+                async let others: Void = reloadOtherLoops(preservingCurrent: true)
                 _ = await (main, others)
             }
         }
         .onChange(of: requestedThread, initial: true) { _, id in
             if let id { threadID = id }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: QASnapshot.command)) { note in
+            guard ContextPreview.canDriveLive, let line = note.object as? String,
+                  line.hasPrefix("context open block "), case .blocks(_, let page)? = result.value else { return }
+            let block = String(line.dropFirst("context open block ".count))
+            if page.items.contains(where: { $0.id == block }) { selectedBlock.wrappedValue = block }
         }
     }
 
@@ -65,11 +77,15 @@ struct ContextTodayView: View {
             if !recordingStarted, let startRecording {
                 ContextFeedback(text: L("未开始记录"), actionTitle: L("开始记录"), action: startRecording)
             }
-            if !modelConfigured, let openModel {
+            if modelConfigured == false, let openModel {
                 ContextFeedback(text: L("尚未配置模型"), actionTitle: L("设置模型"), action: openModel)
             }
-            if let progress = progress.value, dateKey == todayKey {
-                ContextHistoryProgress(progress: progress, openSources: openSources)
+            if dateKey == todayKey {
+                switch progress.phase {
+                case .loading: EmptyView()
+                case .loaded(let value): ContextHistoryProgress(progress: value, openSources: openSources)
+                case .failed: ContextFeedback(text: L("加载整理进度失败"), actionTitle: L("重试")) { progressRetry += 1 }
+                }
             }
             if let threadID {
                 ContextThreadDetail(id: threadID, channel: channel, evidence: evidence,
@@ -101,13 +117,22 @@ struct ContextTodayView: View {
             ProgressView().controlSize(.small).accessibilityLabel(L("正在加载今天"))
         case .failed:
             ContextFeedback(text: L("加载当天内容失败"), actionTitle: L("重试")) { retry += 1 }
-        case .loaded(let response) where response.date != dateKey:
+        case .loaded(.published(let response)) where response.date == dateKey:
+            publishedDay(response)
+        case .loaded(.blocks(let date, let page)) where date == dateKey:
+            partialDay(page)
+        case .loaded:
             ProgressView().controlSize(.small).accessibilityLabel(L("正在加载今天"))
-        case .loaded(let response):
+        }
+    }
+
+    private func publishedDay(_ response: ContextToday) -> some View {
+        Group {
             let day = ContextDaySections(response, today: todayKey)
             if day.current == nil, day.waitingTotal == 0, day.meetings.isEmpty, day.schedule.isEmpty,
                response.threads.isEmpty, response.changes.isEmpty, day.gaps.isEmpty, response.review == nil,
-               !(day.isToday && otherLoops.value?.items.isEmpty == false) {
+               !(day.isToday && (otherLoops.value ?? nil)?.items.isEmpty == false),
+               !day.isToday || progress.value?.state == .complete || modelConfigured == false {
                 ContextFeedback(text: L("这天暂无整理结果"))
             }
             if day.isToday {
@@ -134,7 +159,7 @@ struct ContextTodayView: View {
             }
             if day.isToday, !response.threads.isEmpty || day.current != nil {
                 DisclosureRow(L("全部进行中的事")) {
-                    ContextActiveThreads(channel: channel) { threadID = $0 }
+                    ContextActiveThreads(channel: channel, revision: revision) { threadID = $0 }
                 }
             }
             if !day.gaps.isEmpty {
@@ -143,6 +168,52 @@ struct ContextTodayView: View {
                         ContextGapRow(gap: gap, openSources: openSources)
                     }
                 }
+            }
+        }
+    }
+
+    @ViewBuilder private func partialDay(_ page: ContextPage<ContextBlock>) -> some View {
+        if dateKey == todayKey, let currentDayFallback { currentDayFallback }
+        if page.items.isEmpty {
+            if dateKey != todayKey || progress.value?.state == .complete || modelConfigured == false {
+                ContextFeedback(text: L("这天暂无整理结果"))
+            } else if recordingStarted, progress.value?.state == .notStarted {
+                ContextFeedback(text: L("等待整理结果"))
+            }
+        } else {
+            VStack(alignment: .leading, spacing: Space.xs) {
+                SectionHeader(title: L("跨来源块"))
+                ForEach(page.items) { block in
+                    blockRow(block)
+                }
+                if blockCursor != nil || page.nextCursor != nil {
+                    HStack {
+                        if blockCursor != nil { QuietButton(title: L("回到第一页")) { blockCursor = nil } }
+                        if let next = page.nextCursor { QuietButton(title: L("下一页")) { blockCursor = next } }
+                    }
+                }
+            }
+        }
+        if dateKey == todayKey {
+            DisclosureRow(L("全部进行中的事")) {
+                ContextActiveThreads(channel: channel, revision: revision) { threadID = $0 }
+            }
+        }
+    }
+
+    private func blockRow(_ block: ContextBlock) -> some View {
+        DisclosureRow(isExpanded: Binding(
+            get: { selectedBlock.wrappedValue == block.id },
+            set: { selectedBlock.wrappedValue = $0 ? block.id : nil }
+        )) {
+            if selectedBlock.wrappedValue == block.id {
+                ContextEvidenceList(refs: block.refs, access: evidence, openReview: openReview)
+            }
+        } label: {
+            HStack(spacing: Space.xs) {
+                Text(ContextDates.timestamp(block.start), format: .dateTime.hour().minute())
+                    .typography(.secondary, digits: true).foregroundStyle(.secondary)
+                Text(block.main ?? L("还在处理")).typography(.body)
             }
         }
     }
@@ -187,7 +258,7 @@ struct ContextTodayView: View {
 
     @ViewBuilder private var waitingOnOthers: some View {
         switch otherLoops.phase {
-        case .loaded(let page) where !page.items.isEmpty:
+        case .loaded(let page?) where !page.items.isEmpty:
             DisclosureRow(L("等别人")) {
                 ContextLoopList(owner: .other, channel: channel, evidence: evidence, openReview: openReview) {
                     await reloadOtherLoops(preservingCurrent: true)
@@ -262,12 +333,17 @@ struct ContextTodayView: View {
 
     private func reloadOtherLoops(preservingCurrent: Bool = false) async {
         guard dateKey == todayKey else { otherLoops.clear(); return }
-        await otherLoops.load(preservingCurrent: preservingCurrent) { try await channel.read(.loops(owner: .other)) }
+        await otherLoops.load(preservingCurrent: preservingCurrent) { try await channel.readIfPublished(.loops(owner: .other)) }
+    }
+
+    private func loadProgress() async {
+        await progress.load(preservingCurrent: progress.value != nil) { try await channel.read(.coldStart) }
     }
 
     private func reload(preservingCurrent: Bool = false) async {
         let key = dateKey
-        await result.load(preservingCurrent: preservingCurrent) { try await channel.read(.today(key)) }
+        let cursor = blockCursor
+        await result.load(preservingCurrent: preservingCurrent) { try await channel.dayProjection(key, blockCursor: cursor) }
     }
 }
 
@@ -374,6 +450,7 @@ private struct ContextLoopList: View {
 
 private struct ContextActiveThreads: View {
     let channel: ContextChannel
+    var revision = 0
     let select: (String) -> Void
     @ViewState private var result = ContextLoad<ContextPage<ContextThread>>()
     @ViewState private var cursor: String?

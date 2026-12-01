@@ -5,7 +5,7 @@ import SwiftUI
 struct ContextAboutView: View {
     let channel: ContextChannel
     let evidence: ContextEvidenceAccess
-    let modelConfigured: Bool
+    let modelConfigured: Bool?
     var revision = 0
     var requestedEntry: String?
     var openModel: (() -> Void)?
@@ -18,6 +18,7 @@ struct ContextAboutView: View {
     @ViewState private var expanded: String?
     @ViewState private var cursor: String?
     @ViewState private var retry = 0
+    @ViewState private var progressRetry = 0
     @ViewState private var noting = false
 
     var body: some View {
@@ -30,10 +31,14 @@ struct ContextAboutView: View {
                         if let openProfile { QuietButton(title: L("和我协作"), action: openProfile) }
                         QuietButton(title: L("记一笔")) { noting.toggle() }
                     }
-                    if !modelConfigured, let openModel {
+                    if modelConfigured == false, let openModel {
                         ContextFeedback(text: L("尚未配置模型"), actionTitle: L("设置模型"), action: openModel)
                     }
-                    if let progress = progress.value { ContextHistoryProgress(progress: progress, openSources: openSources) }
+                    switch progress.phase {
+                    case .loading: EmptyView()
+                    case .loaded(let value): ContextHistoryProgress(progress: value, openSources: openSources)
+                    case .failed: ContextFeedback(text: L("加载整理进度失败"), actionTitle: L("重试")) { progressRetry += 1 }
+                    }
                     if noting { InlinePanel { ContextNoteEditor(channel: channel) { noting = false } } }
                     content
                 }
@@ -45,10 +50,14 @@ struct ContextAboutView: View {
             }
         }
         .environment(\.locale, Locale(identifier: Localization.language.rawValue))
-        .task(id: retry) { await reload() }
-        .task(id: revision) { await progress.load { try await channel.read(.coldStart) } }
-        .onChange(of: requestedEntry, initial: true) { _, id in expanded = id; cursor = nil; retry += 1 }
-        .onChange(of: revision) { retry += 1 }
+        .task(id: [revision, retry]) { await reload(preservingCurrent: entries.value != nil) }
+        .task(id: [revision, progressRetry]) { await loadProgress() }
+        .onChange(of: requestedEntry, initial: true) { _, id in
+            entries.clear()
+            expanded = id
+            cursor = nil
+            retry += 1
+        }
     }
 
     @ViewBuilder private var content: some View {
@@ -57,7 +66,13 @@ struct ContextAboutView: View {
         case .failed: ContextFeedback(text: L("加载认识失败"), actionTitle: L("重试")) { retry += 1 }
         case .loaded(let page):
             if page.items.isEmpty {
-                ContextFeedback(text: requestedEntry == nil ? L("还没有认识条目") : L("这条认识已不可用"))
+                if requestedEntry != nil {
+                    ContextFeedback(text: L("这条认识已不可用"))
+                } else if progress.value?.state == .complete || modelConfigured == false {
+                    ContextFeedback(text: L("还没有认识条目"))
+                } else if progress.value?.state == .notStarted {
+                    ContextFeedback(text: L("等待整理结果"))
+                }
             }
             let groups = Dictionary(grouping: page.items) { $0.id.prefix(1) }
             ForEach(groups.keys.sorted(), id: \.self) { group in
@@ -86,6 +101,10 @@ struct ContextAboutView: View {
                 .id(entry.id)
             }
         }
+    }
+
+    private func loadProgress() async {
+        await progress.load(preservingCurrent: progress.value != nil) { try await channel.read(.coldStart) }
     }
 
     private func reload(preservingCurrent: Bool = false) async {

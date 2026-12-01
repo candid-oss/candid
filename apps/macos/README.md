@@ -35,6 +35,8 @@ For context QA, `context scenario cold|preliminary|normal|gap|error|no-model` se
 Add `--onboarding` to open the guide from the first step. Run `onboarding next` twice to continue with recording only, then `onboarding start` and `page review`. The demo uses the isolated recording session and its seeded timeline. These commands are available in the mock app. To verify the organization setting, use `page settings`, `settings ai` and `organization on` or `organization off`. The `context status` output reports the last confirmed value.
 
 
+Production-path QA uses a separate app bundle identifier and a temporary `CANDID_RUN_DIR` and `--media-profile` with `--qa-snapshot-dir DIR`. Seed that isolated core with synthetic records. Use `context day YYYY-MM-DD`, `context open block ID` and `context open reference ID` to open the same evidence action used by Review. `context status` reports counts and availability. `ball open` and `ball question` open the production prompts panel.
+
 ## Components
 
 Node and Pi for chat are **not bundled** (they would triple the app's size). Settings → Components installs them on demand into `~/Library/Application Support/Candid/components/`: a Node 22.19+ already on the system is reused, otherwise the pinned Node is downloaded from nodejs.org and checked against its SHA-256; Pi is installed from the extension's lockfile with `npm ci --ignore-scripts`. A Pi you installed yourself is detected and its compatibility shown, but chat always launches the pinned copy, so its isolation flags and the extension match. The same page shows whether the optional [voice service](../../services/voice/README.md) is running.
@@ -96,3 +98,5 @@ SwiftUI 客户端：菜单栏状态、今天、回看、关于我、设置、录
 **上下文界面验收**。以 `--mock --qa-snapshot-dir DIR --floating-ball` 启动，把命令每行一条写入 `DIR/request`。`context scenario cold|preliminary|normal|gap|error|no-model` 选择合成情境，`window minimum` 调到最小窗口。用 `context waiting evidence`、`context waiting review` 和 `context review back` 核对承诺的依据并返回，再用 `context waiting complete` 完成承诺。用 `context about entry`、`context about evidence`、`context about rewrite TEXT` 和 `context about scope self` 验证关于我。用 `ball open`、`ball question` 和 `ball answer yes` 验证悬浮球选择题。`context status` 把合成验收的计数写到 `DIR/context-status.json`。
 
 验证跳过模型时加 `--onboarding`。先两次 `onboarding next`，再用 `onboarding start` 开始隔离记录，最后 `page review` 打开带合成记录的原始时间线。这些命令由演示 App 提供。 验证整理总开关时依次执行 `page settings`、`settings ai` 和 `organization on` 或 `organization off`。用 `context status` 查看上一次确认的值。
+
+生产接线验收使用不同的 App bundle ID，配合临时 `CANDID_RUN_DIR`、`--media-profile` 和 `--qa-snapshot-dir DIR`，只给隔离核心写入合成记录。用 `context day YYYY-MM-DD`、`context open block ID`、`context open reference ID` 打开依据并进入回看。用 `context status` 查看计数和可用性，用 `ball open`、`ball question` 打开生产提示区。

@@ -164,6 +164,7 @@ enum FloatingBallState: Equatable {
     let session: DesktopSession
     let media: MediaWorkspaceStore
     let ai: AIPageModel
+    @ObservationIgnored lazy var contextModels = ModelSettingsModel()
     let voice = VoiceInputController()
     let note = QuickNote()
 

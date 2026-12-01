@@ -117,15 +117,22 @@ import Testing
 
     @Test func theDemoGuideStartsRecordingWithoutInventingDerivedResults() async throws {
         let preview = ContextPreview(arguments: ["--mock", "--onboarding"], day: ContextDates.timestamp(1796192460000))
-        #expect(preview.samples.scenario == .cold)
+        #expect(preview.samples?.scenario == .cold)
         preview.didStartRecording()
-        let channel = preview.samples.channel
-        #expect(!preview.samples.scenario.modelConfigured)
+        let sample = try #require(preview.samples)
+        let channel = sample.channel
+        #expect(!sample.scenario.modelConfigured)
         #expect(try await channel.read(.today(preview.todayKey)).threads.isEmpty)
         #expect(try await channel.read(.aboutMe()).items.isEmpty)
         preview.select(.normal)
-        #expect(try await preview.samples.channel.read(.today(preview.todayKey)).threads.count == 1)
-        #expect(try await preview.samples.channel.read(.today("2026-11-29")).threads.isEmpty)
+        let normal = try #require(preview.samples).channel
+        #expect(try await normal.read(.today(preview.todayKey)).threads.count == 1)
+        #expect(try await normal.read(.today("2026-11-29")).threads.isEmpty)
+
+        let live = ContextPreview(arguments: ["--qa-snapshot-dir", "synthetic-path"])
+        live.select(.normal)
+        live.didStartRecording()
+        #expect(live.samples == nil)
     }
 
     @Test func sharedGapDecodesTheRealLedgerOutput() async throws {
@@ -154,6 +161,160 @@ import Testing
         #expect(gap.end == nil)
     }
 
+    @Test func theCoreProjectsTheExactReferenceAndInvalidatesItAfterDeletion() async throws {
+        let directory = URL(fileURLWithPath: "/tmp/i3block-" + UUID().uuidString.prefix(8), isDirectory: true)
+        defer { TestCore.finish(directory) }
+        let core = try await TestCore.ready(directory)
+        let channel = try #require(core.channel)
+        let source = try await channel.registerSource(kind: "mac.desktop", name: "Synthetic block proof",
+                                                      policy: SourcePolicy(store_text: true, store_media: false))
+        let _: CoreJSON = try await channel.post("/local/power", body: [
+            "action": CoreJSON.string("report"), "external_power": .bool(true)
+        ])
+        let calendar = Calendar.current
+        let date = try #require(calendar.date(byAdding: .day, value: -2, to: Date()))
+        let start = calendar.startOfDay(for: date).addingTimeInterval(12 * 60 * 60)
+        let ms = Int64(start.timeIntervalSince1970 * 1_000)
+        let key = "synthetic-block-focus"
+        let event: [String: CoreJSON] = [
+            "source_key": .string(key), "kind": .string("app.focus"), "time_basis": .string("observed"),
+            "start_ms": .int(ms), "end_ms": .int(ms + 60_000), "app_bundle_id": .string("test.synthetic.block"),
+            "text": .array([.object(["field": .string("body"), "content": .string("SYNTHETIC foreground evidence")])])
+        ]
+        struct Receipt: Decodable { let event_ids: [String: String] }
+        let inserted: Receipt = try await channel.post("/local/ingest", body: [
+            "source_id": CoreJSON.string(source), "events": .array([.object(event)])
+        ])
+        let id = try #require(inserted.event_ids[key])
+        let request = ContextRead.dayBlocks(ContextDates.key(start))
+        func publishedBlock(where matches: (ContextRef) -> Bool) async throws -> ContextBlock? {
+            let deadline = ContinuousClock.now.advanced(by: .seconds(10))
+            repeat {
+                let page = try await channel.context.read(request)
+                if let block = page.items.first(where: { $0.refs.contains(where: matches) }) { return block }
+                try await Task.sleep(for: .milliseconds(30))
+            } while ContinuousClock.now < deadline
+            return nil
+        }
+
+        let fallbackDay = try await channel.context.dayProjection(ContextDates.key(start))
+        if case .blocks(let projectedDate, _) = fallbackDay {
+            #expect(projectedDate == ContextDates.key(start))
+        }
+        #expect(try await channel.context.read(.aboutMe()).items.isEmpty)
+        #expect(try await channel.context.readIfPublished(.attention)?.items.isEmpty != false)
+
+        let published = try #require(try await publishedBlock { $0.id == id })
+        let exact = try #require(published.refs.first(where: { $0.id == id }))
+        #expect(published.main == nil)
+        #expect(exact.revision == 1 && exact.revisionFingerprint?.isEmpty == false)
+        let access = ContextEvidenceAccess.versioned(via: channel.context)
+        let opened = try #require(try await access.resolve(exact))
+        #expect(opened.ref == exact && opened.excerpt == "SYNTHETIC foreground evidence")
+        #expect(opened.time == start)
+
+        struct RevisionReceipt: Decodable { let revised: Int }
+        let updated: RevisionReceipt = try await channel.post("/local/ingest", body: [
+            "source_id": CoreJSON.string(source), "events": .array([]),
+            "payload_revisions": .array([.object(["source_key": .string(key), "payload": .object(["marker": .string("SYNTHETIC update")])])])
+        ])
+        #expect(updated.revised == 1)
+        let republished = try #require(try await publishedBlock { $0.id == id && $0.revisionFingerprint != exact.revisionFingerprint })
+        let replacement = try #require(republished.refs.first(where: { $0.id == id }))
+        #expect(replacement.revisionFingerprint?.isEmpty == false && replacement != exact)
+        #expect(replacement.revision == exact.revision)  // The first numbered revision and the fallback both use 1.
+        #expect(try await access.resolve(exact) == nil)
+        #expect(try await access.resolve(replacement)?.ref == replacement)
+        let missingFingerprint = ContextRef(id: replacement.id, kind: replacement.kind, revision: replacement.revision)
+        #expect(try await access.resolve(missingFingerprint) == nil)
+
+        #expect(try await channel.deleteDesktop(eventIDs: [id], reason: "user") == 1)
+        let current = try await channel.context.read(request)
+        #expect(!current.items.flatMap(\.refs).contains(where: { $0.id == exact.id }))
+        #expect(try await access.resolve(replacement) == nil)
+    }
+
+    @Test func aRevokedSourceAndAClippedRecordingUseCurrentPermissions() async throws {
+        let directory = URL(fileURLWithPath: "/tmp/i3source-" + UUID().uuidString.prefix(8), isDirectory: true)
+        defer { TestCore.finish(directory) }
+        let core = try await TestCore.ready(directory)
+        let channel = try #require(core.channel)
+        let mail = directory.appendingPathComponent("synthetic-mail", isDirectory: true)
+        try FileManager.default.createDirectory(at: mail, withIntermediateDirectories: true)
+        struct Source: Decodable { let source_id: String }
+        let connected: Source = try await channel.post("/local/connectors", body: [
+            "action": CoreJSON.string("authorize"), "kind": .string("mail.apple"),
+            "config": .object(["mail_root": .string(mail.path), "import_confirmed": .bool(false)])
+        ])
+        let _: CoreJSON = try await channel.post("/local/power", body: [
+            "action": CoreJSON.string("report"), "external_power": .bool(true)
+        ])
+        let calendar = Calendar.current
+        let date = try #require(calendar.date(byAdding: .day, value: -2, to: Date()))
+        let start = calendar.startOfDay(for: date).addingTimeInterval(12 * 60 * 60)
+        let ms = Int64(start.timeIntervalSince1970 * 1_000)
+        struct Receipt: Decodable { let event_ids: [String: String] }
+        let mailReceipt: Receipt = try await channel.post("/local/ingest", body: [
+            "source_id": CoreJSON.string(connected.source_id),
+            "events": .array([.object([
+                "source_key": .string("synthetic-mail"), "kind": .string("mail.message"), "start_ms": .int(ms),
+                "actor": .string("self"), "payload": .object(["direction": .string("sent")]),
+                "text": .array([.object(["field": .string("body"), "content": .string("SYNTHETIC authorized mail")])])
+            ])])
+        ])
+        let rawMailID = try #require(mailReceipt.event_ids["synthetic-mail"])
+        let mailID = "ev:" + rawMailID  // The shared curation layer publishes the mail message reference.
+
+        let audio = try await channel.registerSource(kind: "mac.desktop", name: "Synthetic audio proof",
+                                                     policy: SourcePolicy(store_text: true, store_media: false))
+        let audioAt = ms + 3_600_000
+        let recording: Receipt = try await channel.post("/local/ingest", body: [
+            "source_id": CoreJSON.string(audio),
+            "events": .array([.object([
+                "source_key": .string("synthetic-audio"), "kind": .string("audio.recording"),
+                "start_ms": .int(audioAt), "end_ms": .int(audioAt + 5_000)
+            ])])
+        ])
+        let recordingID = try #require(recording.event_ids["synthetic-audio"])
+        let segment: Receipt = try await channel.post("/local/ingest", body: [
+            "source_id": CoreJSON.string(audio),
+            "events": .array([.object([
+                "source_key": .string("synthetic-speech"), "kind": .string("speech.segment"),
+                "actor": .string("self"), "start_ms": .int(audioAt + 1_000), "end_ms": .int(audioAt + 4_000),
+                "payload": .object(["recording_event_id": .string(recordingID), "start_seconds": .int(1)]),
+                "text": .array([.object(["field": .string("transcript"), "content": .string("SYNTHETIC recording transcript")])])
+            ])])
+        ])
+        let segmentID = try #require(segment.event_ids["synthetic-speech"])
+        let request = ContextRead.dayBlocks(ContextDates.key(start))
+        let deadline = ContinuousClock.now.advanced(by: .seconds(10))
+        var refs: [ContextRef] = []
+        repeat {
+            refs = try await channel.context.read(request).items.flatMap(\.refs)
+            if refs.contains(where: { $0.id == mailID }) && refs.contains(where: { $0.id == segmentID }) { break }
+            try await Task.sleep(for: .milliseconds(30))
+        } while ContinuousClock.now < deadline
+        let access = ContextEvidenceAccess.versioned(via: channel.context)
+        let sent = try #require(refs.first(where: { $0.id == mailID }))
+        let whole = try #require(refs.first(where: { $0.id == segmentID }))
+        let mailRecord = try #require(try await access.resolve(sent))
+        #expect(mailRecord.excerpt == "SYNTHETIC authorized mail")
+        #expect(whole.span?.unit == "audio_ms")
+        #expect(try await access.resolve(whole)?.excerpt == "SYNTHETIC recording transcript")
+        let range = try JSONDecoder().decode(ContextRef.Span.self, from: Data(#"{"start":2000,"end":3500,"unit":"audio_ms"}"#.utf8))
+        let clipped = ContextRef(id: whole.id, kind: whole.kind, revision: whole.revision,
+                                 revisionFingerprint: whole.revisionFingerprint, span: range)
+        let selection = try #require(try await access.resolve(clipped))
+        #expect(selection.time == ContextDates.timestamp(audioAt + 2_000))
+        #expect(selection.excerpt == nil)
+
+        let _: CoreJSON = try await channel.post("/local/connectors", body: [
+            "action": CoreJSON.string("revoke"), "source_id": .string(connected.source_id), "delete_stored": .bool(false)
+        ])
+        #expect(try await access.resolve(sent) == nil)
+        #expect(try await access.resolve(clipped) == selection)
+    }
+
     @Test func theRawEvidencePreviewRemainsAvailableWithoutAModel() async throws {
         let scenario = ContextSamples.Scenario.noModel
         let sample = ContextSamples(scenario)
@@ -164,6 +325,18 @@ import Testing
         #expect(record.ref == ref)
         #expect(record.availability == .original)
         #expect(record.excerpt?.isEmpty == false)
+    }
+
+    @Test func evidenceNeverSubstitutesTheLatestRecordForAnOlderFingerprint() async throws {
+        let sample = ContextSamples(.normal)
+        let loop = try #require(try await sample.channel.read(.loops(owner: .me)).items.first)
+        let ref = try #require(loop.refs.first)
+        let latest = try #require(try await sample.evidence.resolve(ref))
+        let differentFingerprint = ContextRef(id: ref.id, kind: ref.kind, revision: ref.revision,
+                                             revisionFingerprint: "synthetic-older", span: ref.span)
+        let access = ContextEvidenceAccess { _ in latest }
+        #expect(try await access.resolve(ref) == latest)
+        #expect(try await access.resolve(differentFingerprint) == nil)
     }
 
     @Test func questionUsesStableChoiceAndRejectsAStaleVersion() async throws {

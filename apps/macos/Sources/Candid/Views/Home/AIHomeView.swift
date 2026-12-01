@@ -102,7 +102,7 @@ struct AIHomeView: View {
         var view = view
         view.embedded = true
         view.headerAccessory = AnyView(conversationMenu)
-        return view.id(view.revision)
+        return view.id(view.previewIdentity)
     }
 
     private var conversationMenu: some View {
