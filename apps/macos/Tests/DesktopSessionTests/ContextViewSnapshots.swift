@@ -27,7 +27,7 @@ import Testing
             try await capture(
                 ContextAboutView(channel: sample.channel, evidence: sample.evidence,
                                  modelConfigured: scenario.modelConfigured, openModel: {}, openSources: {},
-                                 openReview: { _ in }, openProfile: {}),
+                                 openReview: { _, _ in }, openProfile: {}),
                 to: base.appendingPathExtension("about.png"), dark: dark, sample: sample, after: ["about_me"]
             )
             try await capture(

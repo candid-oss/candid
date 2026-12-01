@@ -16,6 +16,8 @@ struct ContextTodayView: View {
     var openReview: ((ContextEvidenceRecord) -> Void)?
     var openAbout: ((String) -> Void)?
     var requestedThread: String?
+    var embedded = false
+    var headerAccessory: AnyView?
 
     @ViewState private var result = ContextLoad<ContextToday>()
     @ViewState private var progress = ContextLoad<ContextColdStart>()
@@ -27,31 +29,16 @@ struct ContextTodayView: View {
     private var dateKey: String { ContextDates.key(day) }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Space.l) {
-                header
-                if !recordingStarted, let startRecording {
-                    ContextFeedback(text: L("未开始记录"), actionTitle: L("开始记录"), action: startRecording)
-                }
-                if !modelConfigured, let openModel {
-                    ContextFeedback(text: L("尚未配置模型"), actionTitle: L("设置模型"), action: openModel)
-                }
-                if let progress = progress.value, dateKey == todayKey {
-                    ContextHistoryProgress(progress: progress, openSources: openSources)
-                }
-                if let threadID {
-                    ContextThreadDetail(id: threadID, channel: channel, evidence: evidence,
-                                        openReview: openReview, revision: revision) {
-                        self.threadID = nil
-                    }
-                    .id(threadID)
-                } else {
-                    dayContent
+        Group {
+            if embedded { readingSurface }
+            else {
+                ScrollView {
+                    readingSurface
+                        .padding(.horizontal, Space.page).padding(.bottom, Space.xl)
                 }
             }
-            .padding(.horizontal, Space.page).padding(.bottom, Space.xl)
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .environment(\.locale, Locale(identifier: Localization.language.rawValue))
         .task(id: dateKey) {
             async let main: Void = reload()
             async let others: Void = reloadOtherLoops()
@@ -72,6 +59,29 @@ struct ContextTodayView: View {
         }
     }
 
+    private var readingSurface: some View {
+        VStack(alignment: .leading, spacing: Space.l) {
+            header
+            if !recordingStarted, let startRecording {
+                ContextFeedback(text: L("未开始记录"), actionTitle: L("开始记录"), action: startRecording)
+            }
+            if !modelConfigured, let openModel {
+                ContextFeedback(text: L("尚未配置模型"), actionTitle: L("设置模型"), action: openModel)
+            }
+            if let progress = progress.value, dateKey == todayKey {
+                ContextHistoryProgress(progress: progress, openSources: openSources)
+            }
+            if let threadID {
+                ContextThreadDetail(id: threadID, channel: channel, evidence: evidence,
+                                    openReview: openReview, revision: revision) { self.threadID = nil }
+                    .id(threadID)
+            } else {
+                dayContent
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     private var header: some View {
         HStack(spacing: Space.xs) {
             Text(dateKey == todayKey ? L("今天") : L("当天")).typography(.title).accessibilityAddTraits(.isHeader)
@@ -81,6 +91,7 @@ struct ContextTodayView: View {
                 .labelsHidden().accessibilityLabel(L("日期"))
             ChromeButton(systemImage: "chevron.right", help: L("后一天")) { step(1) }
                 .disabled(dateKey >= todayKey)
+            headerAccessory
         }
     }
 
@@ -149,7 +160,8 @@ struct ContextTodayView: View {
                 VStack(alignment: .leading, spacing: Space.xs) {
                     SectionHeader(title: L("等你"))
                     ForEach(day.waiting) { loop in
-                        ContextLoopRow(loop: loop, channel: channel, evidence: evidence, openReview: openReview) {
+                        ContextLoopRow(loop: loop, channel: channel, evidence: evidence,
+                                       openReview: openReview, drivesTodayQA: true) {
                             await reload(preservingCurrent: true)
                         }
                     }

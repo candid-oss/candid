@@ -11,6 +11,7 @@ import Foundation
     static var isActive: Bool { timer != nil }
     private(set) static var settingsRoute: String?
     private static var timer: Timer?
+    private static var directory: URL?
     private static var handlingRequest = false
     static weak var statusItem: StatusItemController?
 
@@ -19,6 +20,7 @@ import Foundation
         guard let index = arguments.firstIndex(of: "--qa-snapshot-dir") ?? arguments.firstIndex(of: "--qa-floating-dir"), index + 1 < arguments.count else { return }
         let directory = URL(fileURLWithPath: arguments[index + 1], isDirectory: true)
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        self.directory = directory
         timer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: true) { _ in
             MainActor.assumeIsolated { poll(directory) }
         }
@@ -52,14 +54,16 @@ import Foundation
     }
 
     private static var mainWindow: NSWindow? {
-        NSApp.windows.first { $0.isVisible && $0.identifier?.rawValue.hasPrefix("desktop") == true }
+        NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil &&
+            $0.identifier?.rawValue.hasPrefix("desktop") == true })
+            ?? NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil && $0.frame.width > 600 })
     }
 
     private static func handleMockWindow(_ line: String) -> Bool {
         guard ProcessInfo.processInfo.arguments.contains("--mock"), let window = mainWindow else { return false }
         let key: (characters: String, code: UInt16)
         switch line {
-        case "size minimum":
+        case "size minimum", "window minimum":
             window.setContentSize(window.contentMinSize)
             return true
         case "key tab": key = ("\t", 48)
@@ -82,6 +86,12 @@ import Foundation
         guard let window = mainWindow,
               let view = window.contentView?.superview ?? window.contentView else { return }
         write(view: view, to: url)
+    }
+
+    static func writeContextStatus(_ fields: [String: Any]) {
+        guard ContextPreview.shared.canDrive, let directory,
+              let data = try? JSONSerialization.data(withJSONObject: fields, options: [.prettyPrinted, .sortedKeys]) else { return }
+        try? data.write(to: directory.appendingPathComponent("context-status.json"), options: .atomic)
     }
 
     static func write(view: NSView, to url: URL) {

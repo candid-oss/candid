@@ -10,7 +10,7 @@ struct ContextAboutView: View {
     var requestedEntry: String?
     var openModel: (() -> Void)?
     var openSources: (() -> Void)?
-    var openReview: ((ContextEvidenceRecord) -> Void)?
+    var openReview: ((ContextEvidenceRecord, String) -> Void)?
     var openProfile: (() -> Void)?
 
     @ViewState private var entries = ContextLoad<ContextPage<ContextEntry>>()
@@ -44,6 +44,7 @@ struct ContextAboutView: View {
                 if let id { scroll.scrollTo(id, anchor: .top) }
             }
         }
+        .environment(\.locale, Locale(identifier: Localization.language.rawValue))
         .task(id: retry) { await reload() }
         .task(id: revision) { await progress.load { try await channel.read(.coldStart) } }
         .onChange(of: requestedEntry, initial: true) { _, id in expanded = id; cursor = nil; retry += 1 }
@@ -79,7 +80,7 @@ struct ContextAboutView: View {
         VStack(alignment: .leading, spacing: Space.row) {
             ForEach(rows) { entry in
                 ContextEntryRow(entry: entry, expanded: $expanded, channel: channel,
-                                evidence: evidence, openReview: openReview) {
+                                evidence: evidence, openReview: openReview.map { route in { route($0, entry.id) } }) {
                     await reload(preservingCurrent: true)
                 }
                 .id(entry.id)
@@ -180,6 +181,23 @@ private struct ContextEntryDetail: View {
         }
         .task(id: retry) { await read() }
         .onChange(of: entry.version) { retry += 1 }
+        .onReceive(NotificationCenter.default.publisher(for: QASnapshot.command)) { note in
+            guard ContextPreview.shared.canDrive, let line = note.object as? String,
+                  let current = detail.value?.items.first(where: { $0.id == entry.id }) else { return }
+            switch line {
+            case "context about evidence":
+                showingEvidence = true
+            case _ where line.hasPrefix("context about rewrite "):
+                choose(.rewrite)
+                draft = String(line.dropFirst("context about rewrite ".count))
+                saveRewrite(current)
+            case "context about scope self":
+                choose(.scope)
+                submit(.audience(target: current.id, level: .onlyMe))
+            default:
+                break
+            }
+        }
     }
 
     private func content(_ current: ContextEntry) -> some View {
@@ -233,7 +251,7 @@ private struct ContextEntryDetail: View {
             switch edit {
             case .rewrite:
                 TextField(L("改写认识"), text: $draft, axis: .vertical).lineLimit(2...6).typography(.body)
-                PrimaryButton(title: L("保存")) { submit(.correct(target: current.id, text: draft)) }
+                PrimaryButton(title: L("保存")) { saveRewrite(current) }
                     .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             case .deny:
                 Text(L("同样的依据将不会再提出这条认识。")).typography(.secondary)
@@ -248,6 +266,11 @@ private struct ContextEntryDetail: View {
             }
             QuietButton(title: L("取消")) { self.edit = nil; mutation.dismissError() }
         }
+    }
+
+    private func saveRewrite(_ current: ContextEntry) {
+        guard !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        submit(.correct(target: current.id, text: draft))
     }
 
     private func submit(_ request: ContextWrite) {

@@ -1,3 +1,4 @@
+import AppKit
 import CandidClient
 import CandidLocalization
 import SwiftUI
@@ -15,6 +16,7 @@ struct ContextFloatingView: View {
     var startRecording: (() -> Void)?
     var openThread: ((String) -> Void)?
     var openReview: ((ContextEvidenceRecord) -> Void)?
+    var showsNote = true
 
     @ViewState private var current = ContextLoad<ContextNow>()
     @ViewState private var retry = 0
@@ -38,14 +40,20 @@ struct ContextFloatingView: View {
                     }
                 }
             }
-            if noting {
-                InlinePanel { ContextNoteEditor(channel: channel) { noting = false } }
-            } else {
-                QuietButton(title: L("记一笔")) { noting = true }
+            if showsNote {
+                if noting {
+                    InlinePanel { ContextNoteEditor(channel: channel) { noting = false } }
+                } else {
+                    QuietButton(title: L("记一笔")) { noting = true }
+                }
             }
         }
+        .environment(\.locale, Locale(identifier: Localization.language.rawValue))
         .task(id: retry) { await reload() }
         .onChange(of: revision) { retry += 1 }
+        .onReceive(NotificationCenter.default.publisher(for: QASnapshot.command)) { note in
+            if ContextPreview.shared.canDrive, note.object as? String == "ball question" { showingAttention = true }
+        }
     }
 
     @ViewBuilder private func summary(_ now: ContextNow) -> some View {
@@ -78,6 +86,38 @@ struct ContextFloatingView: View {
     }
 }
 
+/// The floating panel owns its chrome and conversation. Mount the context section
+/// here only while the panel is expanded.
+struct FloatingContextContent: View {
+    let assistant: FloatingAssistant
+    private let preview = ContextPreview.shared
+
+    var isAvailable: Bool { assistant.expanded && assistant.session.isDemo && preview.enabled }
+
+    var body: some View {
+        if isAvailable {
+            let samples = preview.samples
+            ContextFloatingView(channel: samples.channel, evidence: samples.evidence,
+                                recordingStarted: assistant.session.isRecording || samples.scenario.recordingStarted,
+                                modelConfigured: samples.scenario.modelConfigured,
+                                revision: preview.revision, openModel: { route(.candidContextSettings, "ai") },
+                                openSources: { route(.candidContextSettings, "capture") },
+                                startRecording: {
+                                    FloatingControl.shared.closePanel()
+                                    OnboardingLinks.showGuide()
+                                },
+                                openThread: { route(.candidContextThread, $0) },
+                                openReview: { route(.candidContextEvidence, $0) }, showsNote: false)
+                .id(preview.revision)
+        }
+    }
+
+    private func route(_ name: Notification.Name, _ object: Any) {
+        FloatingControl.shared.closePanel()
+        NotificationCenter.default.post(name: name, object: object)
+    }
+}
+
 struct ContextAttentionView: View {
     let channel: ContextChannel
     let evidence: ContextEvidenceAccess
@@ -102,6 +142,14 @@ struct ContextAttentionView: View {
             }
         }
         .task(id: retry) { await reload() }
+        .onReceive(NotificationCenter.default.publisher(for: QASnapshot.command)) { note in
+            guard ContextPreview.shared.canDrive, let line = note.object as? String, line.hasPrefix("ball answer "),
+                  let item = result.value?.items.first, let version = item.questionVersion else { return }
+            let id = String(line.dropFirst("ball answer ".count))
+            if item.options?.contains(where: { $0.id == id }) == true {
+                submit(.answer(question: item.id, version: version, choice: id))
+            }
+        }
     }
 
     private func prompt(_ item: ContextAttention) -> some View {

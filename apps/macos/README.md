@@ -30,6 +30,11 @@ apps/macos/script/build_and_run.sh
 
 For QA, launch with `--mock --qa-snapshot-dir DIR --floating-ball`. Write commands to `DIR/request`, one per line. Use `page today`, `page review`, `page review-media` or `page about-me` to navigate. Use `shot NAME`, `menushot NAME` or `ballshot NAME` to save a PNG. In mock mode, `size minimum` sizes the main window to its minimum, and `key tab` and `key return` send keys to it. `ball summon` exercises the floating shortcut’s action without registering a global key in the demo instance. With `--floating-ball`, use `ball dock left` or `ball dock right` to exercise placement and `ball escape` to dismiss. Mock voice states use `ball voice listening <text>`, `ball voice recognizing`, `ball voice failed`, and `ball voice result <text>`.
 
+For context QA, `context scenario cold|preliminary|normal|gap|error|no-model` selects a synthetic scenario. Use `window minimum` to check the minimum window size. Use `context waiting evidence`, `context waiting review` and `context review back` to follow a commitment into Review and back. Complete it with `context waiting complete`. Open About Me with `context about entry`, then use `context about evidence`, `context about rewrite TEXT` or `context about scope self`. In the floating panel use `ball open`, `ball question` and `ball answer yes`. Use `context status` to export synthetic acceptance counts to `DIR/context-status.json`.
+
+Add `--onboarding` to open the guide from the first step. Run `onboarding next` twice to continue with recording only, then `onboarding start` and `page review`. The demo uses the isolated recording session and its seeded timeline. These commands are available in the mock app.
+
+
 ## Components
 
 Node and Pi for chat are **not bundled** (they would triple the app's size). Settings → Components installs them on demand into `~/Library/Application Support/Candid/components/`: a Node 22.19+ already on the system is reused, otherwise the pinned Node is downloaded from nodejs.org and checked against its SHA-256; Pi is installed from the extension's lockfile with `npm ci --ignore-scripts`. A Pi you installed yourself is detected and its compatibility shown, but chat always launches the pinned copy, so its isolation flags and the extension match. The same page shows whether the optional [voice service](../../services/voice/README.md) is running.
@@ -87,3 +92,7 @@ SwiftUI 客户端：菜单栏状态、今天、回看、关于我、设置、录
 失败，见 [CONTRIBUTING](../../CONTRIBUTING.md#中文)。
 
 **测试**：`apps/macos/script/test.sh` 运行样式检查、录音恢复检查，构建核心并在隔离的运行目录下运行全部 Swift 测试。agent 相关测试需要先在 [agents/pi-extension](../../agents/README.md) 执行 `npm ci`。
+
+**上下文界面验收**。以 `--mock --qa-snapshot-dir DIR --floating-ball` 启动，把命令每行一条写入 `DIR/request`。`context scenario cold|preliminary|normal|gap|error|no-model` 选择合成情境，`window minimum` 调到最小窗口。用 `context waiting evidence`、`context waiting review` 和 `context review back` 核对承诺的依据并返回，再用 `context waiting complete` 完成承诺。用 `context about entry`、`context about evidence`、`context about rewrite TEXT` 和 `context about scope self` 验证关于我。用 `ball open`、`ball question` 和 `ball answer yes` 验证悬浮球选择题。`context status` 把合成验收的计数写到 `DIR/context-status.json`。
+
+验证跳过模型时加 `--onboarding`。先两次 `onboarding next`，再用 `onboarding start` 开始隔离记录，最后 `page review` 打开带合成记录的原始时间线。这些命令由演示 App 提供。

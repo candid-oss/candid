@@ -132,22 +132,23 @@ private struct ContextEvidenceRow: View {
             case .loaded(let record):
                 if let record {
                     VStack(alignment: .leading, spacing: Space.xxs) {
+                        Text(record.title).typography(.headline).fixedSize(horizontal: false, vertical: true)
                         HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
-                            Text(contextSourceTitle(record.source)).typography(.secondary).foregroundStyle(.secondary)
-                            Text(record.title).typography(.headline)
+                            Text(contextSourceTitle(record.source))
                             Text(record.time, format: .dateTime.month().day().hour().minute())
-                                .typography(.secondary, digits: true).foregroundStyle(.secondary)
-                            Spacer(minLength: 0)
-                            if let openReview {
-                                QuietButton(title: L("在回看中打开"), emphasized: true) { openReview(record) }
-                            }
+                                .monospacedDigit()
                         }
+                        .typography(.secondary).foregroundStyle(.secondary)
                         if let excerpt = record.excerpt {
                             Text(excerpt).typography(.body).fixedSize(horizontal: false, vertical: true)
                                 .textSelection(.enabled)
                         }
                         if record.availability == .retainedExcerpt {
                             Text(L("原件已清理")).typography(.secondary).foregroundStyle(.secondary)
+                        }
+                        if let openReview {
+                            QuietButton(title: L("在回看中打开"), emphasized: true) { openReview(record) }
+                                .fixedSize()
                         }
                     }
                 } else {

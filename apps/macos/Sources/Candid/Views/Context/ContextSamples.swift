@@ -4,7 +4,7 @@ import Foundation
 
 /// Synthetic input for previews and isolated QA. No disk or network access.
 actor ContextSamples {
-    enum Scenario: String, CaseIterable {
+    enum Scenario: String, CaseIterable, Sendable {
         case cold, preliminary, normal, gap, error
         case noModel = "no-model"
 
@@ -16,10 +16,15 @@ actor ContextSamples {
     static let commitment = "synthetic-commitment"
     static let question = "synthetic-question"
     static let refID = "msg:synthetic"
+    static let rawRecordID = "synthetic-context-evidence"
     static let entryID = "A2"
     static let threadID = "thread:synthetic"
+    static var demoTitle: String { L("灯塔项目评审") }
+    static var demoExcerpt: String { L("我会在下午四点前发出修订稿。") }
 
-    let scenario: Scenario
+    nonisolated let scenario: Scenario
+    private let day: Date?
+    private let hasSavedResults: Bool?
     private var loopOpen = true
     private var entryDenied = false
     private var entryText: String?
@@ -28,7 +33,29 @@ actor ContextSamples {
     private var rejectNextWrite = false
     private var completedReads: Set<String> = []
 
-    init(_ scenario: Scenario) { self.scenario = scenario }
+    init(_ scenario: Scenario, day: Date? = nil, hasSavedResults: Bool? = nil) {
+        self.scenario = scenario
+        self.day = day
+        self.hasSavedResults = hasSavedResults
+    }
+
+    /// A position shared by the fixture and the raw demo timeline.
+    static func evidenceTime(on day: Date) -> Date {
+        let start = Calendar.current.startOfDay(for: day)
+        let elapsed = day.timeIntervalSince(start)
+        return start.addingTimeInterval(max(60, floor((elapsed - 120) / 60) * 60))
+    }
+
+    private var dayKey: String { day.map(ContextDates.key) ?? Self.day }
+    private var evidenceTime: Date { day.map(Self.evidenceTime) ?? ContextDates.timestamp(1796192460000) }
+    private var evidenceMS: Int64 { Int64(evidenceTime.timeIntervalSince1970 * 1_000) }
+
+    private func milliseconds(at hour: Int) -> Int64 {
+        guard let day, let date = Calendar.current.date(bySettingHour: hour, minute: 0, second: 0, of: day) else {
+            return hour == 15 ? 1796194800000 : 1796198400000
+        }
+        return Int64(date.timeIntervalSince1970 * 1_000)
+    }
 
     nonisolated var channel: ContextChannel { ContextChannel { data in try await self.respond(data) } }
 
@@ -39,9 +66,9 @@ actor ContextSamples {
     func evidenceRecord(_ ref: ContextRef) -> ContextEvidenceRecord? {
         defer { completedReads.insert("evidence") }
         guard ref.id == Self.refID, ref.revision == 1 else { return nil }
-        return ContextEvidenceRecord(ref: ref, source: "mail", title: L("灯塔项目评审"),
-                                     excerpt: L("我会在下午四点前发出修订稿。"),
-                                     time: ContextDates.timestamp(1796192460000),
+        return ContextEvidenceRecord(ref: ref, source: "mail", title: Self.demoTitle,
+                                     excerpt: Self.demoExcerpt,
+                                     time: evidenceTime,
                                      availability: scenario == .gap ? .retainedExcerpt : .original)
     }
 
@@ -52,7 +79,7 @@ actor ContextSamples {
         let response: [String: Any]
         switch action {
         case "coldstart": response = progress
-        case "today": response = try today(request["date"] as? String ?? Self.day)
+        case "today": response = try today(request["date"] as? String ?? dayKey)
         case "now":
             guard scenario != .error else { throw unavailable }
             response = now
@@ -63,7 +90,7 @@ actor ContextSamples {
             guard hasResults, request["id"] as? String == Self.threadID else { throw notFound }
             response = thread.merging(
                 ["blocks": [["id": "block:synthetic", "main": L("归并第二轮评审意见。"),
-                             "start": 1796191800000 as Int64, "end": 1796192460000 as Int64, "refs": [ref]]]]
+                             "start": evidenceMS - 660_000, "end": evidenceMS, "refs": [ref]]]]
             ) { _, detail in detail }
         case "about_me": response = try aboutMe(request)
         case "attention": response = ["items": attention]
@@ -77,7 +104,7 @@ actor ContextSamples {
         return try JSONSerialization.data(withJSONObject: response)
     }
 
-    private var hasResults: Bool { scenario != .cold }
+    private var hasResults: Bool { hasSavedResults ?? (scenario != .cold) }
     private var notFound: CoreError { .service(status: 404, code: "not_found", message: L("这条来源已不可用")) }
     private var unavailable: CoreError { .unreachable(L("合成测试中的读取错误")) }
 
@@ -104,13 +131,13 @@ actor ContextSamples {
 
     private var thread: [String: Any] {
         ["id": Self.threadID, "title": L("灯塔项目评审"), "summary": L("归并第二轮评审意见。"),
-         "last_active": 1796192460000 as Int64, "refs": [ref]]
+         "last_active": evidenceMS, "refs": [ref]]
     }
 
     private var loops: [[String: Any]] {
         guard hasResults, loopOpen else { return [] }
         return [["id": Self.commitment, "owner": "self", "what": L("发出修订稿"),
-                 "since": 1796192460000 as Int64, "due": 1796198400000 as Int64, "state": "open", "refs": [ref]]]
+                 "since": evidenceMS, "due": milliseconds(at: 16), "state": "open", "refs": [ref]]]
     }
 
     private var now: [String: Any] {
@@ -122,23 +149,25 @@ actor ContextSamples {
 
     private func today(_ date: String) throws -> [String: Any] {
         guard scenario != .error else { throw unavailable }
-        let schedule: [[String: Any]] = hasResults
+        let isToday = date == dayKey
+        let hasDayResults = isToday && hasResults
+        let schedule: [[String: Any]] = hasDayResults
             ? [["id": "synthetic-calendar", "title": L("方案评审"),
-                "start": 1796194800000 as Int64, "end": 1796196600000 as Int64, "refs": []]] : []
-        var response: [String: Any] = ["date": date, "schedule": schedule, "threads": hasResults ? [thread] : [],
+                "start": milliseconds(at: 15), "end": milliseconds(at: 15) + 1_800_000, "refs": []]] : []
+        var response: [String: Any] = ["date": date, "schedule": schedule, "threads": hasDayResults ? [thread] : [],
                                        "changes": [], "gaps": []]
-        if date == Self.day {
+        if isToday {
             response["now"] = now
             response["waiting_on_you"] = loops
             response["waiting_on_you_total"] = loops.count
             response["near_meetings"] = schedule
         }
-        if scenario == .gap { response["gaps"] = gaps }
+        if isToday, scenario == .gap { response["gaps"] = gaps }
         return response
     }
 
     private var gaps: [[String: Any]] {
-        [["id": "gap:synthetic", "source": "mail", "start": 1796177400000 as Int64,
+        [["id": "gap:synthetic", "source": "mail", "start": evidenceMS,
           "end": NSNull(), "step": 1, "reason_code": "permission_denied", "filled": false,
           "needs_user_action": true]]
     }
@@ -150,7 +179,7 @@ actor ContextSamples {
         var entry: [String: Any] = ["id": Self.entryID, "question": L("在做什么"),
                                     "line": entryText ?? L("正在整理灯塔项目第二轮评审。"),
                                     "status": entryText != nil ? "corrected" : scenario == .preliminary ? "preliminary" : "stable",
-                                    "audience": audience, "version": entryText == nil ? 1 : 2, "updated_at": 1796192460000 as Int64]
+                                    "audience": audience, "version": entryText == nil ? 1 : 2, "updated_at": evidenceMS]
         if request["level"] as? String != "line" {
             entry["paragraph"] = entryText ?? L("你在归并意见，答应下午发出修订稿。")
         }

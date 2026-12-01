@@ -24,7 +24,7 @@ struct OnboardingGate: View {
             if let model {
                 Color.black.opacity(0.28).ignoresSafeArea().onTapGesture { }
                 OnboardingView(model: model, session: session, media: media) {
-                    if model.started { preset = model.preset }
+                    if model.started && !session.isDemo { preset = model.preset }
                     if !session.isDemo { done = true }
                     self.model = nil
                 }
@@ -96,6 +96,14 @@ struct OnboardingView: View {
         .onReceive(DistributedNotificationCenter.default().publisher(for: Notification.Name("com.apple.accessibility.api"))) { _ in refreshPermissions() }
         .onAppear(perform: refreshPermissions)
         .onChange(of: model.preset) { _, _ in refreshPermissions() }
+        .onReceive(NotificationCenter.default.publisher(for: QASnapshot.command)) { note in
+            guard session.isDemo, ContextPreview.shared.canDrive, let line = note.object as? String else { return }
+            switch line {
+            case "onboarding next": advance()
+            case "onboarding start" where model.step == .history: Task { await start() }
+            default: break
+            }
+        }
     }
 
     @ViewBuilder private func page(onProjectPreview: @escaping () -> Void) -> some View {
@@ -163,13 +171,13 @@ struct OnboardingView: View {
             Spacer()
             switch model.step {
             case .capture:
-                PrimaryButton(title: L("继续"), isDefault: true) { model.step = .ai }
+                PrimaryButton(title: L("继续"), isDefault: true, action: advance)
             case .ai:
-                PrimaryButton(title: modelsReady ? L("继续") : L("暂时只记录"), isDefault: true) { model.step = .history }
+                PrimaryButton(title: modelsReady ? L("继续") : L("暂时只记录"), isDefault: true, action: advance)
                     .disabled(connecting)
             case .history:
                 PrimaryButton(title: L("开始记录"), isDefault: true) { Task { await start() } }
-                    .disabled(starting || session.isDemo || !session.isReady)
+                    .disabled(starting || !session.isReady)
             }
         }
     }
@@ -178,22 +186,35 @@ struct OnboardingView: View {
         if !session.isDemo { model.refreshPermissions() }
     }
 
+    private func advance() {
+        guard !connecting, !starting else { return }
+        switch model.step {
+        case .capture: model.step = .ai
+        case .ai: model.step = .history
+        case .history: break
+        }
+    }
+
     private func start() async {
-        guard !starting, !session.isDemo, session.isReady else { return }
+        guard !starting, session.isReady else { return }
         starting = true
         defer { starting = false }
-        await model.apply(session: session, media: media)
-        // Only history the user accepted is enabled. Prior authorizations stay as the user set them.
-        if model.useAIHistory {
-            await agents.enableDetectedHistory()
-            if agents.saveError != nil { NotificationCenter.default.post(name: .candidActionError, object: agents.saveError) }
+        if !session.isDemo {
+            await model.apply(session: session, media: media)
+            // Only history the user accepted is enabled. Prior authorizations stay as the user set them.
+            if model.useAIHistory {
+                await agents.enableDetectedHistory()
+                if agents.saveError != nil { NotificationCenter.default.post(name: .candidActionError, object: agents.saveError) }
+            }
         }
         if !session.isRecording { session.startRecording() }
         guard session.isRecording else { return }
+        if session.isDemo { ContextPreview.shared.didStartRecording() }
         model.started = true
         close()
         FloatingAssistant.shared(session: session, media: media).openToday()
     }
+
 }
 
 struct OnboardingApps: View {

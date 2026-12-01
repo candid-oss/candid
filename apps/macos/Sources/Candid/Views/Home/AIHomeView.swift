@@ -11,16 +11,19 @@ struct AIHomeView: View {
     @FocusState private var composerFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var showInTimeline: ((Date) -> Void)?
+    var todayContext: ContextTodayView?
 
     init(requestedSkill: Binding<String?> = .constant(nil),
          opensConversation: Binding<Bool> = .constant(false), model: AIPageModel,
-         showInTimeline: ((Date) -> Void)? = nil, showingSkills: Bool = false, showingHistory: Bool = false) {
+         showInTimeline: ((Date) -> Void)? = nil, showingSkills: Bool = false, showingHistory: Bool = false,
+         todayContext: ContextTodayView? = nil) {
         _requestedSkill = requestedSkill
         _opensConversation = opensConversation
         _model = ViewState(wrappedValue: model)
         _showingSkills = ViewState(initialValue: showingSkills)
         _showingHistory = ViewState(initialValue: showingHistory)
         self.showInTimeline = showInTimeline
+        self.todayContext = todayContext
     }
 
     var body: some View {
@@ -28,10 +31,14 @@ struct AIHomeView: View {
             ScrollViewReader { reader in
                 ScrollView {
                     VStack(alignment: .leading, spacing: Space.m) {
-                        header
+                        if let todayContext {
+                            embeddedToday(todayContext)
+                        } else {
+                            header
+                        }
                         if showingHistory { AIHistoryPanel(model: model) { showingHistory = false } }
                         if showingSkills { AISkillsPanel(model: model) { showingSkills = false } }
-                        AITodayColumn(model: model).padding(.top, Space.xs)
+                        if todayContext == nil { AITodayColumn(model: model).padding(.top, Space.xs) }
                         AIChatTranscript(model: model)
                     }
                     .padding(.bottom, Space.s)
@@ -86,12 +93,23 @@ struct AIHomeView: View {
             Text(model.currentTime.formatted(Self.dateStyle))
                 .typography(.secondary, digits: true).foregroundStyle(.secondary)
             Spacer(minLength: Space.xs)
-            MenuButton(title: L("对话")) {
-                Button(L("新对话")) { Task { await model.newConversation(); composerFocused = true } }
-                    .disabled(model.turnRunning)
-                Button(L("历史对话")) { showingHistory.toggle(); showingSkills = false }
-                Button(L("技能")) { showingSkills.toggle(); showingHistory = false }
-            }
+            conversationMenu
+        }
+    }
+
+    private func embeddedToday(_ view: ContextTodayView) -> some View {
+        var view = view
+        view.embedded = true
+        view.headerAccessory = AnyView(conversationMenu)
+        return view.id(view.revision)
+    }
+
+    private var conversationMenu: some View {
+        MenuButton(title: L("对话")) {
+            Button(L("新对话")) { Task { await model.newConversation(); composerFocused = true } }
+                .disabled(model.turnRunning)
+            Button(L("历史对话")) { showingHistory.toggle(); showingSkills = false }
+            Button(L("技能")) { showingSkills.toggle(); showingHistory = false }
         }
     }
 

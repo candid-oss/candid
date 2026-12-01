@@ -5,6 +5,7 @@ import SwiftUI
 
 struct ContextCollaborationView: View {
     let channel: ContextChannel
+    var allowsInstallation = true
     let dismiss: () -> Void
 
     @ViewState private var profile = ContextLoad<ContextCollaborationProfile>()
@@ -31,7 +32,7 @@ struct ContextCollaborationView: View {
                         Text(current.text).typography(.body).textSelection(.enabled)
                     }
                 }
-                installation
+                if allowsInstallation { installation }
             }
             .padding(.horizontal, Space.page).padding(.bottom, Space.xl)
             .frame(maxWidth: .infinity, alignment: .leading)

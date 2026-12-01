@@ -115,6 +115,19 @@ import Testing
         #expect(result.value == "new day")
     }
 
+    @Test func theDemoGuideStartsRecordingWithoutInventingDerivedResults() async throws {
+        let preview = ContextPreview(arguments: ["--mock", "--onboarding"], day: ContextDates.timestamp(1796192460000))
+        #expect(preview.samples.scenario == .cold)
+        preview.didStartRecording()
+        let channel = preview.samples.channel
+        #expect(!preview.samples.scenario.modelConfigured)
+        #expect(try await channel.read(.today(preview.todayKey)).threads.isEmpty)
+        #expect(try await channel.read(.aboutMe()).items.isEmpty)
+        preview.select(.normal)
+        #expect(try await preview.samples.channel.read(.today(preview.todayKey)).threads.count == 1)
+        #expect(try await preview.samples.channel.read(.today("2026-11-29")).threads.isEmpty)
+    }
+
     @Test func sharedGapDecodesTheRealLedgerOutput() async throws {
         let directory = URL(fileURLWithPath: "/tmp/cxt-" + UUID().uuidString.prefix(8), isDirectory: true)
         defer { TestCore.finish(directory) }
