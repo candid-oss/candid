@@ -203,3 +203,13 @@ AI 默认只读整理层和理解层（原则不变）。实验把「整理好�
 - 本轮改动尚未提交，和 codex 留下的未提交改动混在同一批文件里（`screen_excerpt.rs`、两个 `workflows.rs` 等），合并别的分支前要先决定怎么落盘。
 - 已有的一个 codex 测试用了一个接近真实人物的中文名，公开仓库里应换成虚构名。
 - `~/CandidLab/src-head` 是登记在本仓库下的 git worktree（实验用 HEAD 对照），不用时可 `git worktree remove`。
+
+<a id="cloud-baseline"></a>
+
+## 10. E2 云端基线
+
+用[开发档位](../../core/crates/candid-lab/experiments/cloud-baseline.json)跑冻结样本包 `base-1125` 的两个独立副本。截图摘录、活动块、人物判断和条目抽取都启用并允许远端。硅基流动的 `vision` 用 Qwen3-VL-8B-Instruct 单帧读取，`summary`、`episode` 和 `agent_chat` 用 DeepSeek-V3.2。视觉模型选用独立的 Instruct 版本，沿用历史实验的请求参数。密钥由 `candid-lab` 从本机实验目录加载，模型回复以完整请求为键留在本机缓存。
+
+- 标准日为 2026-11-23。一周为 2026-11-18 至 2026-11-24，时区均为 UTC+8。一周配置从开发档位复制，只把 `window` 改为 `2026-11-18T00:00:00+08:00` 至 `2026-11-25T00:00:00+08:00`。两次运行各设独立的 `CANDID_RUN_DIR`。
+- 截图模型范围沿用上次标准日的微信和 QQ。活动块、人物和条目仍使用副本中符合各自规则的证据。标准日与上次使用同一份答案；上次是合帧，这次是单帧，差异同时包含配置和提示词的变化。
+- 运行用 `candid-lab run base-1125 <实验文件> <运行名>`，标准日用 `candid-lab score <运行名> "${CANDID_LAB:-$HOME/CandidLab}/golden/2026-11-23/truth.json"`。一周没有标注答案，记录队列覆盖、派生结果和调用开销。成绩单在本机留明细，本文只记计数。

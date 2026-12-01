@@ -1,0 +1,27 @@
+{
+  "window": {
+    "from": "2026-11-23T00:00:00+08:00",
+    "until": "2026-11-24T00:00:00+08:00"
+  },
+  "upstream": "https://api.siliconflow.cn/v1",
+  "token_file": "siliconflow.token",
+  "remote": true,
+  "roles": {
+    "vision": "Qwen/Qwen3-VL-8B-Instruct",
+    "summary": "deepseek-ai/DeepSeek-V3.2",
+    "episode": "deepseek-ai/DeepSeek-V3.2",
+    "agent_chat": "deepseek-ai/DeepSeek-V3.2"
+  },
+  "features": {
+    "screen-excerpt": true,
+    "screen-episodes": true,
+    "people-judge": true,
+    "item-extract": true
+  },
+  "reset": ["excerpt", "screen", "people", "items"],
+  "excerpt_apps": ["微信", "QQ"],
+  "meta": {
+    "excerpt.chat-batch/1": false
+  },
+  "trim_after_window": true
+}
