@@ -98,8 +98,14 @@ fn pi_runs_freeze_the_model_log_calls_and_refuse_what_they_were_not_granted() {
     assert_eq!(call(&socket, "POST", "/local/pi/start", json!({"writes": ["delete_everything"]})).0, 400);
     assert_eq!(call(&socket, "POST", "/local/models/authorize", json!({"secrets": {"mock-key": "sk-synthetic"}})).0, 200);
 
-    let mut withheld_mail = SourcePolicy::default();withheld_mail.agent_visible = false;
-    assert_eq!(call(&socket,"POST","/local/sources",json!({"kind":"mail.apple","display_name":"SYNTHETIC private mailbox identity","policy":withheld_mail})).0,200);
+    let mut withheld_mail = SourcePolicy::default();
+    withheld_mail.agent_visible = false;
+    // The test needs source capability metadata only. Keep the sync thread off the user's mail store.
+    service.store.lock().unwrap().register_source_with(
+        "mail.apple", "SYNTHETIC private mailbox identity", &withheld_mail, None, None, None,
+        &json!({"version":1,"mail_root":dir.join("synthetic-mail"),"import_confirmed":false}),
+        None,
+    ).unwrap();
     let (s, started) = call(&socket, "POST", "/local/pi/start", json!({"run_id": "r1", "writes": ["draft"], "budget": {"max_model_calls": 3, "max_tool_calls": 2}}));
     assert_eq!(s, 200, "{started}");
     assert!(started["context_note"].as_str().unwrap().contains("尚未允许 AI 读取"));
