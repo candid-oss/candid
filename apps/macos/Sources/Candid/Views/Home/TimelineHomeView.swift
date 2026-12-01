@@ -293,7 +293,8 @@ struct TimelineHomeView: View {
         if scene.isEmpty { return session.searchText.isEmpty ? L("还没有记录") : L("没有匹配「%@」的记录", session.searchText) }
         var parts = [L("记录 %@", scene.recordedSeconds.spokenDuration), L("%@ 个应用", Set(scene.activities.map(\.bundleID)).count)]
         if !scene.audio.isEmpty { parts.append(L("%@ 段录音", scene.audio.count)) }
-        if !scene.images.isEmpty { parts.append(L("%@ 张截图", scene.images.count)) }
+        let screenshots = scene.images.count
+        if screenshots > 0 { parts.append(screenshots == 1 ? L("1 张截图") : L("%@ 张截图", screenshots)) }
         if !session.searchText.isEmpty { parts.insert(L("搜索「%@」", session.searchText), at: 0) }
         return parts.joined(separator: " · ")
     }
