@@ -648,7 +648,7 @@ impl Core {
             if method != "POST" {return HttpResponse::error(405,"method","请用 POST。");}
             if !bearer(request).is_empty(){return HttpResponse::error(403,"internal_only","此操作只供 App 使用。");}
             let v:Value=match decode(request,"固定流程"){Ok(v)=>v,Err(e)=>return e};
-            if path=="/local/models/authorize" {crate::workflows::authorize(&v);self.wake_background();return ok_json(&json!({"authorized":true}));}
+            if path=="/local/models/authorize" {crate::workflows::authorize(&v);let _=lock(&self.store).workflow_recheck_routes();self.wake_background();return ok_json(&json!({"authorized":true}));}
             if path=="/local/compose" {
                 // Draft from the user's history (plan M3): the store builds the request, the call runs unlocked.
                 let prepared=match lock(&self.store).compose_prepare(&v){Ok(p)=>p,Err(e)=>return store_error(&e)};
@@ -659,7 +659,13 @@ impl Core {
             }
             if path=="/local/models/complete" {return match crate::workflows::complete(&self.store,&v){Ok(v)=>ok_json(&v),Err(e)=>HttpResponse::error(409,"model_call_failed",&e)};}
             let result=if path=="/local/models"{lock(&self.store).model_command(&v)}else{lock(&self.store).workflow_command(&v)};
-            return match result {Ok(v)=>{self.feed.publish("data");ok_json(&v)},Err(e)=>store_error(&e)};
+            return match result {
+                Ok(out) => {
+                    if v["action"] != "budget" { self.feed.publish("data"); }
+                    ok_json(&out)
+                }
+                Err(e) => store_error(&e),
+            };
         }
         if ["/local/media", "/local/jobs", "/local/records"].contains(&path.as_str()) {
             if method != "POST" {return HttpResponse::error(405,"method","请用 POST。");}
@@ -690,10 +696,47 @@ impl Core {
             };
             let scratch = lock(&self.store).staging_directory();
             let mutating = ["authorize", "update", "revoke", "sync", "secrets", "set_level", "relevel"].contains(&v["action"].as_str().unwrap_or(""));
-            return match candid_connectors::command(&self.store, &v, &scratch) {
+            let project_sync = v["action"] == "project_sync";
+            let project_settings = match v["action"].as_str() {
+                Some("authorize") => v["kind"] == candid_connectors::project::KIND,
+                Some("update" | "revoke") => v["source_id"].as_str().is_some_and(|id| {
+                    lock(&self.store).connector_source(id).ok().flatten().is_some_and(|s| s.kind == candid_connectors::project::KIND)
+                }),
+                _ => false,
+            };
+            let outcome = if project_sync && v["manual"] != true {
+                std::thread::scope(|scope| {
+                    scope.spawn(|| {
+                        crate::scheduling::background();
+                        let start = std::time::Instant::now();
+                        let cpu = crate::scheduling::thread_cpu_ms();
+                        let result = candid_connectors::command(&self.store, &v, &scratch);
+                        if let Some(id) = v["source_id"].as_str() {
+                            if result.as_ref().is_ok_and(|out| out["state"] == "synced")
+                                || result.as_ref().is_err_and(|err| !["unknown_source", "source_id", "source_not_writable"].contains(&err.code.as_str()))
+                            {
+                                let _ = lock(&self.store).connector_work_account(
+                                    candid_connectors::project::JOB_KIND, id, crate::scheduling::thread_cpu_ms() - cpu,
+                                    start.elapsed().as_millis() as i64,
+                                );
+                            }
+                        }
+                        result
+                    }).join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+                })
+            } else {
+                candid_connectors::command(&self.store, &v, &scratch)
+            };
+            return match outcome {
                 Ok(out) => {
-                    if mutating {
+                    if project_settings {
+                        self.feed.publish("project_folders");
+                    } else if mutating {
                         self.trigger.request();
+                        self.feed.publish("data");
+                    }
+                    if project_settings || (project_sync && out["changed"] == true) {
+                        self.record_event_count(&lock(&self.store));
                         self.feed.publish("data");
                     }
                     ok_json(&out)

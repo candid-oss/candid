@@ -2,7 +2,7 @@
 
 **中文** · [English](storage.en.md)
 
-**状态**：部分实现。服务、数据根目录、事件、线程、原件、文字段落、检索索引、作业、变更与删除均已实现，表结构版本为 13；向量检索、可迁移包导出等未实现。
+**状态**：部分实现。服务、数据根目录、事件、线程、原件、文字段落、检索索引、作业、变更与删除均已实现，表结构版本为 14；向量检索、可迁移包导出等未实现。
 
 本文规定时间线库的**存储骨架**：谁持有数据库、数据根目录里有什么、通用约定，以及来源、事件、线程、原件、文字段落、检索索引、作业、变更和删除的职责与不变量。不规定整理层与派生层（见[整理层](curation.md)）、模型来源与用量（见[模型](models.md)）、访问方与审计（见[查询接口](query.md)）、连接器与入库协议（见[连接器](connectors.md)）、分层与存储预算（见[数据模型](data-model.md)）。
 
@@ -99,15 +99,15 @@
 
 ## 4. 数据结构总则与来源
 
-运行表结构以 `core/crates/candid-store/src/schema.rs`（主体）及 `durable.rs`、`performance.rs`、`agents/checkpoints.rs`、`curated.rs` 里的 DDL 为准；`core/fixtures/schema-v*.sql` 是升级测试用的旧版快照。当前表结构版本 `SCHEMA_VERSION = 12`，记在 `PRAGMA user_version` 和 `store.json`。
+运行表结构以 `core/crates/candid-store/src/schema.rs`（主体）及 `durable.rs`、`performance.rs`、`agents/checkpoints.rs`、`curated.rs` 里的 DDL 为准；`core/fixtures/schema-v*.sql` 是升级测试用的旧版快照。当前表结构版本 `SCHEMA_VERSION = 14`，记在 `PRAGMA user_version` 和 `store.json`。
 
 ### 4.0 表结构升级
 
-- 升级链 v1 → … → v13 在打开库时自动执行，每一步一个事务，失败整体回滚；数据库提交先于 `store.json` 的原子替换，`store_meta.schema.upgrade`（如 `11:12`）让被中断的替换只续做那一步，其他版本不一致一律拒绝。
+- 升级链 v1 → … → v14 在打开库时自动执行，每一步一个事务，失败整体回滚；数据库提交先于 `store.json` 的原子替换，`store_meta.schema.upgrade`（如 `11:12`）让被中断的替换只续做那一步，其他版本不一致一律拒绝。
 - 改列或约束的表按「建新表、复制、删旧表、改名」重建，目标 DDL 取自当前 `schema.rs`。
 - 新增 kind、枚举取值或表时同时升版本并补升级测试（含失败回滚与中断续跑）。
 
-版本沿革：v2 增加 `ai.prompt`、`ai.work` 与 `agent_event_revisions`；v3 持久队列与媒体表（`durable.rs`）；v4 邮件、浏览器历史来源种类、`quoted` 字段、`source_deleted` 墓碑原因、`browser.visit`；v5 派生层的 `digests`、`entities`、`entity_aliases`、`entity_mentions` 与 `jobs.feature`；v6 查询索引与 `background_revisions` 变更计数；v7 来源 `mac.system_audio`；v8 Agent 会话检查点两表与媒体投影变更计数；v9 删除只写不读的截屏片段修订、片段输入改存引用；v10 证据定位改为 `screen-selector/2`（读取时还原）；v11 整理层表（见[整理层](curation.md)）；v13 作业能耗账（`jobs.cpu_ms` 等四列）；v12 Agent 会话与条目表（见[整理层](curation.md)、[人物与条目](people-items.md)）。
+各版本的升级内容见[表结构沿革](data-model.md#schema-history)。
 
 v9、v10 升级后执行一次 `VACUUM`。旧 `ai.turn`、`ai_session` 与旧来源种类 `ai.codex`、`ai.claude_code` 仅为兼容保留，新连接器不产生。
 
@@ -194,6 +194,7 @@ v9、v10 升级后执行一次 `VACUUM`。旧 `ai.turn`、`ai_session` 与旧来
 | `reminder.item` | 证据 | 无 | reminders.system | `{list_name, due_ms?, completed_ms?, priority?}` |
 | `mail.message` | 证据 | 无 | mail.apple, mail.imap | `{adapter, direction: "in"\|"out", from: {name?, address_hash?}, to_count, cc_count, attachments: [{name?, mime, size}], mailboxes, level, level_basis, body_status: "complete"\|"partial"\|"not_downloaded"\|"undecodable", quoted_chars, signature_chars, …}`（全集见代码）；文字 `subject`、`body`（新写的部分）、`quoted`（引用的历史和签名，不进抽取输入）；`level=metadata` 时只存主题 |
 | `browser.visit` | 证据 | 无 | browser.history | `{browser, visit_count}`，`url` 去掉凭据、查询串和片段；已登记，**导入未开启** |
+| `project.file_change` | 证据 | 无 | project.folder | 相对路径、根目录身份和变化类型。时间取文件修改时间，作者为 `unknown` |
 | `note` | 证据 | 无 | manual | `{format: "text"\|"markdown"}` |
 | `ai.prompt` | 证据 | 无 | agent.transcript | `{agent, session_ref, message_ref, project?, followups: n, truncated: bool, origin: "transcript"\|"screen"}`；你写的文字存入 `event_text`（字段 `prompt`），追问并入同一事件 |
 | `ai.work` | 证据 | 有 | agent.transcript | `{agent, session_ref, prompt_event_id, status: "done"\|"running"\|"interrupted", assistant_messages, tool_calls, files_touched, tokens?}`；不存回复正文 |

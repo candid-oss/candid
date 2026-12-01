@@ -119,6 +119,8 @@ import CandidClient
     /// Called when the App quits: stops the core this App started (it finishes the pass it is in).
     func stop() {
         AgentFolderWatcher.shared.stop()
+        CalendarTimelineSync.shared.stop()
+        ProjectFolderWatcher.shared.stop()
         feed?.cancel(); feed = nil
         statusTask?.cancel(); statusTask = nil
         supervisor?.stop()
@@ -157,17 +159,24 @@ import CandidClient
                 switch event.type {
                 case "hello":
                     self.refreshStatus()
-                    if !AIRuntime.isTesting { AgentFolderWatcher.shared.start(channel: channel) }
+                    if !AIRuntime.isTesting {
+                        AgentFolderWatcher.shared.start(channel: channel)
+                        ProjectFolderWatcher.shared.start(channel: channel)
+                    }
                     Task { try? await AIRuntime.shared.syncCore() }
                     if !AIRuntime.isTesting { Task { await ConnectorsModel().pushSecrets() } }
                     await self.refreshClients()
                     self.desktopStore?.coreChanged()
                     BackgroundPower.shared.start()
                     BackgroundPower.shared.coreChanged()
+                    if CalendarTimelineSync.available { CalendarTimelineSync.shared.start(channel: channel) }
                     Task { await self.ensureCutover() }
                 case "status": self.refreshStatus()
                 case "clients": await self.refreshClients()
-                case "power": BackgroundPower.shared.coreChanged()
+                case "power":
+                    BackgroundPower.shared.coreChanged()
+                    ProjectFolderWatcher.shared.retry()
+                case "project_folders": ProjectFolderWatcher.shared.reload()
                 case "data": self.dataVersion += 1; self.jobsVersion += 1; self.refreshStatus(); self.desktopStore?.coreChanged()
                 case "jobs": self.jobsVersion += 1
                 default: break
@@ -235,6 +244,7 @@ import CandidClient
 
     func syncNow() {
         guard let channel else { return }
+        CalendarTimelineSync.shared.request(manual: true)
         Task { try? await channel.syncNow() }
     }
 

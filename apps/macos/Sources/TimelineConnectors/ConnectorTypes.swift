@@ -28,7 +28,7 @@ public struct ConnectorThread: Sendable, Hashable, Codable {
     public var payload: JSONValue
     enum CodingKeys: String, CodingKey {
         case sourceKey = "source_key", kind, title, startedMs = "started_ms", endedMs = "ended_ms"
-        case participants = "participants_json", payload = "payload_json"
+        case participants, payload
     }
     public init(sourceKey: String, kind: ThreadKind, title: String? = nil, startedMs: Int64? = nil,
                 endedMs: Int64? = nil, participants: [JSONValue] = [], payload: JSONValue = .object([:])) {

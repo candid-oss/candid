@@ -586,3 +586,66 @@ fn v12_upgrade_failure_rolls_back_and_resumes_after_interrupted_metadata_write()
     drop(store);
     fs::remove_dir_all(root).unwrap();
 }
+
+fn v13_root() -> PathBuf {
+    let root = fixtures::temp_root("v13-upgrade");
+    let store = TimelineStore::open(&root, "synthetic-v13", true, fixtures::test_clock()).unwrap();
+    let id = store.register_source("manual", "SYNTHETIC v13", &SourcePolicy::default()).unwrap();
+    store.ingest(&IngestBatch {
+        source_id: id,
+        events: vec![IngestEvent::new("synthetic-original", "note", Some(7))],
+        cursor_after: Some(IngestCursor::new("test", "synthetic")),
+        ..Default::default()
+    }).unwrap();
+    drop(store);
+    let db = Db::open(&root.join("timeline.sqlite"), false, false).unwrap();
+    // Use the exact previous CHECK constraint, keeping the existing source, cursor and event.
+    db.script("PRAGMA writable_schema=ON;
+        UPDATE sqlite_master SET sql=replace(sql, ',''project.folder''', '') WHERE name='sources';
+        PRAGMA writable_schema=OFF;
+        DELETE FROM event_kinds WHERE kind='project.file_change';
+        PRAGMA user_version=13;").unwrap();
+    drop(db);
+    let mut identity: StoreIdentity = serde_json::from_slice(&fs::read(root.join("store.json")).unwrap()).unwrap();
+    identity.schema_version = 13;
+    fs::write(root.join("store.json"), json::canonical_of(&identity)).unwrap();
+    root
+}
+
+#[test]
+fn v13_upgrade_registers_project_sources_and_preserves_references() {
+    let root = v13_root();
+    let store = open(&root).unwrap();
+    assert_eq!(store.identity.schema_version, 14);
+    let db = store.raw_db();
+    assert_eq!(db.scalar("SELECT COUNT(*) FROM events e JOIN source_cursors c USING(source_id) WHERE e.source_key='synthetic-original' AND c.cursor='synthetic'", &[]).unwrap(), 1);
+    assert_eq!(db.scalar("SELECT COUNT(*) FROM event_kinds WHERE kind='project.file_change'", &[]).unwrap(), 1);
+    store.register_source("project.folder", "SYNTHETIC project", &SourcePolicy::default()).unwrap();
+    assert!(store.integrity_check(false).unwrap().ok);
+    drop(store);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn v13_failed_upgrade_restores_sources_and_can_resume_after_metadata_failure() {
+    let root = v13_root();
+    let db = Db::open(&root.join("timeline.sqlite"), false, false).unwrap();
+    db.script("CREATE TRIGGER synthetic_v14_failure BEFORE INSERT ON event_kinds
+        WHEN new.kind='project.file_change' BEGIN SELECT RAISE(ABORT,'synthetic failure'); END;").unwrap();
+    drop(db);
+    assert!(open(&root).is_err());
+    let db = Db::open(&root.join("timeline.sqlite"), false, false).unwrap();
+    assert_eq!(db.scalar("PRAGMA user_version", &[]).unwrap(), 13);
+    assert_eq!(db.scalar("SELECT COUNT(*) FROM sqlite_master WHERE name='sources_v14' OR (name='sources' AND sql LIKE '%project.folder%')", &[]).unwrap(), 0);
+    assert_eq!(db.scalar("SELECT COUNT(*) FROM events e JOIN sources s USING(source_id) WHERE e.source_key='synthetic-original'", &[]).unwrap(), 1);
+    db.script("DROP TRIGGER synthetic_v14_failure").unwrap();
+    drop(db);
+    fs::create_dir(root.join(".store.json.tmp")).unwrap();
+    assert!(open(&root).is_err());
+    fs::remove_dir(root.join(".store.json.tmp")).unwrap();
+    let store = open(&root).unwrap();
+    assert_eq!(store.identity.schema_version, 14);
+    assert!(store.integrity_check(false).unwrap().ok);
+    drop(store);
+    fs::remove_dir_all(root).unwrap();
+}

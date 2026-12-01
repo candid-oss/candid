@@ -821,6 +821,24 @@
         "type": "object"
       },
       "name": "propose"
+    },
+    {
+      "annotations": {
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "某一个本地日期的链路账。按步骤返回获准来源的入库计数、可追到获准证据的作业和缺口。仅本机 App 可见缺少来源依据的作业总数和清理计数。",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "date": {
+            "description": "YYYY-MM-DD、today 或 yesterday，默认今天",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "name": "ledger"
     }
   ]
 }

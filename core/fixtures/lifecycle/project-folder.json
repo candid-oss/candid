@@ -1,0 +1,14 @@
+{
+  "README.md": "# SYNTHETIC project\nA bounded project introduction.\n\nThe remainder stays on disk.\n",
+  "docs/design.md": "# SYNTHETIC design\nA short opening.\n\nSYNTHETIC private tail only for live reads.\n",
+  "Cargo.toml": "[package]\nname = \"synthetic-sample\"\nversion = \"1.0.0\"\n",
+  ".git/config": "[user]\n  email = owner@example.invalid\n",
+  ".git/logs/HEAD": "0000000000000000000000000000000000000000 1111111111111111111111111111111111111111 Owner <owner@example.invalid> 1700000001 +0000\tcommit (initial): SYNTHETIC own commit\n1111111111111111111111111111111111111111 2222222222222222222222222222222222222222 Other <other@example.invalid> 1700000002 +0000\tcommit: SYNTHETIC other commit\n",
+  "node_modules/fake/README.md": "SYNTHETIC dependency",
+  "test.env": "SYNTHETIC environment",
+  ".env": "SYNTHETIC secret",
+  "credentials.json": "SYNTHETIC credentials",
+  "vault.kdbx": "SYNTHETIC password vault",
+  "Photos.photoslibrary/catalog.md": "SYNTHETIC photo library",
+  "private/notes.md": "SYNTHETIC user exclusion"
+}

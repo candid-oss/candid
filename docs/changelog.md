@@ -21,6 +21,7 @@
 - 与 macOS 打通：快捷指令、专注模式过滤、`candid://` 链接、登录时启动。（未验证）
 - `candid backup`、`restore`、`move-root`：整体备份、恢复和搬移资料库，App 运行中也能做一致性快照。（[数据位置与迁移](data-migration.md)）
 - `candid-lab` 实验工具：在真实数据的副本上复跑后台流程、缓存模型回复、对比不同读法与模型。（[数据层实验](plans/data-layer-lab.md)）
+- 可自行开启系统日历与提醒事项入库。日历会同步过去和未来各 90 天，已入库记录可以回看。（[连接器](specs/connectors.md#calendar-sync)）
 
 ### 改变
 - 用云端模型的后台作业最多 4 个同时跑，积压时追得更快；本机模型照旧一次一个，同一个聊天窗口的截图仍按顺序处理。（[模型](specs/models.md#lanes)）
@@ -46,6 +47,7 @@
 - 备份跳过被锁的数据库；若干在 macOS CI 上偶发失败的测试已稳定。
 
 ### 内部
+- 表结构版本 14 登记项目文件夹来源与文件变化事件。项目目录可先预览再授权，增量写入文件变化证据，并按事件回读原文件。（[项目文件夹](specs/connectors.md#project-folders)）
 - 表结构版本 8 → 13（v13 作业能耗账）：v9 屏幕片段输入只存一份；v10 屏幕输入与证据选择器压缩；v11 整理层派生表（对话、消息、摘录及全文索引）；v12 条目表、AI 会话类对话、说话人标签、AX 摘录。升级均带测试。（[数据模型](specs/data-model.md)）
 - MCP 契约变化：新增 `find`、`conversations`、`conversation`、`evidence`、`day`、`person`、`items`，默认暴露整理层，旧工具保留；契约快照（`core/fixtures/contract/`）与全流程测试（`lifecycle`）在 2026-11-25 建立，之后工具清单或提示词变化必须重新生成快照。（[契约清单](contracts/README.md)）
 - 新增全流程测试：固定三天假数据加回环模型桩，覆盖入库、整理、摘录、活动块、人物、条目到 MCP 查询。

@@ -13,6 +13,7 @@ enum AppBackgroundWork: String {
     case ocr = "app.ocr"
     /// Screenshot analysis (or OCR) through the 「图像理解」/「文字识别」 role's model.
     case vision = "app.vision"
+    case calendarSync = "app.calendar_sync"
 }
 
 /// 后台处理: when background work may spend power. The core keeps it and decides (power v1 §2.1).
@@ -115,7 +116,12 @@ final class BackgroundPower {
     /// `local`: whether the model runs on this Mac (only for model work). A manual run (「现在处理」) always may.
     func allows(_ work: AppBackgroundWork, local: Bool? = nil) async -> String? {
         guard let channel else { return "waiting_core" }
-        var request: [String: Any] = ["action": "allows", "kind": work.rawValue, "manual": false]
+        return await Self.allows(work, on: channel, local: local)
+    }
+
+    nonisolated static func allows(_ work: AppBackgroundWork, on channel: LocalChannel, local: Bool? = nil,
+                                   manual: Bool = false) async -> String? {
+        var request: [String: Any] = ["action": "allows", "kind": work.rawValue, "manual": manual]
         if let local { request["local"] = local }
         guard let body = try? JSONSerialization.data(withJSONObject: request),
               let data = try? await channel.send("POST", "/local/power", body: body).checked(),
@@ -131,9 +137,15 @@ final class BackgroundPower {
     }
 
     func account(_ work: AppBackgroundWork, subject: String, cpuMs: Int64, wallMs: Int64) {
-        guard let channel, let body = try? JSONSerialization.data(withJSONObject: [
+        guard let channel else { return }
+        Task { await Self.account(work, on: channel, subject: subject, cpuMs: cpuMs, wallMs: wallMs) }
+    }
+
+    nonisolated static func account(_ work: AppBackgroundWork, on channel: LocalChannel, subject: String,
+                                    cpuMs: Int64, wallMs: Int64) async {
+        guard let body = try? JSONSerialization.data(withJSONObject: [
             "action": "account", "kind": work.rawValue, "subject": subject, "cpu_ms": max(0, cpuMs), "wall_ms": max(0, wallMs)]) else { return }
-        Task { _ = try? await channel.send("POST", "/local/power", body: body) }
+        _ = try? await channel.send("POST", "/local/power", body: body)
     }
 
     /// CPU and wall clock at one moment, for `account`.

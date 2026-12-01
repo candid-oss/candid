@@ -1,6 +1,6 @@
-//! Timeline database v4; v1–v3 roots upgrade transactionally through schema_upgrade.
+//! Timeline database v14. Older roots upgrade transactionally through schema_upgrade.
 
-pub const SCHEMA_VERSION: i64 = 13;
+pub const SCHEMA_VERSION: i64 = 14;
 pub const LAYOUT: &str = "timeline-root/1";
 
 pub struct Kind {
@@ -33,15 +33,16 @@ pub const KINDS: &[Kind] = &[
     Kind { kind: "note", layer: "evidence", is_span: false, description: "手写笔记或固定的查询结果", required: &[] },
     // v4: registered for the browser-history connector; its import stays disabled (agent-platform-v1 §2.0).
     Kind { kind: "browser.visit", layer: "evidence", is_span: false, description: "浏览器访问记录", required: &["browser", "visit_count"] },
+    Kind { kind: "project.file_change", layer: "evidence", is_span: false, description: "项目文件变化", required: &["relative_path", "operation", "root_identity"] },
 ];
 
-pub const SOURCE_KINDS: &[&str] = &["mac.desktop", "mac.microphone", "mac.system_audio", "mac.region", "media.import", "device.pendant", "phone.android", "calendar.system", "reminders.system", "mail.imap", "mail.gmail", "mail.apple", "browser.history", "ai.codex", "ai.claude_code", "agent.transcript", "mcp.remote", "manual"];
+pub const SOURCE_KINDS: &[&str] = &["mac.desktop", "mac.microphone", "mac.system_audio", "mac.region", "media.import", "device.pendant", "phone.android", "calendar.system", "reminders.system", "mail.imap", "mail.gmail", "mail.apple", "browser.history", "ai.codex", "ai.claude_code", "agent.transcript", "mcp.remote", "manual", "project.folder"];
 
 pub const DDL: &str = r#"CREATE TABLE sources (
   source_id TEXT PRIMARY KEY,
   kind TEXT NOT NULL CHECK (kind IN ('mac.desktop','mac.microphone','mac.system_audio','mac.region','media.import',
     'device.pendant','phone.android','calendar.system','reminders.system',
-    'mail.imap','mail.gmail','mail.apple','browser.history','ai.codex','ai.claude_code','agent.transcript','mcp.remote','manual')),
+    'mail.imap','mail.gmail','mail.apple','browser.history','ai.codex','ai.claude_code','agent.transcript','mcp.remote','manual','project.folder')),
   display_name TEXT NOT NULL,
   device_id TEXT, account_ref TEXT, secret_ref TEXT,
   config_json TEXT NOT NULL DEFAULT '{}',

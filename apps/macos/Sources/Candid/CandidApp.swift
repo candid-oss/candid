@@ -67,6 +67,7 @@ struct CandidApp: App {
                 Button(desktop.isRecording ? L("暂停电脑采集") : L("开始电脑采集")) { desktop.isRecording ? desktop.pauseRecording() : desktop.startRecording() }
                 Button(L("标记此刻"), action: desktop.addMarker).keyboardShortcut("m", modifiers: [.command, .shift])
                 Button(L("截取允许的窗口"), action: desktop.captureNow).disabled(!desktop.isRecording)
+                CalendarTimelineSyncToggle()
             }
             CommandMenu(L("快捷操作")) {
                 ForEach(QuickAction.allCases) { action in
