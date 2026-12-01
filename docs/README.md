@@ -54,6 +54,8 @@ Start with the one-page documents, then go to the spec for the part you are chan
 
 | 计划 | 内容 |
 |---|---|
+| [产品重塑 v1](plans/product-reshape-v1.md) | 默认界面只放主线；现有页面、设置、入口逐项的留、藏、删、并清单 |
+| [工作链路闭环 v1](plans/pipeline-loop-v1.md) | 启动、频次、积累、断了怎么补、清理，每一环闭环 |
 | [认识框架 v1](plans/understanding-v1.md) | 定认识框架，做基本盘与「给 AI 的关于我」的实验；收着讨论过、待定的方案 |
 | [数据层对照实验](plans/data-layer-lab.md) | 在真实数据副本上对比截图读取与整条数据层的效果 |
 | [功耗 v1](plans/power-v1.md) | 后台工作何时允许花电：一个开关、一处决定、不轮询、有账；代码已合并，待真实使用核对 |
