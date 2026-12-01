@@ -1,6 +1,7 @@
 //! The single owner of a data root (§2). All reads and writes go through [`TimelineStore`].
 
 use crate::clock::Clock;
+use crate::data_root::{restrict_permissions, RootLock, RootLockError};
 use crate::db::{int, opt_text, text, Db, RowExt};
 use crate::ids::{sha256_hex, sha256_hex_file, token_hex, uuid_v4, uuid_v7};
 use crate::json;
@@ -10,46 +11,10 @@ use crate::{Result, TimelineError};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-use std::os::unix::io::AsRawFd;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
 
-/// Holds the exclusive single-writer lock on a data root for the life of the store.
-pub(crate) struct RootLock {
-    file: Option<fs::File>,
-}
-
-impl RootLock {
-    fn acquire(path: &Path) -> Result<RootLock> {
-        let file = fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .mode(0o600)
-            .open(path)
-            .map_err(|_| TimelineError::InvalidStore("无法创建锁文件".into()))?;
-        // SAFETY: flock on a valid descriptor owned by `file`.
-        let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
-        if rc != 0 {
-            return Err(TimelineError::Locked);
-        }
-        Ok(RootLock { file: Some(file) })
-    }
-
-    fn release(&mut self) {
-        if let Some(f) = self.file.take() {
-            // SAFETY: as above; closing the file also releases the lock.
-            unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_UN) };
-        }
-    }
-}
-
-impl Drop for RootLock {
-    fn drop(&mut self) {
-        self.release();
-    }
-}
+pub(crate) use crate::data_root::standardize;
 
 /// Points inside ingest where tests can simulate a crash (`TimelineError::SimulatedCrash` leaves files in place).
 pub type IngestHook = Box<dyn Fn(&str) -> Result<()> + Send>;
@@ -108,7 +73,7 @@ pub struct TimelineStore {
     pub recovery: RecoveryReport,
     pub clock: Clock,
     pub(crate) db: Db,
-    lock: RootLock,
+    lock: Option<RootLock>,
     pub(crate) hooks: TestHooks,
     pub(crate) agent_probe: AgentProbe,
     pub(crate) media_locks: std::cell::RefCell<std::collections::BTreeMap<String,Db>>,
@@ -123,30 +88,10 @@ pub struct TimelineStore {
     pub(crate) agent_file_stamps: std::cell::RefCell<std::collections::HashMap<String,(u64,Option<std::time::SystemTime>)>>,
 }
 
-/// `.`/`..` removed without resolving symlinks (Foundation's `standardizedFileURL`).
-pub(crate) fn standardize(path: &Path) -> PathBuf {
-    let absolute = if path.is_absolute() {
-        path.to_path_buf()
-    } else {
-        std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/")).join(path)
-    };
-    let mut out = PathBuf::from("/");
-    for c in absolute.components() {
-        match c {
-            Component::ParentDir => {
-                out.pop();
-            }
-            Component::Normal(p) => out.push(p),
-            _ => {}
-        }
-    }
-    out
-}
-
 pub(crate) fn mkdir_private(path: &Path) -> Result<()> {
     if !path.exists() {
         fs::create_dir_all(path)?;
-        let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o700));
+        restrict_permissions(path, true);
     }
     Ok(())
 }
@@ -182,7 +127,11 @@ impl TimelineStore {
             ));
         }
         mkdir_private(&root)?;
-        let lock = RootLock::acquire(&root.join(".lock"))?;
+        let lock = RootLock::acquire(&root, Duration::ZERO).map_err(|error| match error {
+            RootLockError::Open(_) => TimelineError::InvalidStore("无法创建锁文件".into()),
+            RootLockError::Acquire(error) => TimelineError::from(error),
+            RootLockError::Busy => TimelineError::Locked,
+        })?;
 
         let mut identity: StoreIdentity;
         let db: Db;
@@ -228,7 +177,7 @@ impl TimelineStore {
         for dir in ["blobs/sha256", "staging", "exports", "logs"] {
             mkdir_private(&root.join(dir))?;
         }
-        let _ = fs::set_permissions(&db_path, fs::Permissions::from_mode(0o600));
+        restrict_permissions(&db_path, false);
         let recovery = Self::recover(&root, &db)?;
         let store = TimelineStore {
             root,
@@ -236,7 +185,7 @@ impl TimelineStore {
             recovery,
             clock,
             db,
-            lock,
+            lock: Some(lock),
             hooks: TestHooks::default(),
             media_locks: Default::default(),
             workflow_scan_stamp: Default::default(),
@@ -265,7 +214,7 @@ impl TimelineStore {
 
     /// Releases the writer lock. The store should be dropped afterwards.
     pub fn close(&mut self) {
-        self.lock.release();
+        drop(self.lock.take());
     }
 
     pub fn set_hooks(&mut self, hooks: TestHooks) {

@@ -22,3 +22,6 @@ libwebp-sys.workspace = true
 zune-jpeg.workspace = true
 flate2.workspace = true
 png.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_IO"] }

@@ -1,8 +1,11 @@
 //! `candid backup`, `candid restore` and `candid move-root` (docs/data-migration.md). They work on the files
 //! directly and only read through `candid-store`: the database snapshot is SQLite's `VACUUM INTO` on a read
 //! connection, so a backup can run while the core is serving; restore and move-root take the data root's writer
-//! lock (the same `flock` on `.lock` the core holds) and refuse while a core is running.
+//! lock (the same `.lock` the core holds) and refuse while a core is running.
 
+mod platform;
+
+use candid_store::data_root::{private_file_options, restrict_permissions, standardize, RootLock, RootLockError};
 use candid_store::{Clock, TimelineStore, SCHEMA_VERSION};
 use candid_store::memory_publication::MemorySnapshot;
 use candid_store::memory_store::{archive_epoch, archive_manifest, prepare_archive_snapshot, verify_archive};
@@ -12,14 +15,11 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 use std::fs;
 use std::io::{Read, Write};
-use std::os::fd::AsRawFd;
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, Instant};
 
 pub const FORMAT: &str = "candid-backup/1";
 const MANIFEST: &str = "manifest.json";
-const DEFAULTS_DOMAIN: &str = "io.github.candid-oss.candid";
 /// App-side entries under the support directory that a backup carries (the rest is rebuilt, secret or a cache).
 pub const APP_ENTRIES: &[&str] =
     &["capture", "conversations", "ai-providers", "MediaWorkspace", "pi/sessions", "pi/agent/models-store.json"];
@@ -46,17 +46,13 @@ pub struct Options {
     pub remove_old: bool,
 }
 
-pub fn default_support() -> PathBuf {
-    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/"));
-    home.join("Library/Application Support/Candid")
-}
-
 impl Options {
     pub fn parse(command: &str, args: &[String]) -> Res<Options> {
+        let default_support = platform::default_support();
         let mut o = Options {
             target: None,
-            support: default_support(),
-            real_support: true,
+            support: default_support.clone().unwrap_or_default(),
+            real_support: false,
             json: false,
             no_media: false,
             move_existing: false,
@@ -70,14 +66,17 @@ impl Options {
                 "--move-existing" if command == "restore" => o.move_existing = true,
                 "--remove-old" if command == "move-root" => o.remove_old = true,
                 "--support" => {
-                    o.support = absolute(Path::new(it.next().ok_or("--support 需要一个目录")?));
-                    o.real_support = o.support == default_support();
+                    o.support = standardize(Path::new(it.next().ok_or("--support 需要一个目录")?));
                 }
                 flag if flag.starts_with("--") => return Err(format!("{command} 没有参数 {flag}")),
-                path if o.target.is_none() => o.target = Some(absolute(Path::new(path))),
+                path if o.target.is_none() => o.target = Some(standardize(Path::new(path))),
                 extra => return Err(format!("多余的参数：{extra}")),
             }
         }
+        if o.support.as_os_str().is_empty() {
+            return Err("无法确定数据目录，请用 --support 指定。".into());
+        }
+        o.real_support = default_support.as_ref() == Some(&o.support);
         Ok(o)
     }
 }
@@ -138,33 +137,23 @@ fn phase_label(phase: &str) -> &str {
 
 // MARK: Helpers
 
-fn absolute(path: &Path) -> PathBuf {
-    let joined = if path.is_absolute() { path.to_path_buf() } else { std::env::current_dir().unwrap_or_default().join(path) };
-    let mut out = PathBuf::from("/");
-    for c in joined.components() {
-        match c {
-            Component::ParentDir => {
-                out.pop();
-            }
-            Component::Normal(p) => out.push(p),
-            _ => {}
-        }
-    }
-    out
-}
-
 fn stamp() -> String {
     chrono::Local::now().format("%Y%m%d-%H%M%S").to_string()
 }
 
 fn mkdirs(dir: &Path) -> Res<()> {
     fs::create_dir_all(dir).map_err(|e| format!("无法创建 {}：{e}", dir.display()))?;
-    let _ = fs::set_permissions(dir, fs::Permissions::from_mode(0o700));
+    restrict_permissions(dir, true);
     Ok(())
 }
 
 fn is_empty_dir(path: &Path) -> bool {
     fs::read_dir(path).map(|mut d| d.next().is_none()).unwrap_or(false)
+}
+
+fn timeline_manifest_path(relative: &Path) -> String {
+    let path = relative.iter().map(|part| part.to_string_lossy()).collect::<Vec<_>>().join("/");
+    format!("timeline/{path}")
 }
 
 fn sha256_file(path: &Path) -> Res<String> {
@@ -191,10 +180,9 @@ fn copy_hashed(src: &Path, dst: &Path, report: &mut Report) -> Res<(u64, String)
         mkdirs(parent)?;
     }
     let mut input = fs::File::open(src).map_err(|e| format!("无法读取 {}：{e}", src.display()))?;
-    let mut output = fs::OpenOptions::new()
+    let mut output = private_file_options()
         .write(true)
         .create_new(true)
-        .mode(0o600)
         .open(dst)
         .map_err(|e| format!("无法写入 {}：{e}", dst.display()))?;
     let mut h = Sha256::new();
@@ -210,7 +198,14 @@ fn copy_hashed(src: &Path, dst: &Path, report: &mut Report) -> Res<(u64, String)
         total += n as u64;
         report.add(n as u64);
     }
+    platform::flush_written_file(&output).map_err(|e| format!("无法保存 {}：{e}", dst.display()))?;
     Ok((total, hex(&h.finalize())))
+}
+
+fn write_backup_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let mut file = private_file_options().write(true).create_new(true).open(path)?;
+    file.write_all(bytes)?;
+    platform::flush_written_file(&file)
 }
 
 /// A read connection to a live WAL database, or to one whose writer is gone (no `-shm`, which a read-only
@@ -240,31 +235,18 @@ fn snapshot(src: &Path, dst: &Path) -> Res<()> {
     let conn = open_source(src)?;
     let _ = conn.busy_timeout(Duration::from_secs(30));
     conn.execute("VACUUM INTO ?1", [dst.to_string_lossy()]).map_err(|e| format!("快照 {} 失败：{e}", src.display()))?;
-    let _ = fs::set_permissions(dst, fs::Permissions::from_mode(0o600));
+    restrict_permissions(dst, false);
+    platform::flush_snapshot(dst).map_err(|e| format!("无法保存 {}：{e}", dst.display()))?;
     Ok(())
 }
 
 /// Takes the data root's writer lock, waiting a little for a core that is shutting down.
-fn lock_root(root: &Path) -> Res<fs::File> {
-    let file = fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .mode(0o600)
-        .open(root.join(".lock"))
-        .map_err(|e| format!("无法打开 {}：{e}", root.join(".lock").display()))?;
-    let deadline = Instant::now() + LOCK_WAIT;
-    loop {
-        // SAFETY: flock on a descriptor owned by `file`; closing the file releases it.
-        if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
-            return Ok(file);
-        }
-        if Instant::now() >= deadline {
-            return Err("Candid 的核心正在使用这个库。请先退出 Candid App，或在 App 的 设置 → 数据 里操作。".into());
-        }
-        std::thread::sleep(Duration::from_millis(200));
-    }
+fn lock_root(root: &Path) -> Res<RootLock> {
+    RootLock::acquire(root, LOCK_WAIT).map_err(|error| match error {
+        RootLockError::Open(error) => format!("无法打开 {}：{error}", root.join(".lock").display()),
+        RootLockError::Acquire(error) => format!("无法锁定 {}：{error}", root.join(".lock").display()),
+        RootLockError::Busy => "Candid 的核心正在使用这个库。请先退出 Candid App，或在 App 的 设置 → 数据 里操作。".into(),
+    })
 }
 
 /// Files under `dir` (or `dir` itself), skipping runtime files and symbolic links, as (source, relative path).
@@ -287,15 +269,6 @@ fn walk(dir: &Path, rel: &str, skip: &dyn Fn(&str) -> bool, out: &mut Vec<(PathB
         }
         walk(&e.path(), &format!("{rel}/{name}"), skip, out);
     }
-}
-
-fn defaults(args: &[&str]) -> bool {
-    std::process::Command::new("/usr/bin/defaults")
-        .args(args)
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .is_ok_and(|s| s.success())
 }
 
 fn read_json(path: &Path) -> Res<Value> {
@@ -380,8 +353,7 @@ fn write_backup(o: &Options, root: &Path, partial: &Path, report: &mut Report) -
             };
             let dst=partial.join(&rel);
             if let Some(parent)=dst.parent() { mkdirs(parent)?; }
-            fs::OpenOptions::new().create_new(true).write(true).mode(0o600).open(&dst)
-                .and_then(|mut file|file.write_all(&bytes)).map_err(|e|e.to_string())?;
+            write_backup_file(&dst, &bytes).map_err(|e|e.to_string())?;
             files.push(json!({"path":rel,"bytes":bytes.len(),"sha256":sha256_file(&dst)?}));
         }
     }
@@ -420,7 +392,7 @@ fn write_backup(o: &Options, root: &Path, partial: &Path, report: &mut Report) -
     let mut memory_hashes = std::collections::BTreeMap::new();
     for version in memory.versions() {
         let rel = version.relative_path();
-        let name = format!("timeline/{}",rel.display());
+        let name = timeline_manifest_path(&rel);
         memory_hashes.insert(name.clone(),version.digest());
         items.push((root.join(rel),name));
     }
@@ -458,11 +430,11 @@ fn write_backup(o: &Options, root: &Path, partial: &Path, report: &mut Report) -
         files.push(json!({"path": rel, "bytes": bytes, "sha256": sha}));
     }
     files.insert(0, json!({"path": snap_rel, "bytes": fs::metadata(partial.join(snap_rel)).map(|m| m.len()).unwrap_or(0), "sha256": sha256_file(&partial.join(snap_rel))?}));
-    if o.real_support {
-        let plist = partial.join(format!("defaults/{DEFAULTS_DOMAIN}.plist"));
+    if o.real_support && platform::HAS_APP_PREFERENCES {
+        let rel = format!("defaults/{}.plist", platform::PREFERENCES_DOMAIN);
+        let plist = partial.join(&rel);
         mkdirs(plist.parent().unwrap_or(partial))?;
-        if defaults(&["export", DEFAULTS_DOMAIN, &plist.to_string_lossy()]) {
-            let rel = format!("defaults/{DEFAULTS_DOMAIN}.plist");
+        if platform::export_preferences(&plist) {
             files.push(json!({"path": rel, "bytes": fs::metadata(&plist).map(|m| m.len()).unwrap_or(0), "sha256": sha256_file(&plist)?}));
         } else {
             let _ = fs::remove_dir(plist.parent().unwrap_or(partial));
@@ -482,9 +454,9 @@ fn write_backup(o: &Options, root: &Path, partial: &Path, report: &mut Report) -
         "missing": missing,
         "skipped": locked_dbs,
     });
-    fs::write(partial.join(MANIFEST), candid_store::json::pretty(&manifest)).map_err(|e| format!("无法写入清单：{e}"))?;
-    // SAFETY: sync(2) has no preconditions; one flush for the whole tree instead of an fsync per file.
-    unsafe { libc::sync() };
+    write_backup_file(&partial.join(MANIFEST), candid_store::json::pretty(&manifest).as_ref())
+        .map_err(|e| format!("无法写入清单：{e}"))?;
+    platform::flush_tree();
     Ok((json!({
         "files": manifest["files"].as_array().map(|a| a.len()).unwrap_or(0),
         "bytes": bytes,
@@ -544,7 +516,7 @@ pub fn restore(o: &Options, report: &mut Report) -> Res<Value> {
             .map_err(|e|e.to_string())?;
         let memory=archive_manifest(&db).map_err(|e|e.message())?;
         for version in memory.versions() {
-            let rel=format!("timeline/{}",version.relative_path().display());
+            let rel = timeline_manifest_path(&version.relative_path());
             if !files.iter().any(|(path,_,_)|path==&rel) {
                 return Err(format!("备份清单缺少记忆文件：{rel}"));
             }
@@ -563,14 +535,15 @@ pub fn restore(o: &Options, report: &mut Report) -> Res<Value> {
             entries.insert(e);
         }
     }
-    let has_defaults = o.real_support && files.iter().any(|(r, _, _)| r.starts_with("defaults/"));
+    let has_defaults = o.real_support && platform::HAS_APP_PREFERENCES
+        && files.iter().any(|(r, _, _)| r.starts_with("defaults/"));
     let mut conflicts: Vec<&str> =
         entries.iter().copied().filter(|e| occupied(&support.join(e))).collect();
-    let defaults_exist = has_defaults && defaults(&["read", DEFAULTS_DOMAIN]);
+    let defaults_exist = has_defaults && platform::preferences_exist();
     if (!conflicts.is_empty() || defaults_exist) && !o.move_existing {
         let mut list: Vec<String> = conflicts.iter().map(|e| support.join(e).display().to_string()).collect();
         if defaults_exist {
-            list.push(format!("UserDefaults（{DEFAULTS_DOMAIN}）"));
+            list.push(format!("UserDefaults（{}）", platform::PREFERENCES_DOMAIN));
         }
         return Err(format!("目标处已有数据，没有恢复：\n  {}\n加 --move-existing 会先把它们移到 {}，不会覆盖。",
             list.join("\n  "), support.join("before-restore-<时间>").display()));
@@ -583,8 +556,8 @@ pub fn restore(o: &Options, report: &mut Report) -> Res<Value> {
     }
     if defaults_exist {
         mkdirs(&aside)?;
-        let saved = aside.join(format!("{DEFAULTS_DOMAIN}.plist"));
-        if !defaults(&["export", DEFAULTS_DOMAIN, &saved.to_string_lossy()]) {
+        let saved = aside.join(format!("{}.plist", platform::PREFERENCES_DOMAIN));
+        if !platform::export_preferences(&saved) {
             return Err("无法先保存现有的 UserDefaults，没有恢复".into());
         }
         moved.push(saved.display().to_string());
@@ -606,14 +579,13 @@ pub fn restore(o: &Options, report: &mut Report) -> Res<Value> {
         }
     }
     if has_defaults {
-        let plist = archive.join(format!("defaults/{DEFAULTS_DOMAIN}.plist"));
-        if !defaults(&["import", DEFAULTS_DOMAIN, &plist.to_string_lossy()]) {
+        let plist = archive.join(format!("defaults/{}.plist", platform::PREFERENCES_DOMAIN));
+        if !platform::import_preferences(&plist) {
             return Err("UserDefaults 导入失败（其余数据已恢复）".into());
         }
     }
     drop(_lock);
-    // SAFETY: as in backup.
-    unsafe { libc::sync() };
+    platform::flush_tree();
 
     // Opening the store the normal way runs the schema upgrade chain and the startup recovery.
     report.phase("upgrade", 1);
@@ -715,8 +687,7 @@ pub fn move_root(o: &Options, report: &mut Report) -> Res<Value> {
             let (_, sha) = copy_hashed(src, &target, report)?;
             copied.push((target, sha));
         }
-        // SAFETY: as in backup; the verify pass below should read what reached the disk.
-        unsafe { libc::sync() };
+        platform::flush_tree();
         report.phase("verify", total);
         for (target, sha) in &copied {
             if &sha256_file(target)? != sha {
@@ -741,12 +712,12 @@ pub fn move_root(o: &Options, report: &mut Report) -> Res<Value> {
     drop(lock);
     let swap = (|| -> std::io::Result<()> {
         if is_link {
-            fs::remove_file(&link)?;
+            platform::remove_directory_link(&link)?;
         }
         if moving_back {
             fs::rename(&dest, &link)
         } else {
-            std::os::unix::fs::symlink(&new, &link)
+            platform::link_directory(&new, &link)
         }
     })();
     if let Err(e) = swap {
