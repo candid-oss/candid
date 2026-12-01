@@ -12,6 +12,7 @@ const HISTORY: i64 = 60;
 pub(super) struct VisibleMessage {
     pub message: ChatMessage,
     pub marked_at: Option<i64>,
+    pub top: Option<i64>,
 }
 
 pub(super) struct StoredMessage {
@@ -150,6 +151,14 @@ impl TimelineStore {
              ORDER BY abs(m.sent_ms-?),m.seq DESC LIMIT 1",
             &[text(phrase), text(id), text(body), int(at)],
             |r| r.int(0),
+        )
+    }
+
+    pub(super) fn chat_source(&self, message: &str) -> Result<Option<String>> {
+        self.db.first(
+            "SELECT e.event_id FROM message_sources s JOIN events e USING(event_id)
+             WHERE s.message_id=? AND e.kind='screen.shot' ORDER BY e.start_ms,e.ingest_seq LIMIT 1",
+            &[text(message)], |r| r.text(0),
         )
     }
 

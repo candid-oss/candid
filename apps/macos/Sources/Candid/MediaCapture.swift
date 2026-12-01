@@ -2,6 +2,7 @@ import AppKit
 import CandidLocalization
 import AVFoundation
 import CoreGraphics
+import DesktopPlatform
 import ScreenCaptureKit
 
 enum MediaCaptureError: LocalizedError {
@@ -169,7 +170,7 @@ final class MediaCapture {
         guard let display = content.displays.first(where: { $0.displayID == displayID }) else {
             throw MediaCaptureError.screenUnavailable
         }
-        let filter = SCContentFilter(display: display, excludingWindows: [])
+        let filter = DesktopCaptureProvider.regionCaptureFilter(for: display, in: content)
         let config = SCStreamConfiguration()
         config.sourceRect = selection
         config.width = Int((selection.width * backingScale).rounded())

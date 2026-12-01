@@ -11,7 +11,7 @@ use crate::curated::NewMessage;
 use crate::db::{opt_text, text, RowExt};
 use crate::{sha256_hex, Result, TimelineStore};
 use serde_json::{json, Value};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 impl TimelineStore {
     pub(super) fn write_chat_frame(
@@ -81,7 +81,11 @@ impl TimelineStore {
                         .find(|(top, _)| *top < y)
                         .map(|(_, t)| *t)
                 });
-                VisibleMessage { message, marked_at }
+                VisibleMessage {
+                    message,
+                    marked_at,
+                    top: y,
+                }
             })
             .collect();
         if frame.is_empty() {
@@ -169,6 +173,8 @@ impl TimelineStore {
                 &[text(&title), text(&conversation_id)],
             )?;
         }
+        let current_pane = pane_text(&lines, pane);
+        let mut earlier_panes = HashMap::new();
         for (i, visible) in frame.into_iter().enumerate() {
             let base = visible.marked_at.unwrap_or(start);
             let at = base + ordinal as i64;
@@ -200,6 +206,43 @@ impl TimelineStore {
                 used.insert(j);
                 self.observe_earlier_chat_message(&known[j], shot, start, base + i as i64)?;
                 continue;
+            }
+            // A scroll can change which timestamp separator is visible. The same unique OCR bubble
+            // moving together with surrounding lines is stronger evidence than the inferred time.
+            let body_key = bubble_text(&visible.message.1);
+            if let Some(top) = visible.top {
+                if current_pane
+                    .get(&body_key)
+                    .is_some_and(|points| points.iter().any(|&(_, y)| y == top))
+                {
+                    let mut repeated = false;
+                    for (j, prior) in known.iter().enumerate().filter(|(j, prior)| {
+                        !used.contains(j)
+                            && prior.message.0 == visible.message.0
+                            && bubble_text(&prior.message.1) == body_key
+                    }) {
+                        let Some(source) = self.chat_source(&prior.id)? else {
+                            continue;
+                        };
+                        let earlier = match earlier_panes.entry(source.clone()) {
+                            std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
+                            std::collections::hash_map::Entry::Vacant(entry) => {
+                                let earlier_lines = self.shot_ocr_lines(&source)?;
+                                let earlier_pane = chat_pane(app_name, &earlier_lines);
+                                entry.insert(pane_text(&earlier_lines, earlier_pane))
+                            }
+                        };
+                        if same_visible_bubble(&body_key, top, earlier, &current_pane) {
+                            used.insert(j);
+                            self.observe_earlier_chat_message(prior, shot, start, base + i as i64)?;
+                            repeated = true;
+                            break;
+                        }
+                    }
+                    if repeated {
+                        continue;
+                    }
+                }
             }
             let next = matches[i + 1..]
                 .iter()
@@ -235,6 +278,64 @@ impl TimelineStore {
         }
         Ok(json!({"kind": "chat", "conversation_id": conversation_id, "appended": appended}))
     }
+}
+
+type PaneText = HashMap<String, Vec<(i64, i64)>>;
+
+fn bubble_text(text: &str) -> String {
+    text.chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+fn pane_text(ocr: &[OcrLine], pane: Option<(i64, i64)>) -> PaneText {
+    let Some((left, bottom)) = pane else {
+        return PaneText::new();
+    };
+    let mut words = PaneText::new();
+    for line in ocr.iter().filter(|line| in_chat_pane(line, left, bottom)) {
+        let key = bubble_text(&line.3);
+        if !key.is_empty() {
+            words.entry(key).or_default().push((line.0, line.2));
+        }
+    }
+    words
+}
+
+/// The earlier frame must locate one unique bubble. In the current frame use the exact line that
+/// was assigned to this message. Both need two unique text neighbors moving with the bubble.
+fn same_visible_bubble(body: &str, top: i64, earlier: &PaneText, current: &PaneText) -> bool {
+    let (Some(&[(old_x, old_y)]), Some(&(x, y))) = (
+        earlier.get(body).map(Vec::as_slice),
+        current
+            .get(body)
+            .and_then(|points| points.iter().find(|&&(_, y)| y == top)),
+    ) else {
+        return false;
+    };
+    if old_x.abs_diff(x) > 20 {
+        return false;
+    }
+    current
+        .iter()
+        .filter(|(key, point)| {
+            if key.as_str() == body || key.chars().count() < 2 {
+                return false;
+            }
+            let ([(new_x, new_y)], Some(&[(prev_x, prev_y)])) =
+                (point.as_slice(), earlier.get(*key).map(Vec::as_slice))
+            else {
+                return false;
+            };
+            let offset = *new_y - y;
+            (1..=265).contains(&offset.abs())
+                && offset.abs_diff(prev_y - old_y) <= 8
+                && new_x.abs_diff(prev_x) <= 20
+        })
+        .take(2)
+        .count()
+        == 2
 }
 
 /// Assigns each message a side and an order from the OCR line it matches. The conversation title's line marks the
@@ -347,6 +448,7 @@ pub(super) fn place_by_geometry(
         None => all.clone(),
     };
     let mut used = HashSet::new();
+    let mut occurrences = HashSet::new();
     let placed: Vec<_> = frame
         .into_iter()
         .filter_map(|m| {
@@ -361,7 +463,23 @@ pub(super) fn place_by_geometry(
                         && !used.contains(&(l.0, l.1, l.2))
                 })
                 .collect();
-            if let Some(b) = best(&m.1, &message_pool) {
+            let key = bubble_text(&m.1);
+            let media = m.1.starts_with('[') && m.1.ends_with(']');
+            let repeated =
+                pane.is_some() && !media && !key.is_empty() && !occurrences.insert(key.clone());
+            let candidates: Vec<_> = message_pool
+                .into_iter()
+                .filter(|line| {
+                    if !repeated {
+                        return true;
+                    }
+                    let ocr_key = bubble_text(&line.3);
+                    ocr_key == key
+                        || (ocr_key.chars().count().abs_diff(key.chars().count()) <= 1
+                            && similarity(&ocr_key, &key) >= 0.85)
+                })
+                .collect();
+            if let Some(b) = best(&m.1, &candidates) {
                 if b.2 >= pane.map(|(_, bottom)| bottom).unwrap_or(INPUT_BAND_TOP) {
                     return None;
                 }
@@ -370,14 +488,13 @@ pub(super) fn place_by_geometry(
                 // from Chinese lines consistently, whatever the scale or language settings).
                 return Some((m, Some(b)));
             }
-            // A line seen only in a sidebar, composer, or an already matched bubble is not new evidence.
-            if pane.is_some() && all.iter().any(|l| similarity(&l.3, &m.1) >= 0.9) {
+            // A second reading needs its own bubble. A line confined to another pane is also not evidence.
+            if pane.is_some() && (repeated || all.iter().any(|l| similarity(&l.3, &m.1) >= 0.9)) {
                 return None;
             }
             // A long bubble wraps over several OCR lines, so no single line matches; its text must still be in the pane.
             // Text that is nowhere in the pane was misread or made up (a group name read as a message, say).
-            let placeholder = m.1.starts_with('[') && m.1.ends_with(']');
-            if let (Some((left, bottom)), false) = (pane, placeholder) {
+            if let (Some((left, bottom)), false) = (pane, media) {
                 let in_pane: Vec<&str> = ocr
                     .iter()
                     .filter(|o| in_chat_pane(o, left, bottom))

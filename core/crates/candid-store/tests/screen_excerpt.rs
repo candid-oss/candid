@@ -83,6 +83,38 @@ fn older_frames_insert_between_known_messages_and_preserve_first_capture() {
 }
 
 #[test]
+fn scrolling_dedupes_a_visible_bubble_but_two_distinct_bubbles_survive() {
+    let fx = Fx::make("excerpt-scroll-repeat");
+    let at = 1_799_992_800_000;
+    let source = |key: &str, time, top, second| {
+        let mut screenshot = IngestEvent::new(key, "screen.shot", Some(time));
+        screenshot.app_name = Some("微信".into());
+        let mut lines = vec![("合成会话", 315, 45), ("合成上文", 376, top - 90), ("收到", 376, top), ("合成下文", 376, top + 90)];
+        if second { lines.push(("收到", 376, top + 180)); }
+        let blob = json!({"ocrLines": lines.iter().map(|(body,x,y)| json!({"text":body,"x":x,"y":y,"width":50,"height":20})).collect::<Vec<_>>()});
+        let (path, hash) = common::write_staging(&fx.store, blob.to_string().as_bytes(), "json");
+        let mut ocr = IngestEvent::new(&format!("{key}-ocr"), "image.text", Some(time));
+        ocr.parent_key = Some(key.into());
+        ocr.payload = json!({"method":"ocr","image_event_id":"pending","result_ref":hash});
+        ocr.text = vec![IngestText::new("ocr", "合成会话\n合成上文\n收到\n合成下文")];
+        let mut derived = IngestBlob::new(&path, &hash);
+        derived.role = "derived".into();
+        derived.mime_type = Some("application/json".into());
+        ocr.blobs.push(derived);
+        fx.store.ingest(&IngestBatch::events(&fx.source, vec![screenshot, ocr])).unwrap();
+        fx.store.event_id(&fx.source, key).unwrap().unwrap()
+    };
+    let a = source("before-scroll", at, 460, false);
+    let b = source("after-scroll", at + 300_000, 240, false);
+    let c = source("two-replies", at + 301_000, 240, true);
+    let reply = ("other", "", "收到");
+    assert_eq!(fx.store.excerpt_write(&a, &chat("合成会话", &[reply]), "synthetic").unwrap()["appended"], 1);
+    assert_eq!(fx.store.excerpt_write(&b, &chat("合成会话", &[reply]), "synthetic").unwrap()["appended"], 0);
+    assert_eq!(fx.store.excerpt_write(&c, &chat("合成会话", &[reply, reply]), "synthetic").unwrap()["appended"], 1);
+    assert_eq!(fx.scalar("SELECT COUNT(*) FROM messages"), 2);
+}
+
+#[test]
 fn model_output_needs_the_derived_scope() {
     let fx = Fx::make("excerpt-scope");
     let a = shot(&fx, "a", 1_799_992_800_000, "x");
