@@ -54,6 +54,7 @@ Start with the one-page documents, then go to the spec for the part you are chan
 
 | 计划 | 内容 |
 |---|---|
+| [重定规格总规划 v2](plans/respec-v2.md) | 统领下面三份：四块问题（AI 职责、记忆、功能、改造）、接缝约定、阶段与并行的工作流说明 |
 | [产品重塑 v1](plans/product-reshape-v1.md) | 默认界面只放主线；现有页面、设置、入口逐项的留、藏、删、并清单 |
 | [工作链路闭环 v1](plans/pipeline-loop-v1.md) | 启动、频次、积累、断了怎么补、清理，每一环闭环 |
 | [认识框架 v1](plans/understanding-v1.md) | 定认识框架，做基本盘与「给 AI 的关于我」的实验；收着讨论过、待定的方案 |
