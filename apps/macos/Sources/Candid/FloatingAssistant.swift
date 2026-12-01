@@ -1,5 +1,6 @@
 import AIProviders
 import AppKit
+import CandidClient
 import CandidLocalization
 import Observation
 import SwiftUI
@@ -191,13 +192,13 @@ enum FloatingBallState: Equatable {
     }
     static var current: FloatingAssistant? { instance }
 
-    /// Same scratch folders Today uses for demo and isolated launches.
-    static func makeModel(session: DesktopSession) -> AIPageModel {
+    /// Today and the floating panel share the history in their running core.
+    static func makeModel(session: DesktopSession, channel: @escaping () -> LocalChannel? = { TimelineService.shared.channel },
+                          agent: AIChatAgent? = nil) -> AIPageModel {
         let isolated = TimelineService.isolated(isDemo: session.isDemo)
-        let scratch = URL(fileURLWithPath: session.dataLocation, isDirectory: true).appendingPathComponent("AI", isDirectory: true)
-        return AIPageModel(agenda: session.isDemo ? DemoAgenda() : EventKitAgenda(),
-                           agent: isolated ? PiAgent(directory: scratch.appendingPathComponent("pi", isDirectory: true)) : nil,
-                           store: isolated ? AIConversationStore(directory: scratch.appendingPathComponent("conversations", isDirectory: true)) : .standard)
+        let scratch = URL(fileURLWithPath: session.dataLocation, isDirectory: true).appendingPathComponent("AI", isDirectory: true).appendingPathComponent("pi", isDirectory: true)
+        let pi = agent ?? (isolated ? PiAgent(channel: channel, directory: scratch) : PiAgent(channel: channel))
+        return AIPageModel(agenda: session.isDemo ? DemoAgenda() : EventKitAgenda(), channel: channel, agent: pi)
     }
 
     init(session: DesktopSession, media: MediaWorkspaceStore, ai: AIPageModel) {
