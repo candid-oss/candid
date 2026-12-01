@@ -197,14 +197,17 @@ import Testing
             return nil
         }
 
-        let fallbackDay = try await channel.context.dayProjection(ContextDates.key(start))
-        if case .blocks(let projectedDate, _) = fallbackDay {
-            #expect(projectedDate == ContextDates.key(start))
-        }
         #expect(try await channel.context.read(.aboutMe()).items.isEmpty)
         #expect(try await channel.context.readIfPublished(.attention)?.items.isEmpty != false)
 
         let published = try #require(try await publishedBlock { $0.id == id })
+        let projection = try await channel.context.dayProjection(ContextDates.key(start))
+        guard case .published(let day, let blocks) = projection else {
+            Issue.record("The integrated core should provide the full day including activity blocks")
+            return
+        }
+        #expect(day.date == ContextDates.key(start) && day.gaps.isEmpty)
+        #expect(blocks?.items.contains(where: { $0.id == published.id }) == true)
         let exact = try #require(published.refs.first(where: { $0.id == id }))
         #expect(published.main == nil)
         #expect(exact.revision == 1 && exact.revisionFingerprint?.isEmpty == false)

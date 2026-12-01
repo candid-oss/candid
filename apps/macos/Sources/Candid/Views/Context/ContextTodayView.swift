@@ -65,7 +65,7 @@ struct ContextTodayView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: QASnapshot.command)) { note in
             guard ContextPreview.canDriveLive, let line = note.object as? String,
-                  line.hasPrefix("context open block "), case .blocks(_, let page)? = result.value else { return }
+                  line.hasPrefix("context open block "), let page = result.value?.blockPage else { return }
             let block = String(line.dropFirst("context open block ".count))
             if page.items.contains(where: { $0.id == block }) { selectedBlock.wrappedValue = block }
         }
@@ -117,8 +117,8 @@ struct ContextTodayView: View {
             ProgressView().controlSize(.small).accessibilityLabel(L("正在加载今天"))
         case .failed:
             ContextFeedback(text: L("加载当天内容失败"), actionTitle: L("重试")) { retry += 1 }
-        case .loaded(.published(let response)) where response.date == dateKey:
-            publishedDay(response)
+        case .loaded(.published(let response, let blocks)) where response.date == dateKey:
+            publishedDay(response, blocks: blocks)
         case .loaded(.blocks(let date, let page)) where date == dateKey:
             partialDay(page)
         case .loaded:
@@ -126,11 +126,12 @@ struct ContextTodayView: View {
         }
     }
 
-    private func publishedDay(_ response: ContextToday) -> some View {
+    private func publishedDay(_ response: ContextToday, blocks: ContextPage<ContextBlock>?) -> some View {
         Group {
             let day = ContextDaySections(response, today: todayKey)
             if day.current == nil, day.waitingTotal == 0, day.meetings.isEmpty, day.schedule.isEmpty,
                response.threads.isEmpty, response.changes.isEmpty, day.gaps.isEmpty, response.review == nil,
+               blocks?.items.isEmpty != false,
                !(day.isToday && (otherLoops.value ?? nil)?.items.isEmpty == false),
                !day.isToday || progress.value?.state == .complete || modelConfigured == false {
                 ContextFeedback(text: L("这天暂无整理结果"))
@@ -148,8 +149,14 @@ struct ContextTodayView: View {
                 VStack(alignment: .leading, spacing: Space.xs) {
                     SectionHeader(title: L("当天回顾"))
                     Text(review).typography(.body).textSelection(.enabled)
+                    if let refs = response.reviewRefs, !refs.isEmpty {
+                        DisclosureRow(L("查看依据")) {
+                            ContextEvidenceList(refs: refs, access: evidence, openReview: openReview)
+                        }
+                    }
                 }
             }
+            if let blocks, !blocks.items.isEmpty || blockCursor != nil { activityBlocks(blocks) }
             if !response.changes.isEmpty { changes(response.changes) }
             if !day.schedule.isEmpty {
                 DisclosureRow(L("日程")) { ForEach(day.schedule) { meetingRow($0) } }
@@ -180,23 +187,24 @@ struct ContextTodayView: View {
             } else if recordingStarted, progress.value?.state == .notStarted {
                 ContextFeedback(text: L("等待整理结果"))
             }
-        } else {
-            VStack(alignment: .leading, spacing: Space.xs) {
-                SectionHeader(title: L("跨来源块"))
-                ForEach(page.items) { block in
-                    blockRow(block)
-                }
-                if blockCursor != nil || page.nextCursor != nil {
-                    HStack {
-                        if blockCursor != nil { QuietButton(title: L("回到第一页")) { blockCursor = nil } }
-                        if let next = page.nextCursor { QuietButton(title: L("下一页")) { blockCursor = next } }
-                    }
-                }
-            }
         }
+        if !page.items.isEmpty || blockCursor != nil { activityBlocks(page) }
         if dateKey == todayKey {
             DisclosureRow(L("全部进行中的事")) {
                 ContextActiveThreads(channel: channel, revision: revision) { threadID = $0 }
+            }
+        }
+    }
+
+    private func activityBlocks(_ page: ContextPage<ContextBlock>) -> some View {
+        VStack(alignment: .leading, spacing: Space.xs) {
+            SectionHeader(title: L("跨来源块"))
+            ForEach(page.items) { block in blockRow(block) }
+            if blockCursor != nil || page.nextCursor != nil {
+                HStack {
+                    if blockCursor != nil { QuietButton(title: L("回到第一页")) { blockCursor = nil } }
+                    if let next = page.nextCursor { QuietButton(title: L("下一页")) { blockCursor = next } }
+                }
             }
         }
     }

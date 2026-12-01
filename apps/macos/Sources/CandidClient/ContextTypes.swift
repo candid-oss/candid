@@ -154,6 +154,8 @@ public struct ContextToday: Decodable, Sendable {
     public let changes: [ContextChange]
     public let gaps: [ContextGap]
     public let review: String?
+    public let reviewRefs: [ContextRef]?
+    public let activityBlocks: ContextPage<ContextBlock>?
 }
 
 public struct ContextPage<Item: Decodable & Sendable>: Decodable, Sendable {

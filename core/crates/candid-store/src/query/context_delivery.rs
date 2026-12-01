@@ -126,7 +126,6 @@ impl TimelineStore {
         let blocks = self.day_blocks_wire(
             &DayBlocksRequest {
                 date: date.clone(),
-                limit: Some(24),
                 ..Default::default()
             },
             client,
@@ -189,6 +188,13 @@ impl TimelineStore {
             &serde_json::from_value::<LedgerRequest>(json!({"date":date}))?,
             client,
         )?;
+        let gaps: Vec<_> = ledger["steps"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|step| step["gaps"].as_array())
+            .flatten()
+            .collect();
         let live = if day == today {
             Some(self.delivery_now(client)?)
         } else {
@@ -202,8 +208,8 @@ impl TimelineStore {
         Ok(
             json!({"date":date,"now":live,"waiting_on_you_total":loops.as_ref().map(Vec::len),
             "waiting_on_you":loops.as_ref().map(|rows| rows.iter().take(3).collect::<Vec<_>>()),
-            "near_meetings":near,"schedule":schedule,"threads":threads,"changes":changes,"gaps":ledger["gaps"],
-            "review":review,"review_refs":review_refs}),
+            "near_meetings":near,"schedule":schedule,"threads":threads,"changes":changes,"gaps":gaps,
+            "review":review,"review_refs":review_refs,"activity_blocks":blocks}),
         )
     }
 

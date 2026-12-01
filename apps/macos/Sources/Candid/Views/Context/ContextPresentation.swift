@@ -115,8 +115,15 @@ enum ContextDates {
 }
 
 enum ContextDayProjection: Sendable {
-    case published(ContextToday)
+    case published(ContextToday, blocks: ContextPage<ContextBlock>?)
     case blocks(date: String, ContextPage<ContextBlock>)
+
+    var blockPage: ContextPage<ContextBlock>? {
+        switch self {
+        case .published(_, let page): page
+        case .blocks(_, let page): page
+        }
+    }
 }
 
 extension ContextChannel {
@@ -129,7 +136,12 @@ extension ContextChannel {
     func dayProjection(_ date: String, blockCursor: String? = nil) async throws -> ContextDayProjection {
         if let today = try await readIfPublished(.today(date)) {
             guard today.date == date else { throw CoreError.badResponse }
-            return .published(today)
+            let blocks: ContextPage<ContextBlock>? = if let blockCursor {
+                try await read(.dayBlocks(date, cursor: blockCursor))
+            } else {
+                today.activityBlocks
+            }
+            return .published(today, blocks: blocks)
         }
         return .blocks(date: date, try await read(.dayBlocks(date, cursor: blockCursor)))
     }
