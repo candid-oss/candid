@@ -10,14 +10,23 @@ struct PrimaryButton: View {
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            Text(title).typography(.body, .semibold).foregroundStyle(.white)
-                .padding(.horizontal, 14).frame(height: ControlHeight.button)
-                .background(Capsule().fill(Palette.accent))
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .keyboardShortcut(isDefault ? .defaultAction : nil)
+        Button(title, action: action)
+            .buttonStyle(PrimaryActionStyle())
+            .keyboardShortcut(isDefault ? .defaultAction : nil)
+    }
+}
+
+private struct PrimaryActionStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .typography(.body, .semibold)
+            .foregroundStyle(enabled ? Palette.onAccent : Color.secondary)
+            .padding(.horizontal, Space.m).frame(height: ControlHeight.button)
+            .background(enabled ? Palette.accent.opacity(configuration.isPressed ? 0.75 : 1) : Surface.fill.color,
+                        in: RoundedRectangle(cornerRadius: Radius.small))
+            .contentShape(RoundedRectangle(cornerRadius: Radius.small))
     }
 }
 
@@ -33,7 +42,7 @@ struct QuietButton: View {
     private var tint: Color { role == .destructive ? Palette.danger : emphasized ? Palette.accent : hovering ? .primary : .secondary }
 
     var body: some View {
-        Button(action: action) {
+        Button(role: role, action: action) {
             Text(title).typography(.secondary, emphasized ? .semibold : .medium)
                 .foregroundStyle(tint)
                 .padding(.horizontal, 9).frame(height: ControlHeight.button)
@@ -109,7 +118,7 @@ struct PillSwitcher<Value: Hashable>: View {
                         .padding(.horizontal, 13).frame(height: scale.size + 15)
                         .background {
                             if on {
-                                Capsule().fill(Surface.hover.color)
+                                Capsule().fill(Surface.selected.color)
                                     .matchedGeometryEffect(id: "pill", in: space)
                             }
                         }
@@ -145,24 +154,28 @@ struct CapsuleChoice<Value: Hashable>: View {
     }
 }
 
-/// Plain text field on a faint fill instead of a bordered box; the label sits above.
+/// Resting text field with a fine edge and a separate focus outline.
 struct QuietField: View {
     let title: String
     @Binding var text: String
     var placeholder = ""
     var secure = false
     var mono = false
+    @FocusState private var focused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(title).typography(.secondary, .medium).foregroundStyle(.secondary)
+            Text(title).typography(.secondary, .medium).foregroundStyle(.secondary).accessibilityHidden(true)
             Group {
                 if secure { SecureField(placeholder, text: $text) } else { TextField(placeholder, text: $text) }
             }
             .textFieldStyle(.plain)
+            .focused($focused)
+            .focusEffectDisabled()
+            .accessibilityLabel(title)
             .font(TypeScale.body.font(design: mono ? .monospaced : .default))
-            .padding(.horizontal, 10).frame(height: ControlHeight.field)
-            .background(RoundedRectangle(cornerRadius: Radius.small, style: .continuous).fill(Surface.fill.color))
+            .padding(.horizontal, Space.s).frame(height: ControlHeight.field)
+            .fieldSurface(focused: focused)
         }
     }
 }
@@ -234,7 +247,7 @@ struct SecondaryButton: View {
     @Environment(\.isEnabled) private var enabled
 
     var body: some View {
-        Button(action: action) {
+        Button(role: role, action: action) {
             Text(title).typography(.body, .medium)
                 .foregroundStyle(role == .destructive ? Palette.danger : Color.primary)
                 .padding(.horizontal, 12).frame(height: ControlHeight.button)
@@ -275,23 +288,20 @@ struct SearchField: View {
     let prompt: String
     @Binding var text: String
     var focus: FocusState<Bool>.Binding?
+    @FocusState private var localFocus: Bool
 
     var body: some View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass").typography(.secondary, .medium).foregroundStyle(.secondary)
-            field
+            TextField(prompt, text: $text).textFieldStyle(.plain).typography(.body)
+                .focused(focus ?? $localFocus).focusEffectDisabled()
             if !text.isEmpty {
                 Button { text = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary) }
                     .buttonStyle(.plain).accessibilityLabel(L("清空搜索"))
             }
         }
         .padding(.horizontal, Space.s).frame(height: ControlHeight.field)
-        .background(Capsule().fill(Surface.fill.color))
-    }
-
-    @ViewBuilder private var field: some View {
-        let base = TextField(prompt, text: $text).textFieldStyle(.plain).typography(.body)
-        if let focus { base.focused(focus) } else { base }
+        .fieldSurface(focused: focus?.wrappedValue ?? localFocus)
     }
 }
 
@@ -364,7 +374,7 @@ struct ChipButton: View {
     private var tint: Color { role == .destructive ? Palette.danger : emphasized ? Palette.accent : .primary }
 
     var body: some View {
-        Button(action: action) {
+        Button(role: role, action: action) {
             HStack(spacing: 3) {
                 if let systemImage { Image(systemName: systemImage).imageScale(.small) }
                 Text(title)

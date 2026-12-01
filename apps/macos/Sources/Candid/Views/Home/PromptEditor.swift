@@ -1,8 +1,7 @@
 import SwiftUI
 import CandidLocalization
 
-/// Inline prompt editor shared by 设置 → 模型 and per-screenshot recognition. It unfolds in place (no sheet),
-/// sits on a faint tint instead of a bordered box, and lights its edge softly while focused.
+/// The model settings and per-screenshot recognition edit prompts in place.
 struct PromptEditor: View {
     struct Action {
         let title: String
@@ -46,11 +45,10 @@ struct PromptEditor: View {
                 .scrollContentBackground(.hidden)
                 .scrollIndicators(.never)
                 .focused($focused)
+                .focusEffectDisabled()
                 .padding(.horizontal, Space.s).padding(.vertical, 10)
                 .frame(minHeight: minHeight, maxHeight: maxHeight)
-                .background(RoundedRectangle(cornerRadius: Radius.medium, style: .continuous).fill(focused ? Surface.fill.color : Surface.wash.color))
-                .selectionEdge(focused, radius: Radius.medium, glow: true)
-                .animation(Motion.snappy, value: focused)
+                .fieldSurface(focused: focused, radius: Radius.medium)
                 .accessibilityLabel(L("提示词"))
 
             HStack(spacing: 6) {

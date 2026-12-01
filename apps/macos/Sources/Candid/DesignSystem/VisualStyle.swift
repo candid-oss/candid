@@ -3,13 +3,13 @@ import CandidLocalization
 import SwiftUI
 
 /// The window's overall look. Every style shares the same type, spacing, radii and components;
-/// only the backdrop and how panels separate from it change.
+/// only the backdrop and how surfaces separate from it change.
 enum VisualStyle: String, CaseIterable, Identifiable {
     /// Soft light pools that follow the content, under adjustable frosted glass.
     case ambient
     /// The desktop blurred behind the window, under one even tint.
     case frosted
-    /// One flat color; panels lift off it with a soft shadow.
+    /// The default: a quiet canvas with subtle separation between regions.
     case flat
 
     var id: String { rawValue }
@@ -20,14 +20,25 @@ enum VisualStyle: String, CaseIterable, Identifiable {
 
     static let key = "home.style"
 
-    /// Reads the stored style; the old 「无」 background (`plain`) becomes the flat style.
+    static let defaultStyle: VisualStyle = .flat
+
+    /// Honor an explicit style, then migrate earlier background choices without writing preferences.
+    static func stored(_ raw: String, legacyMode: String?, legacyAmbientTuned: Bool = false) -> VisualStyle {
+        if let explicit = VisualStyle(rawValue: raw) { return explicit }
+        switch legacyMode {
+        case "plain": return .flat
+        case "app", "aurora", "solid": return .ambient
+        default: return legacyAmbientTuned ? .ambient : defaultStyle
+        }
+    }
+
     static func stored(_ raw: String, mode: String) -> VisualStyle {
-        VisualStyle(rawValue: raw) ?? (mode == "plain" ? .flat : .ambient)
+        stored(raw, legacyMode: mode)
     }
 }
 
 private struct VisualStyleKey: EnvironmentKey {
-    static let defaultValue = VisualStyle.ambient
+    static let defaultValue = VisualStyle.defaultStyle
 }
 
 extension EnvironmentValues {
@@ -40,16 +51,20 @@ extension EnvironmentValues {
 extension Palette {
     /// Background of the flat style: a quiet neutral, or the user's color mixed in lightly.
     static func flatBackground(_ tint: Color?) -> Color {
-        let mixed = tint.map { NSColor($0) }
+        guard let tint else { return canvas }
+        let mixed = NSColor(tint)
+        let base = NSColor(canvas)
         return Color(nsColor: NSColor(name: nil) { appearance in
-            let base = appearance.isDark ? NSColor(white: 0.115, alpha: 1) : NSColor(white: 0.955, alpha: 1)
-            guard let mixed else { return base }
-            return base.blended(withFraction: appearance.isDark ? 0.14 : 0.1, of: mixed) ?? base
+            var result = base
+            appearance.performAsCurrentDrawingAppearance {
+                result = base.blended(withFraction: appearance.isDark ? 0.14 : 0.1, of: mixed) ?? base
+            }
+            return result
         })
     }
 
-    /// A panel raised off a flat background.
-    static let raised = Color(nsColor: NSColor(name: nil) { $0.isDark ? NSColor(white: 0.17, alpha: 1) : .white })
+    // Used by the existing floating hosts.
+    static let raised = floating
 }
 
 extension NSAppearance {
@@ -60,8 +75,7 @@ extension NSAppearance {
 struct WindowBackdrop: View {
     /// What the ambient style drifts toward (the current app on the timeline).
     let tint: Color
-    @AppStorage(VisualStyle.key) private var styleRaw = ""
-    @AppStorage(BackgroundStyleKey.mode) private var mode = "app"
+    @Environment(\.visualStyle) private var style
     @AppStorage(BackgroundStyleKey.styleTint) private var styleTint = ""
     @AppStorage(BackgroundStyleKey.frostTint) private var frostTint = 0.35
 
@@ -69,7 +83,7 @@ struct WindowBackdrop: View {
 
     var body: some View {
         Group {
-            switch VisualStyle.stored(styleRaw, mode: mode) {
+            switch style {
             case .ambient:
                 AmbientBackground(tint: tint)
             case .frosted:
@@ -83,7 +97,7 @@ struct WindowBackdrop: View {
         }
         .ignoresSafeArea()
         .accessibilityHidden(true)
-        .animation(Motion.ambient, value: styleRaw)
+        .animation(Motion.ambient, value: style)
     }
 }
 
@@ -106,9 +120,27 @@ extension View {
 }
 
 private struct StoredVisualStyle: ViewModifier {
-    @AppStorage(VisualStyle.key) private var styleRaw = ""
-    @AppStorage(BackgroundStyleKey.mode) private var mode = "app"
+    private var preference = VisualStylePreference()
+
     func body(content: Content) -> some View {
-        content.environment(\.visualStyle, VisualStyle.stored(styleRaw, mode: mode))
+        content.environment(\.visualStyle, preference.style)
+            .tint(Palette.accent)
+    }
+}
+
+/// Shared style selection for the window roots, appearance settings and specimen.
+struct VisualStylePreference: DynamicProperty {
+    @AppStorage(VisualStyle.key) private var raw = ""
+    @AppStorage(BackgroundStyleKey.mode) private var legacyMode: String?
+    @AppStorage(BackgroundStyleKey.intensity) private var intensity = 1.0
+    @AppStorage(BackgroundStyleKey.glass) private var glass = 0.55
+    @AppStorage(BackgroundStyleKey.flow) private var flow = false
+
+    var style: VisualStyle {
+        get {
+            VisualStyle.stored(raw, legacyMode: legacyMode,
+                               legacyAmbientTuned: intensity != 1 || glass != 0.55 || flow)
+        }
+        nonmutating set { raw = newValue.rawValue }
     }
 }

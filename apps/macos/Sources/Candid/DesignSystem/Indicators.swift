@@ -73,9 +73,18 @@ struct InlineMessage: View {
         Label {
             Text(text).typography(.secondary).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
         } icon: {
-            Image(systemName: kind == .note ? "info.circle" : "exclamationmark.circle").typography(.secondary, .semibold)
+            Image(systemName: symbol).typography(.secondary, .semibold)
+                .accessibilityHidden(true)
         }
         .foregroundStyle(kind == .error ? Palette.danger : kind == .warning ? Palette.warning : .secondary)
+    }
+
+    private var symbol: String {
+        switch kind {
+        case .error: "exclamationmark.circle"
+        case .warning: "exclamationmark.triangle"
+        case .note: "info.circle"
+        }
     }
 }
 
@@ -88,7 +97,8 @@ struct NoticeCapsule: View {
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: isError ? "exclamationmark.circle.fill" : "info.circle.fill")
-                .foregroundStyle(isError ? Palette.warning : Palette.accent)
+                .foregroundStyle(isError ? Palette.danger : Palette.accent)
+                .accessibilityHidden(true)
             Text(text).typography(.body).lineLimit(3).textSelection(.enabled)
             if let onClose {
                 Button(action: onClose) { Image(systemName: "xmark").typography(.caption, .bold) }
