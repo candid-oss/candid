@@ -5,9 +5,11 @@ use candid_store::fixtures::temp_root;
 use candid_store::memory_publication::{
     publish, recover, MemoryManifest, MemorySnapshot, VersionFile,
 };
+use candid_store::memory_rules::{ChangeNote, FinishMemoryRun, ObjectKey};
 use candid_store::{Result, TimelineError};
 use rusqlite::Connection;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
@@ -64,8 +66,7 @@ fn put(db: &Connection, key: &str, value: &impl Serialize) -> Result<()> {
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 struct Receipt {
-    attempt: i64,
-    note: Option<String>,
+    request_key: String,
     watermark: i64,
 }
 
@@ -79,7 +80,7 @@ enum Fault {
 
 const OLD: &str = "SYNTHETIC original [ref: obs:1]\n";
 const NEW: &str = "SYNTHETIC update [ref: obs:2]\n";
-const COMMENTS: &str = "SYNTHETIC notes changed [ref: obs:2]\n";
+const COMMENTS: &str = "SYNTHETIC notes changed [ref: obs:2]";
 
 fn finish(
     library: &Library,
@@ -90,10 +91,15 @@ fn finish(
     before_commit: impl FnOnce(),
 ) -> Result<Receipt> {
     let db = library.connect();
-    let note = document.map(|_| COMMENTS.to_string());
+    let request = FinishMemoryRun {
+        run_id: run_id.into(),
+        attempt,
+        change_note: document.map(|_| COMMENTS.to_string()),
+    };
+    let request_key = request.request_key()?;
     let receipt = publish(&library.0, &db, |tx, files| {
         if let Some(receipt) = get::<Option<Receipt>>(tx, run_id)? {
-            return if receipt.attempt == attempt && receipt.note == note {
+            return if receipt.request_key == request_key {
                 Ok(receipt)
             } else {
                 Err(TimelineError::Denied("conflicting_completion".into()))
@@ -108,9 +114,27 @@ fn finish(
         }
         let mut manifest: MemoryManifest = get(tx, "manifest")?;
         let watermark = current + 1;
-        if let Some(document) = document {
+        let changed = if document.is_some() {
+            BTreeSet::from([
+                ObjectKey::Entry("A2".into()),
+                ObjectKey::Thread("thread:fixture".into()),
+            ])
+        } else {
+            BTreeSet::new()
+        };
+        let note = request.note_for(&changed)?;
+        if let (Some(document), Some(statement)) = (document, note) {
             let entry = files.stage(document)?;
-            let change = files.stage(COMMENTS)?;
+            let change_note = ChangeNote {
+                // The fixture intentionally deduplicates identical note bytes between runs.
+                id: "change:fixture".into(),
+                at: 100,
+                changed,
+                statement: statement.into(),
+                run_id: "run:fixture".into(),
+                undoable: true,
+            };
+            let change = files.stage(&change_note.markdown()?)?;
             if fault == Fault::FilesPrepared {
                 return Err(TimelineError::SimulatedCrash);
             }
@@ -124,8 +148,7 @@ fn finish(
         }
         put(tx, "watermark", &watermark)?;
         let receipt = Receipt {
-            attempt,
-            note,
+            request_key,
             watermark,
         };
         put(tx, run_id, &Some(&receipt))?;
