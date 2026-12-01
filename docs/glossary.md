@@ -100,6 +100,10 @@
 | 记忆 | `memories` | 整合后的事实、偏好、判断、承诺、决定等，带状态和证据。条目抽取只写 `fact`，录音的决定写 `decision` | 记忆是大类，备忘是其中一种 | [整理层](specs/curation.md#derived) |
 | 承诺 | commitment | 我答应了别人或别人答应了我的事，要有明确表述才算 | 同一个词在两处存储，见[第 7 节](#inconsistent) | [固定流程](specs/workflows.md#commitments) |
 | 日程 / 提醒 | `kind=event`/`reminder` | 条目的另外两种，确认后经提案写进系统日历或提醒事项 | 和日历事件（`calendar.event`，原始事件） | [人物与条目](specs/people-items.md#item-states) |
+| 认识框架 | `docs/understanding.md` | Candid 认为一个人值得被认识的那些问题，每题标证据、深度、权威和读者（设计中） | 和理解层：理解层是现有的实体、人物、条目；认识框架规定要认识什么 | [认识框架](understanding.md) |
+| 线索 | thread | 跨天、跨来源的一件事，如一个项目或一件个人事务（设计中，未实现） | 和活动块：活动块是一段时间在做什么，线索是一件事的全过程 | [认识框架](understanding.md#downstream) |
+| 镜头 | lens | 用户提出的一个关于自己的问题，被编译成可持续运行的认识方法（设计中，未实现） | 和技能：镜头产出认识，技能产出一次回答或动作 | [认识框架 v1 计划](plans/understanding-v1.md#lens) |
+| 自述 | self-account | 用户自己说的目标、价值、纠正与边界，权威高于数据推断（设计中，未实现） | 和备忘：备忘是关于某人某事的事实，自述是关于你自己的陈述 | [认识框架](understanding.md#principles) |
 
 <a id="ai"></a>
 

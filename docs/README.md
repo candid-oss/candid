@@ -7,6 +7,7 @@ Start with the one-page documents, then go to the spec for the part you are chan
 | Document | Language | Topic |
 |---|---|---|
 | [Product](product.md) | 中文 | What Candid is, for whom, what it will not do, how we know it works |
+| [Understanding framework](understanding.md) | 中文 | What Candid tries to understand about a person, from which evidence, for which reader; what it never asks (draft) |
 | [Architecture](architecture.md) | 中文 | Processes and modules, data paths, dependency rules, extension seams, known debts |
 | [Engineering](engineering.md) | 中文 | Design principles, code rules, test order, recipes per kind of change, definition of done |
 | [Documentation standard](standard.md) | 中文 | Kinds of documents, required sections, status vocabulary, linking, versions |
@@ -26,6 +27,7 @@ Start with the one-page documents, then go to the spec for the part you are chan
 | 你想知道 | 读 |
 |---|---|
 | 这个产品要成为什么、不做什么、一个功能该不该做 | [产品定位](product.md) |
+| Candid 要认识一个人的哪些方面、看什么证据、给谁看、哪些不问 | [认识框架](understanding.md)（草稿） |
 | 系统有哪些进程和模块、数据怎么流、往哪里扩展、欠着什么 | [架构总图](architecture.md) |
 | 代码怎么写、测试怎么跑、各类改动怎么做、什么算完成 | [工程规范](engineering.md) |
 | 一个词在这个项目里指什么 | [术语表](glossary.md) |
@@ -52,6 +54,11 @@ Start with the one-page documents, then go to the spec for the part you are chan
 
 | 计划 | 内容 |
 |---|---|
+| [重定规格总规划 v2](plans/respec-v2.md) | 统领下面三份：四块问题（AI 职责、记忆、功能、改造）、接缝约定、阶段与并行的工作流说明 |
+| [重定规格：接缝约定](plans/respec-seams.md) | 并行工作的共同约定：交接的对象、读写接口、冷启动状态、读者范围、名字对照 |
+| [产品重塑 v1](plans/product-reshape-v1.md) | 默认界面只放主线；现有页面、设置、入口逐项的留、藏、删、并清单 |
+| [工作链路闭环 v1](plans/pipeline-loop-v1.md) | 启动、频次、积累、断了怎么补、清理，每一环闭环 |
+| [认识框架 v1](plans/understanding-v1.md) | 定认识框架，做基本盘与「给 AI 的关于我」的实验；收着讨论过、待定的方案 |
 | [数据层对照实验](plans/data-layer-lab.md) | 在真实数据副本上对比截图读取与整条数据层的效果 |
 | [功耗 v1](plans/power-v1.md) | 后台工作何时允许花电：一个开关、一处决定、不轮询、有账；代码已合并，待真实使用核对 |
 | [AI 功能 v1](plans/ai-v1-plan.md) | 搬迁对照页：内容已迁入规格、版本记录和待办 |

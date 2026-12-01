@@ -7,6 +7,7 @@ Candid 是本地优先的 macOS 采集与上下文底座。仓库的主人只做
 | 读什么 | 为了知道 |
 |---|---|
 | [产品定位](docs/product.md) | 这个改动该不该做 |
+| [认识框架](docs/understanding.md)（草稿） | Candid 要认识用户的什么、看什么证据、给谁看、哪些问题不问 |
 | [架构总图](docs/architecture.md) | 代码该放哪一块，往哪个接缝扩展 |
 | [工程规范](docs/engineering.md) | 设计原则、代码规范、测试秩序、完成的定义 |
 | [契约清单](docs/contracts/README.md) | 哪些东西不能悄悄改 |
