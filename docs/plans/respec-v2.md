@@ -393,9 +393,9 @@ I1a（块）、I1b（事、观察与认识）、I2（AI 任务与运行时）、
 
 | 卡片 | 分支 | 状态 |
 |---|---|---|
-| D1 记忆设计 | `codex/memory-design` | 进行中 |
-| D2 界面设计 | `codex/surfaces-design` | 进行中 |
-| D3 AI 任务设计 | `codex/ai-tasks-design` | 进行中 |
+| D1 记忆设计 | `codex/memory-design` | [设计稿](memory-design.md)已合并，待审稿 |
+| D2 界面设计 | `codex/surfaces-design` | [设计稿](surfaces-design.md)已合并，待审稿 |
+| D3 AI 任务设计 | `codex/ai-tasks-design` | [设计稿](ai-tasks-design.md)已合并，待审稿 |
 | E1 链路稳健性 | `codex/pipeline-robust` | 进行中 |
 | E2 云端基线 | `codex/cloud-baseline` | 进行中，E7 合并后再做缓存重放 |
 | E3 设置与引导 | `codex/settings-onboarding` | 进行中，项目文件夹入口等 E5 合并 |
@@ -405,7 +405,7 @@ I1a（块）、I1b（事、观察与认识）、I2（AI 任务与运行时）、
 | E7 数据准确性 | `codex/data-accuracy` | 进行中 |
 | E8 日历接通 | `codex/calendar` | 进行中 |
 | E9 保留与清理 | `codex/retention` | 进行中 |
-| C1 设计交叉核对 | `codex/design-review` | 等 D1、D2、D3 提交 |
+| C1 设计交叉核对 | `codex/design-review` | 进行中 |
 
 <a id="decisions"></a>
 
