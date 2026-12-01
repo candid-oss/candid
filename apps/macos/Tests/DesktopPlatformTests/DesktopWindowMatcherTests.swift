@@ -31,6 +31,14 @@ struct DesktopWindowMatcherTests {
         }
     }
 
+    @Test func ownCaptureIdentityExcludesOnlyThisProcessOrBundle() {
+        let ownBundle = "example.candid.Synthetic"
+        #expect(DesktopCaptureProvider.isOwnApplication(42, nil, ownPID: 42, ownBundleID: ownBundle))
+        #expect(DesktopCaptureProvider.isOwnApplication(43, ownBundle, ownPID: 42, ownBundleID: ownBundle))
+        #expect(!DesktopCaptureProvider.isOwnApplication(43, "example.editor", ownPID: 42, ownBundleID: ownBundle))
+        #expect(!DesktopCaptureProvider.isOwnApplication(43, nil, ownPID: 42, ownBundleID: nil))
+    }
+
     @Test func uniqueWindowMatchesPIDTitleAndBounds() throws {
         let candidates = [
             DesktopWindowCandidate(id: 1, pid: 11, title: "Synthetic document", frame: frame),

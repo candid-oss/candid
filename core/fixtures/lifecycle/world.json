@@ -39,13 +39,13 @@
      "text": [{"field": "transcript", "content": "好，那评审会还是周四下午三点。"}]},
 
     {"day": 3, "at": "09:10", "source_key": "d3-mail-1", "kind": "mail.message", "actor": "other", "app_name": "邮件", "title": "Q4 报价确认", "thread_key": "t-quote",
-     "payload": {"from": {"name": "张三", "address": "zhangsan@example.com"}, "direction": "in", "level": "important"},
+     "payload": {"from": {"name": "张三", "address": "zhangsan@example.com"}, "direction": "in", "level": "normal"},
      "text": [{"field": "subject", "content": "Q4 报价确认"}, {"field": "body", "content": "报价单已更新到 v3，请在周五（11 月 27 日）前确认，确认后我安排签合同。"}, {"field": "quoted", "content": "> 上一版报价单"}]},
     {"day": 3, "at": "09:40", "source_key": "d3-mail-2", "kind": "mail.message", "actor": "self", "app_name": "邮件", "title": "Q4 报价确认", "thread_key": "t-quote",
      "payload": {"from": {"name": "我"}, "direction": "out"},
      "text": [{"field": "subject", "content": "Re: Q4 报价确认"}, {"field": "body", "content": "收到，我周四评审会后回复你。"}]},
     {"day": 3, "at": "10:15", "source_key": "d3-mail-3", "kind": "mail.message", "actor": "other", "app_name": "邮件", "title": "本周技术周刊",
-     "payload": {"from": {"name": "技术周刊", "address": "news@example.org"}, "direction": "in"},
+     "payload": {"from": {"name": "技术周刊", "address": "news@example.org"}, "direction": "in", "level": "normal", "list": true},
      "text": [{"field": "subject", "content": "本周技术周刊"}, {"field": "body", "content": "本期内容：向量数据库选型、Rust 异步运行时对比。"}]},
 
     {"day": 3, "at": "15:00", "source_key": "d3-ai-1", "kind": "ai.prompt",

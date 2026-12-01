@@ -239,7 +239,7 @@ AI agent 会话（引用型）见 [AI 会话连接器](agent-transcripts.md)，�
 |---|---|
 | 忽略（`ignore`） | 不入库 |
 | 只存元数据（`metadata`） | 时间线上可见（如发件人、主题、时间、线程、在来源里的位置），正文不存，打开时从来源现读 |
-| 普通（`normal`） | 正文入库，可全文检索，不做抽取 |
+| 普通（`normal`） | 正文入库，可全文检索，符合[条目抽取](people-items.md#item-extract)条件时可参与抽取 |
 | 重点（`important`） | 进入抽取和汇总（见[整理层](curation.md)） |
 
 定级按顺序分四层，设计上所有连接器共用；当前只有邮件实现了（`mail/config.rs` 的 `decide`）：

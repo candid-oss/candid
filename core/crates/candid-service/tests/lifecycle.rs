@@ -128,7 +128,7 @@ fn lifecycle_three_days_through_the_real_worker() {
     assert_eq!(person["auto_merged"].as_array().map(Vec::len), Some(2), "{person}");
     assert!(s.people_candidate_list().unwrap()["candidates"].as_array().unwrap().is_empty());
 
-    // 6. Items: the chat, the meeting and the important mail were extracted; the newsletter and the AI session not.
+    // 6. The chat, meeting and ordinary incoming mail trigger extraction. The newsletter and AI session do not.
     let extracted: Vec<String> = calls.iter().filter(|c| c["step"] == "items").map(|c| c["conversation"].as_str().unwrap_or("").to_string()).collect();
     assert_eq!(steps("items"), 3, "{extracted:?}");
     let items = texts("SELECT kind||'|'||owner||'|'||title FROM items ORDER BY title");

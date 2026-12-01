@@ -19,7 +19,7 @@
 //! (last message seq backfilled) and `people.state/1` (fingerprint of everything a full recompute depends on).
 
 use crate::db::{int, opt_text, placeholders, text, RowExt, P};
-use crate::screen_excerpt::chat_title;
+use crate::screen_excerpt::{chat_has_member_count, chat_title};
 use crate::{uuid_v7, Result, TimelineError, TimelineStore};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -381,8 +381,9 @@ impl TimelineStore {
         Ok(chats
             .into_iter()
             .filter(|(c, r)| {
-                let title = normalize(&chat_title(r.title.as_deref().unwrap_or("")));
-                senders.get(*c).is_some_and(|s| s.len() >= 2 || s.iter().any(|n| *n != title))
+                let header = r.title.as_deref().unwrap_or("");
+                let title = normalize(&chat_title(header));
+                chat_has_member_count(r.app.as_deref().unwrap_or(""), header) || senders.get(*c).is_some_and(|s| s.len() >= 2 || s.iter().any(|n| *n != title))
             })
             .map(|(c, _)| c.to_string())
             .collect())
