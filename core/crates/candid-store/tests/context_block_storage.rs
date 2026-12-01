@@ -141,6 +141,24 @@ fn stored_blocks_recut_and_revalidate_on_delete_policy_change_and_every_page() {
     assert_eq!(query(store, &fx.client), current[..1]);
     let cleared=store.raw_db().scalar("SELECT COUNT(*) FROM block_revisions WHERE invalidated_ms IS NOT NULL AND (draft_json IS NOT NULL OR reading_json IS NOT NULL)",&[]).unwrap();
     assert_eq!(cleared, 0);
+
+    store
+        .update_policy(&mail, &SourcePolicy::default())
+        .unwrap();
+    store.refresh_context_blocks(day).unwrap();
+    let visible = query(store, &fx.client);
+    let restored = visible.last().unwrap();
+    assert_eq!(restored["sources"], json!(["mail"]));
+    store.set_source_status(&mail, "revoked", None).unwrap();
+    assert_eq!(query(store, &fx.client), visible[..1]);
+    assert!(store
+        .context_block_event_ids(
+            restored["id"].as_str().unwrap(),
+            restored["revision"].as_i64().unwrap(),
+            &fx.client
+        )
+        .unwrap()
+        .is_none());
 }
 
 #[test]
