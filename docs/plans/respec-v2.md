@@ -435,16 +435,16 @@ C 阶段（并行实现）
 
 | 卡片 | 分支 | 状态 |
 |---|---|---|
-| D1 记忆设计 | `codex/memory-design` | [设计稿](memory-design.md)已合并，待审稿 |
-| D2 界面设计 | `codex/surfaces-design` | [设计稿](surfaces-design.md)已合并，待审稿 |
-| D3 AI 任务设计 | `codex/ai-tasks-design` | [设计稿](ai-tasks-design.md)已合并，待审稿 |
+| D1 记忆设计 | `codex/memory-design` | [设计稿](memory-design.md)已合并，已纳入 C1 |
+| D2 界面设计 | `codex/surfaces-design` | [设计稿](surfaces-design.md)已合并，已纳入 C1 |
+| D3 AI 任务设计 | `codex/ai-tasks-design` | [设计稿](ai-tasks-design.md)已合并，已纳入 C1 |
 | E1 链路稳健性 | `codex/pipeline-robust` | 已合并，Rust 与契约检查通过，设置接线由 E3 完成 |
 | E2 云端基线 | `codex/cloud-baseline` | 进行中，E7 合并后再做缓存重放 |
 | E3 设置与引导 | `codex/settings-onboarding` | 已合并。项目文件夹、金额上限、链路账和日历接线已复验，完整回填等 C 阶段 |
 | E4 主窗口与入口 | `codex/home-entries` | 已合并，构建、Swift 与中文浅色和英文深色演示通过 |
 | E5 项目文件夹 | `codex/project-folders` | 已合并至表结构 v14，主分支复验通过，设置接线由 E3 完成 |
-| E6 AI 对话存储 | `codex/ai-chats-core` | E5 已合并，开始正式迁移 |
-| E7 数据准确性 | `codex/data-accuracy` | 进行中 |
+| E6 AI 对话存储 | `codex/ai-chats-core` | v15 已交付候选，等待主分支复验 |
+| E7 数据准确性 | `codex/data-accuracy` | 已合并，缓存对照和主分支检查通过，演示验收中 |
 | E8 日历接通 | `codex/calendar` | 已合并，Rust、Swift、合成入库和隔离菜单验收通过 |
 | E9 保留与清理 | `codex/retention` | 进行中 |
 | C1 设计交叉核对 | `codex/design-review` | [报告](design-review.md)已合并，接缝 v2 已定 |
@@ -457,10 +457,6 @@ C 阶段（并行实现）
 
 <a id="decisions"></a>
 
-## 9. 等主人决定
+## 9. 整体验收
 
-| 问题 | 建议 |
-|---|---|
-| 先把本分支合并进主分支，让 Codex 看得到这些文档 | 派活前合并 |
-| A 阶段一次派几张卡片 | 设计三张加工程九张可以同时派；表结构排队的 E5、E6 照第 5 节的顺序 |
-| E2 需要在真实数据副本的模型配置里放硅基流动的密钥 | 由主人放，agent 不经手 |
+主人授权主会话先定待定事项和合并顺序。决定写入[决定流水](../decisions/log.md)和[接缝 v2](respec-seams.md)。主会话按[合并与界面验收](#integration)完成各卡检查，汇总真实副本成绩、未覆盖条件和整合后的界面截图，再交主人验收。
