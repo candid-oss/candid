@@ -6,8 +6,7 @@ import SwiftUI
 /// Development reference only; reachable with `--design-specimen` or `page specimen` in the self-test copy.
 struct DesignSpecimenView: View {
     /// Self-test only: `specimen <section>` scrolls to a section, `style <ambient|frosted|flat>` switches the style.
-    @AppStorage(VisualStyle.key) private var styleRaw = ""
-    @AppStorage(BackgroundStyleKey.mode) private var mode = "app"
+    private var appearance = VisualStylePreference()
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -17,7 +16,7 @@ struct DesignSpecimenView: View {
                         Text(L("设计样张")).typography(.title)
                         Spacer()
                         CapsuleChoice(options: VisualStyle.allCases.map { ($0, $0.title) },
-                                      selection: Binding(get: { VisualStyle.stored(styleRaw, mode: mode) }, set: { styleRaw = $0.rawValue }))
+                                      selection: Binding(get: { appearance.style }, set: { appearance.style = $0 }))
                     }
                     .id("top")
                     HStack(alignment: .top, spacing: Space.xxl) {
@@ -50,7 +49,9 @@ struct DesignSpecimenView: View {
             .onReceive(NotificationCenter.default.publisher(for: QASnapshot.command)) { note in
                 guard let line = note.object as? String else { return }
                 if line.hasPrefix("specimen ") { proxy.scrollTo(String(line.dropFirst(9)), anchor: .top) }
-                if line.hasPrefix("style ") { styleRaw = String(line.dropFirst(6)) }
+                if line.hasPrefix("style "), let style = VisualStyle(rawValue: String(line.dropFirst(6))) {
+                    appearance.style = style
+                }
             }
         }
     }
@@ -120,11 +121,11 @@ private struct SpecimenTypeSection: View {
 
 private struct SpecimenColorSection: View {
     var body: some View {
-        SpecimenSection(title: L("颜色"), rule: L("颜色只表达含义：交互、去向、状态、AI。装饰交给背景和应用色。")) {
+        SpecimenSection(title: L("颜色"), rule: L("普通控件用中性色。去向、状态和内容保留各自的颜色。")) {
             VStack(alignment: .leading, spacing: Space.l) {
                 VStack(alignment: .leading, spacing: Space.s) {
-                    Text(L("交互色：跟随系统强调色")).typography(.secondary, .semibold).foregroundStyle(.secondary)
-                    AccentSample(color: Palette.accent)
+                    Text(L("中性交互")).typography(.secondary, .semibold).foregroundStyle(.secondary)
+                    AccentSample()
                 }
                 VStack(alignment: .leading, spacing: Space.s) {
                     Text(L("状态与去向")).typography(.secondary, .semibold).foregroundStyle(.secondary)
@@ -142,7 +143,7 @@ private struct SpecimenColorSection: View {
                     Text(L("AI 与应用")).typography(.secondary, .semibold).foregroundStyle(.secondary)
                     HStack(spacing: Space.s) {
                         Capsule().fill(Palette.ai).frame(width: 120, height: 10)
-                        Text(L("只标记 AI 生成的内容和 AI 页")).typography(.secondary).foregroundStyle(.secondary)
+                        Text(L("标记 AI 生成的内容")).typography(.secondary).foregroundStyle(.secondary)
                     }
                     HStack(spacing: Space.m) {
                         ForEach([("com.apple.Safari", "Safari"), ("com.apple.Notes", L("备忘录")), ("com.apple.mail", L("邮件")),
@@ -158,16 +159,11 @@ private struct SpecimenColorSection: View {
 
 /// The interaction color on a primary button, an "edited" tag and a switch.
 private struct AccentSample: View {
-    let color: Color
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.xs) {
-            HStack(spacing: Space.xs) {
-                Text(L("保存")).typography(.body, .semibold).foregroundStyle(.white)
-                    .padding(.horizontal, 14).frame(height: ControlHeight.button).background(Capsule().fill(color))
-                Text(L("已修改")).typography(.caption, .semibold).foregroundStyle(color)
-                    .padding(.horizontal, 7).padding(.vertical, 2).background(Capsule().fill(color.opacity(0.13)))
-                Toggle("", isOn: .constant(true)).toggleStyle(.switch).labelsHidden().controlSize(.mini).tint(color)
-            }
+        HStack(spacing: Space.xs) {
+            PrimaryButton(title: L("保存")) {}
+            StateTag(isDefault: false)
+            Toggle("", isOn: .constant(true)).toggleStyle(.switch).labelsHidden().controlSize(.mini)
         }
     }
 }
@@ -184,10 +180,8 @@ private struct Swatch: View {
 }
 
 private struct SpecimenSurfaceSection: View {
-    @ViewState private var hovering = false
-
     var body: some View {
-        SpecimenSection(title: L("表面与圆角"), rule: L("层次靠底色深浅，不靠边框。窗口毛玻璃之上最多再叠一层；只有选中和聚焦才描边。")) {
+        SpecimenSection(title: L("表面与圆角"), rule: L("分组靠留白，选中加底色和字重。字段有细边，聚焦时加深。")) {
             VStack(alignment: .leading, spacing: Space.l) {
                 HStack(spacing: Space.s) {
                     ForEach(Surface.allCases, id: \.self) { level in
@@ -207,13 +201,13 @@ private struct SpecimenSurfaceSection: View {
                             }
                         }
                         .padding(Space.s).floatingSurface()
-                        TokenLabel(text: "floating · material")
+                        TokenLabel(text: "floatingSurface")
                     }
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(L("选中的选项")).typography(.body, .medium).padding(.horizontal, Space.s).frame(height: 40)
-                            .background(RoundedRectangle(cornerRadius: Radius.medium, style: .continuous).fill(Surface.hover.color))
-                            .selectionEdge(true)
-                        TokenLabel(text: "selection edge")
+                        Text(L("选中的选项")).typography(.body, .semibold).padding(.horizontal, Space.s)
+                            .frame(height: ControlHeight.field)
+                            .background(Surface.selected.color, in: RoundedRectangle(cornerRadius: Radius.small))
+                        TokenLabel(text: "selected")
                     }
                 }
                 HStack(alignment: .bottom, spacing: Space.m) {
@@ -230,7 +224,7 @@ private struct SpecimenSurfaceSection: View {
                 }
                 VStack(alignment: .leading, spacing: 6) {
                     HairlineDivider().frame(width: 200)
-                    TokenLabel(text: L("hairline 0.5 · 只分隔行"))
+                    TokenLabel(text: L("细线分隔相连的行"))
                 }
             }
         }
@@ -239,9 +233,9 @@ private struct SpecimenSurfaceSection: View {
 
 private struct SpecimenSpacingSection: View {
     var body: some View {
-        SpecimenSection(title: L("间距"), rule: L("4 的倍数。行内 8，行与行 12，组与组 24，页面左右 28。")) {
+        SpecimenSection(title: L("间距"), rule: L("行内间距紧凑，组间留白，页面两侧留出边距。")) {
             VStack(alignment: .leading, spacing: 6) {
-                ForEach(Space.all, id: \.0) { name, value in
+                ForEach(Space.all + [("row", Space.row), ("page", Space.page)], id: \.0) { name, value in
                     HStack(spacing: Space.s) {
                         Capsule().fill(Palette.accent.opacity(0.35)).frame(width: value, height: 10)
                         TokenLabel(text: "\(name) \(Int(value))")
@@ -285,7 +279,7 @@ private struct SpecimenButtonSection: View {
                 HStack(spacing: 6) {
                     PrimaryButton(title: L("保存")) {}
                     QuietButton(title: L("取消")) {}
-                    QuietButton(title: L("恢复默认")) {}.disabled(true).opacity(0.4)
+                    PrimaryButton(title: L("不可用")) {}.disabled(true)
                     Spacer()
                     ConfirmButton(title: L("删除来源"), confirmTitle: L("确认删除")) {}
                 }
@@ -361,7 +355,7 @@ private struct SpecimenFieldSection: View {
     @ViewState private var prompt = PromptCatalog.defaultPrompt("summary")
 
     var body: some View {
-        SpecimenSection(title: L("输入"), rule: L("字段是淡底，没有边框；标题在上方。地址和代码用等宽字。长文本在原地展开编辑。")) {
+        SpecimenSection(title: L("输入"), rule: L("字段有细边，聚焦时加深。地址和代码用等宽字。")) {
             VStack(alignment: .leading, spacing: Space.m) {
                 HStack(spacing: Space.s) {
                     QuietField(title: L("地址"), text: $url, mono: true)

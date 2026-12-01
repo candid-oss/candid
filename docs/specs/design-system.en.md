@@ -20,8 +20,8 @@ This document defines the interface design logic and usage rules of the Candid M
 
 ## 2. Design logic
 
-1. **One window.** All pages float on the same background. There are no sidebar blocks or top-bar blocks, and no stacked cards to mark off regions.
-2. **Hierarchy comes from background shade and spacing.** At most one more layer of panel sits on the window background. To separate content, use spacing first, then thin dividers, and a light background shade last. Only selection and focus get an outline.
+1. **One window.** The toolbar and content share a canvas. In the solid style, the Settings sidebar uses a nearby shade and one fine edge.
+2. **Hierarchy comes from background shade and spacing.** Leave space between groups and use fine lines between related rows. Selection uses neutral fill and weight. Fields and floating panels have a fine edge. Keyboard focus has its own outline.
 3. **Expand in place.** Adding, editing, confirming and prompt editing all expand under the row that triggers them. A dialog appears only when the system must take over: permission requests, file picking, the color panel.
 4. **One title per page.** A page has only one title-level heading. Under a section heading there is no description by default. A description appears only once, where it affects a decision.
 5. **One primary action per region.** A region has at most one solid button. The other actions are quiet buttons.
@@ -32,16 +32,16 @@ This document defines the interface design logic and usage rules of the Candid M
 
 ## 3. Styles
 
-The three styles share all parameters and components. They differ only in the background and in "how a panel is set apart from the background".
+New settings use a neutral solid style that follows system appearance. Saved styles, tints, and light or dark choices carry forward. The earlier plain background maps to solid. The earlier app, aurora, custom color, and adjusted ambient settings still use Ambient. The three styles share controls and typography.
 
 | Style | Background | How a panel is set apart from the background | Floating panel |
 |---|---|---|---|
 | Ambient (氛围) | Soft light that changes color with content, with an adjustable frosted-glass layer on top | Light background shade | System material |
 | Frosted glass (毛玻璃) | The desktop behind the window is blurred, with an even tint on top (neutral or chosen) | Light background shade | System material |
-| Solid (纯色) | One flat color (neutral, or with a chosen color mixed in lightly) | White panel (a lightened gray in dark mode) with a soft shadow. A panel inside a panel uses a light background shade and does not raise a second layer. | Solid panel with shadow |
+| Solid (纯色) | White in light mode and dark gray in dark mode, with an optional tint | Spacing and neutral fill. The Settings sidebar uses a nearby shade. | Solid panel with a fine edge |
 
 - The style is saved in user settings and passed to all components through an environment value. Components choose how to draw themselves from the style. Pages do not check the style.
-- When a new component needs a "panel feel", use `panelSurface`. When it floats above content, use `floatingSurface`. Do not draw a white background or a material directly.
+- Use `panelSurface` for inline panels, `floatingSurface` for floating panels and `sidebarSurface` for a neighboring navigation column.
 
 <a id="type"></a>
 
@@ -68,26 +68,26 @@ Seven levels, from large to small: display, title, section, headline, body, seco
 
 ## 5. Color
 
-Color only carries meaning. Decoration is left to the background and the app's own colors.
+Ordinary controls use neutral colors that adapt to light and dark mode. Sources, content and attention states keep their semantic colors.
 
 | Meaning | Use |
 |---|---|
-| Interactive color | Primary button, selection outline, focus glow, and labels such as "Modified" that show a user change. Follows the system accent color. There is no separate brand color. |
+| Interaction | Primary buttons use high-contrast neutral colors. Selection uses neutral fill and weight. Custom fields and keyboard navigation in the date picker use a visible focus outline. |
 | Done, warning, error | Used only on status dots and in-place hints. |
 | Recording | Only for capture in progress. Not used for emphasis, except for dangerous actions such as delete. |
 | Destination | Three kinds: on this device, self-hosted, cloud. Each has a fixed color, shown only on destination labels and the matching icons. |
-| AI gradient | Marks AI-generated content and related actions. Not used on ordinary controls. |
+| AI gradient | Marks the origin of AI-generated content. |
 | App color | Extracted from the app icon and used in the timeline and for episodes. The same app always gets the same color. (Unverified: the extraction logic is not inside `DesignSystem/`.) |
 
 <a id="surfaces"></a>
 
 ## 6. Surfaces, corner radii and spacing
 
-- **Four background shades**: wash (panels expanded in place), fill (fields and idle options), hover (hovering), selected (selected, pressed). All are low-opacity versions of the main text color, so they work in both light and dark mode.
-- **Thin dividers** only separate list rows. Groups are separated by spacing.
+- **Four background shades**: wash (panels expanded in place), fill (idle options), hover (hovering), selected (selected, pressed). All are low-opacity versions of the main text color, so they work in both light and dark mode.
+- **Fine edges** separate the sidebar and content, related rows, and fields and their surroundings. Use space between groups.
 - **Four corner radius levels**: small (fields, in-row thumbnails), medium (option cards, edit boxes), large (expanded panels, floating cards), card (media cards, large previews). Anything fully rounded at both ends uses a capsule shape. All corners are continuous curves.
 - **Three control heights**: chip (labels, small capsules), button (options, quiet buttons, primary buttons), field (fields, round buttons in the top bar). This keeps controls in one row aligned.
-- **Spacing** is in multiples of 4: xs between elements in a row, row between rows, l between groups, page for the left and right page margins.
+- **Spacing** uses shared values. Use xs within rows, row between rows, l between groups, and page for margins. Settings labels align on the left and the controls in a group share a trailing edge.
 - Scrolling content fades out before the top bar (`fadesUnderChrome`) and must not pass under the navigation text.
 
 <a id="components"></a>
@@ -114,10 +114,10 @@ Color only carries meaning. Decoration is left to the background and the app's o
 | Several independent switches on the same object | `ToggleChip` (such as an app's screenshot, text, exclude) | A row of checkboxes or switches |
 | Integer stepping | `StepperControl`: value text plus a small stepper | A stepper alone with no visible value |
 | One setting | `SettingRow`: title on the left (add one sentence if there are consequences), control on the right | System grouped `Form`, `LabeledContent` |
-| Settings pages and groups | `SettingsPage` (one section-level title), `SettingsGroup` (headline-level group name, can carry an action on the right) | System `Section` |
+| Settings pages and groups | `SettingsPage` (page title), `SettingsGroup` (muted heading, with an optional action on the right) | System `Section` |
 | Rarely used advanced items | `FoldRow`, expands in place | `DisclosureGroup` |
-| Text input | `QuietField`, title on top | Bordered text box |
-| In-page search | `SearchField` | Bordered text box |
+| Text input | `QuietField` with a title above and a fine edge | A field styled by the page |
+| In-page search | `SearchField` with the shared field focus outline | A search field styled by the page |
 | Long text, prompts | `PromptEditor`, inside an `InlinePanel` | Editing in a dialog |
 | Content expanded under a row | `InlinePanel` | sheet, popover |
 | Dropdown content of a top-bar button | popover, using only components from this table inside | Hand-drawn floating layers |
@@ -159,7 +159,7 @@ Color only carries meaning. Decoration is left to the background and the app's o
 
 - Icon buttons all have an accessibility label. Purely decorative elements are hidden.
 - Selected state adds `isSelected`. A combined row is merged into one accessibility element.
-- Contrast between text and background must be readable in all three styles, in light and dark mode. Check the specimen page at acceptance.
+- Text, primary actions, selection and keyboard focus stay readable across all three styles. Review the specimen and mock windows in light and dark mode, in Chinese and English, and at the minimum window size. Recording, warnings and errors also use an icon or text.
 
 <a id="checks"></a>
 
@@ -215,6 +215,10 @@ Click the menu bar icon to toggle the panel. It shows capture status and active 
 
 Only Open Floating Ball (⌥Space) and Help Me Write (⇧⌘J) have global shortcuts by default. When the persistent ball is off, the shortcut opens it and its composer temporarily. Both disappear when the panel closes. Voice input starts from the ball. Run Mark This Moment, Capture Region, and Capture Allowed Window from the shortcut controls in Settings.
 
+The collapsed floating control uses the same Candid mark as the menu bar. Its outline state marks something that needs attention, and its recording state marks active capture. The mark stays still at rest. Dragging to either edge docks the control with its full hit area inside the screen. The panel opens inward, aligns near the top of the control and scrolls its lower content when needed.
+
+The input is the main area in the expanded panel. The header shows recording status, start or pause, More and Close. More contains audio recording, Search, Note, Help me write and floating settings. The microphone in the input starts dictation, as does holding the floating control. Listening shows a waveform and text, transcription shows progress, errors appear next to the input and recognized text becomes an editable draft. Send and Close support the keyboard. Closing keeps the draft.
+
 <a id="list-detail"></a>
 
 ## 13. List-plus-detail pages
@@ -234,10 +238,11 @@ Recording uses the same timeline-sync switch for Calendar and Reminders as the g
 | File | Responsible for |
 |---|---|
 | `Tokens.swift` | `TypeScale`, `Space`, `Radius`, `ControlHeight`, `Surface`, `Palette` — sections 4, 5, 6 |
-| `VisualStyle.swift` | The three styles (Ambient, Frosted glass, Solid), the environment value, `WindowBackdrop`, `BehindWindowBlur` — section 3 |
+| `VisualStyle.swift` | The three styles, saved appearance choices, the environment value, `WindowBackdrop`, `BehindWindowBlur` — section 3 |
 | `Surfaces.swift` | Panel and floating surfaces, `fadesUnderChrome`, `InlinePanel` and the settings page components (`SettingsPage`, `SettingsGroup`, `SettingRow`, `FoldRow`, `SectionHeader`) — sections 3, 6, 7 |
 | `Controls.swift` | The button, menu, choice, field and stepper components in the table of section 7 (`PrimaryButton` through `IconChipButton`, except `SwitchRow`) |
 | `Indicators.swift` | Labels, status dots, hints and confirmation bars, source and usage indicators — sections 7, 8 |
+| `FieldSurface.swift` | Fine edges and focus outlines for fields and editors. See [Surfaces](#surfaces). |
 | `Motion.swift` | The named animations spring, snappy, bouncy, magnify, ambient, and the `enter` and `unfold` transitions — section 9 |
 
 Listed as components in this document but not inside `DesignSystem/`: `SwitchRow` (`Views/Desktop/DesktopSettingsView.swift`), `PromptEditor` (`Views/Home/PromptEditor.swift`), `PresetTile` (`Views/Home/ModelSourcesView.swift`), `DateJumperView` (`Views/Home/DateJumper.swift`). These four do not match "Components first" (point 7 of section 2) and have not yet been moved into `DesignSystem/`.
@@ -248,6 +253,7 @@ Listed as components in this document but not inside `DesignSystem/`: `SwitchRow
 | Style check (section 11) | `script/check_style.sh`, called first by `script/test.sh` | The script itself |
 | UI text localization | `script/localize_sources.py`: `--check` checks that every literal containing Chinese is wrapped in `L(...)` and has an English entry; English is in `Resources/Localizable.en.json` | `test.sh` calls `--check`; `Tests/CandidLocalizationTests` |
 | Timeline geometry (section 12) | `Views/Home/TimelineLaneLayout.swift` | `Tests/DesktopSessionTests/TimelineLaneLayoutTests.swift` |
+| Floating panel layout and docking | `FloatingBall.swift`, `FloatingControl.swift`, `FloatingPanelPlacement.swift` | `Tests/DesktopSessionTests/FloatingPanelPlacementTests.swift` and mock window review |
 | Menu bar panel (section 12.2) | `StatusItemController` in `CandidApp.swift` | None (unverified) |
 
 How the rules of `check_style.sh` map to this document (it scans only `Sources/Candid/`, excluding `DesignSystem/` and lines with `// style-exempt:`):

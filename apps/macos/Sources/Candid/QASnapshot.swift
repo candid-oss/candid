@@ -4,6 +4,7 @@ import Foundation
 /// QA only, enabled by `--qa-snapshot-dir DIR`. Views handle navigation such as `page today`, `page review`,
 /// `page about-me`, `page review-media`, and `settings data`. The `shot NAME`, `ballshot NAME`, and
 /// `menushot NAME` commands render app-owned views to DIR/NAME.png without screen recording permission.
+/// Mock launches can resize the main window and send it Tab or Return for focus checks.
 @MainActor enum QASnapshot {
     static let command = Notification.Name("Candid.qaCommand")
     /// A QA instance renders while hidden; it must not pause timeline loading.
@@ -42,7 +43,7 @@ import Foundation
                     }
                 } else {
                     if line.hasPrefix("settings ") { settingsRoute = String(line.dropFirst(9)) }
-                    NotificationCenter.default.post(name: command, object: line)
+                    if !handleMockWindow(line) { NotificationCenter.default.post(name: command, object: line) }
                     // Let SwiftUI commit the navigation before a following screenshot in the same request.
                     try? await Task.sleep(for: .milliseconds(400))
                 }
@@ -50,8 +51,35 @@ import Foundation
         }
     }
 
+    private static var mainWindow: NSWindow? {
+        NSApp.windows.first { $0.isVisible && $0.identifier?.rawValue.hasPrefix("desktop") == true }
+    }
+
+    private static func handleMockWindow(_ line: String) -> Bool {
+        guard ProcessInfo.processInfo.arguments.contains("--mock"), let window = mainWindow else { return false }
+        let key: (characters: String, code: UInt16)
+        switch line {
+        case "size minimum":
+            window.setContentSize(window.contentMinSize)
+            return true
+        case "key tab": key = ("\t", 48)
+        case "key return": key = ("\r", 36)
+        default: return false
+        }
+        sendKey(characters: key.characters, code: key.code, to: window)
+        return true
+    }
+
+    static func sendKey(characters: String, code: UInt16, to window: NSWindow) {
+        if let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                        windowNumber: window.windowNumber, context: nil, characters: characters,
+                                        charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code) {
+            window.sendEvent(event)
+        }
+    }
+
     private static func write(_ url: URL) {
-        guard let window = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil && $0.frame.width > 600 }),
+        guard let window = mainWindow,
               let view = window.contentView?.superview ?? window.contentView else { return }
         write(view: view, to: url)
     }

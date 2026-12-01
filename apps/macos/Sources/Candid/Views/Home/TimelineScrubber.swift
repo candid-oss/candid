@@ -106,7 +106,7 @@ struct TimelineScrubber: View {
     @ViewState private var pinchBase: CGFloat = 1
     @ViewState private var wheelMonitor: Any?
 
-    private static let labelWidth: CGFloat = 56
+    private static let labelWidth: CGFloat = 96
     private var playhead: Date {
         get { cursor.playhead }
         nonmutating set { cursor.playhead = newValue }
@@ -227,13 +227,14 @@ struct TimelineScrubber: View {
     private var labels: some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(TimelineLane.allCases) { lane in
-                HStack(spacing: 5) {
+                HStack(spacing: Space.xxs) {
                     if !collapsed.contains(lane) {
                         Image(systemName: lane.systemImage)
-                        Text(lane.title)
+                            .frame(width: Space.m).accessibilityHidden(true)
+                        Text(lane.title).lineLimit(1)
                     }
                 }
-                .typography(.caption).foregroundStyle(.tertiary)
+                .typography(.caption).foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: lane == .screen ? .bottomLeading : .leading)
                 .padding(.bottom, lane == .screen ? 4 : 0)
                 .frame(height: layout.height(lane))
@@ -587,13 +588,13 @@ struct TimelineScrubber: View {
                 }
                 .overlay(alignment: .bottomLeading) {
                     if bucket.spans.count > 1, let index = bucket.spans.firstIndex(of: shown) {
-                        Capsule().fill(Color.accentColor).frame(width: 5, height: 3)
+                        Capsule().fill(Palette.accent).frame(width: 5, height: 3)
                             .offset(x: (frameWidth - 5) * CGFloat(index) / CGFloat(max(1, bucket.spans.count - 1)), y: -1)
                     }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: Radius.small - 2, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: Radius.small - 2, style: .continuous)
-                    .strokeBorder(on ? Color.accentColor : Surface.hairline, lineWidth: on ? 1.5 : 0.5))
+                    .strokeBorder(on ? Palette.accent : Surface.hairline, lineWidth: on ? 1.5 : 0.5))
                 .shadow(color: .black.opacity(0.08), radius: 2, y: 1)
                 .offset(x: bucket.x, y: top + 5 - (on ? 2 : 0))
                 .animation(Motion.snappy, value: on)
@@ -634,7 +635,7 @@ struct TimelineScrubber: View {
                     Circle().fill(LinearGradient(colors: AIGradient.colors, startPoint: .leading, endPoint: .trailing))
                         .overlay(Image(systemName: mark?.kind == .note ? "note.text" : "text.bubble.fill").typography(.caption).imageScale(.small).foregroundStyle(.white))
                         .frame(width: 16, height: 16)
-                        .overlay(Circle().strokeBorder(on ? Color.accentColor : .clear, lineWidth: 1.5).padding(-2))
+                        .overlay(Circle().strokeBorder(on ? Palette.accent : .clear, lineWidth: 1.5).padding(-2))
                     if group.ids.count > 1 {
                         Text("\(group.ids.count)").typography(.caption, .semibold).monospacedDigit()
                             .padding(.horizontal, 3).background(Capsule().fill(.regularMaterial)).offset(x: 9, y: -7)
@@ -662,7 +663,7 @@ struct TimelineScrubber: View {
                 let on = opened == .episode(episode.id) || hovered == .episode(episode.id)
                 ZStack(alignment: .topLeading) {
                     RoundedRectangle(cornerRadius: Radius.small - 2, style: .continuous)
-                        .strokeBorder(on ? Color.accentColor : .clear, lineWidth: 1.5)
+                        .strokeBorder(on ? Palette.accent : .clear, lineWidth: 1.5)
                     if x1 - x0 > 70, height > 34 {
                         Text(audio.title).typography(.caption, .semibold).lineLimit(1).padding(.leading, 6).padding(.top, 2)
                     }

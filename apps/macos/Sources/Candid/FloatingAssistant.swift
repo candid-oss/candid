@@ -6,7 +6,7 @@ import SwiftUI
 
 // MARK: Status
 
-/// What the ball's color says.
+/// Capture and attention states shown on the ball.
 enum FloatingBallState: Equatable {
     case recording
     case recordingAudio
@@ -140,6 +140,13 @@ enum FloatingBallState: Equatable {
 
     func dismissError() { if case .failed = phase { phase = .idle } }
 
+    /// Render the actual listening views without opening a recorder or speech engine.
+    fileprivate func preview(_ phase: Phase, partial: String = "") {
+        self.phase = phase
+        self.partial = partial
+        levels = [0.24, 0.49, 0.66, 0.87, 0.57, 0.36]
+    }
+
     private func push(_ level: Float) {
         guard phase == .listening else { return }
         levels.removeFirst()
@@ -162,6 +169,7 @@ enum FloatingBallState: Equatable {
     enum MainWindowTarget: Equatable { case today, conversation, quickAction(QuickAction) }
     var mainWindowTarget: MainWindowTarget?
 
+    private var previewCapture: FloatingBallState?
     var expanded = false
     var showingSettings = false
     var draft = ""
@@ -199,7 +207,9 @@ enum FloatingBallState: Equatable {
     // MARK: What the ball shows
 
     var problems: [String] { FloatingStatus.problems(session: session, media: media, core: TimelineService.shared.phase) }
-    var state: FloatingBallState { FloatingStatus.state(recording: session.isRecording, recordingAudio: media.isRecording, problems: problems) }
+    var screenRecording: Bool { previewCapture.map { $0 == .recording } ?? session.isRecording }
+    var audioRecording: Bool { previewCapture.map { $0 == .recordingAudio } ?? media.isRecording }
+    var state: FloatingBallState { FloatingStatus.state(recording: screenRecording, recordingAudio: audioRecording, problems: problems) }
     /// Proposals the App can carry out, waiting for a yes.
     var proposals: [AgendaProposal] { ai.waiting.filter(\.executable) }
     /// Dates and reminders found in conversations plus proposals: the badge number.
@@ -279,10 +289,25 @@ enum FloatingBallState: Equatable {
     func endVoice() {
         Task {
             guard let text = await voice.end() else { return }
-            draft = draft.isEmpty ? text : draft + " " + text
-            draftFromVoice = true
-            FloatingControl.shared.openPanel(focus: true)
+            acceptTranscript(text)
         }
+    }
+
+    private func acceptTranscript(_ text: String) {
+        draft = draft.isEmpty ? text : draft + " " + text
+        draftFromVoice = true
+        if expanded { FloatingControl.shared.openPanel(focus: true) }
+    }
+
+    func previewVoice(_ phase: VoiceInputController.Phase, text: String = "") {
+        guard session.isDemo else { return }
+        voice.preview(phase, partial: text)
+        if phase == .idle && !text.isEmpty { acceptTranscript(text) }
+    }
+
+    func previewRecording(_ state: FloatingBallState?) {
+        guard session.isDemo else { return }
+        previewCapture = state
     }
 
     private func flash(_ text: String) {

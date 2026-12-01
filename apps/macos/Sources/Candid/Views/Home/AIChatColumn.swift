@@ -79,6 +79,7 @@ struct AIChatComposer: View {
                 .accessibilityIdentifier("candid.today.composer")
                 .help(L("输入 @ 引用一条记录"))
                 .focused($focused)
+                .focusEffectDisabled()
                 .onSubmit { Task { await model.send() } }
                 .onChange(of: model.draft) { _, _ in model.draftChanged() }
             HStack(spacing: Space.xxs) {
@@ -93,8 +94,7 @@ struct AIChatComposer: View {
             }
         }
         .padding(Space.s)
-        .floatingSurface(radius: Radius.large)
-        .selectionEdge(focused, radius: Radius.large, glow: true)
+        .fieldSurface(focused: focused, radius: Radius.large)
     }
 
 }

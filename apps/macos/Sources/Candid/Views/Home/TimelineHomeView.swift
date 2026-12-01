@@ -335,7 +335,7 @@ struct TimelineHomeView: View {
             } else if isToday && !session.isRecording && !session.isDemo {
                 Button { session.startRecording() } label: {
                     Text(L("开始记录")).typography(.headline).padding(.horizontal, 20).frame(height: 34)
-                        .background(Capsule().fill(Color.accentColor)).foregroundStyle(.white)
+                        .background(Capsule().fill(Palette.accent)).foregroundStyle(Palette.onAccent)
                 }
                 .buttonStyle(.plain)
             }
@@ -674,7 +674,7 @@ private struct DayHeader: View {
                     } label: {
                         HStack(alignment: .firstTextBaseline, spacing: 10) {
                             Text(L("%@月%@日", Calendar.current.component(.month, from: date), Calendar.current.component(.day, from: date)))
-                                .typography(.display)
+                                .typography(.title)
                                 .contentTransition(.numericText())
                             Text(isToday ? L("今天") : date.formatted(.dateTime.weekday(.wide)))
                                 .typography(.section, .medium).foregroundStyle(.secondary)

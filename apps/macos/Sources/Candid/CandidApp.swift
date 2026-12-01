@@ -58,6 +58,10 @@ struct CandidApp: App {
                             showMediaOnLaunch: showMediaOnLaunch, delegate: delegate, locations: locations)
                 .frame(minWidth: 1100, minHeight: 700)
                 .preferredColorScheme(appearance)
+                .onChange(of: appearance, initial: true) { _, scheme in
+                    // The status popover and floating NSPanel do not share the Window's SwiftUI environment.
+                    NSApp.appearance = scheme.flatMap { NSAppearance(named: $0 == .dark ? .darkAqua : .aqua) }
+                }
         }
         .defaultSize(width: 1280, height: 840)
         .windowStyle(.hiddenTitleBar)
@@ -213,7 +217,7 @@ private struct DesktopRootView: View {
         let close: () -> Void = { [weak popover] in popover?.performClose(nil) }
         popover.contentViewController = NSHostingController(rootView: MenuBarPanel(session: session, media: media, openApp: {
             close(); openMainWindow(); NSApp.activate(ignoringOtherApps: true)
-        }))
+        }).visualStyleFromSettings())
         item.button?.target = self
         item.button?.action = #selector(toggle(_:))
         item.button?.imagePosition = .imageLeading
@@ -234,7 +238,6 @@ private struct DesktopRootView: View {
                               backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         defer { window.close() }
-        if ProcessInfo.processInfo.arguments.contains("--dark") { window.appearance = NSAppearance(named: .darkAqua) }
         window.contentViewController = host
         QASnapshot.write(view: host.view, to: url)
     }

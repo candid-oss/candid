@@ -1,7 +1,8 @@
+import AppKit
 import SwiftUI
 
 // The single source for Candid's visual values. Pages compose components and use these names; they do not
-// pick their own sizes, radii or tints. Rules and rationale live in docs/design-system.md; values live here only.
+// pick their own sizes, radii or tints. Rules and rationale live in docs/specs/design-system.md; values live here only.
 
 /// Seven text levels. Chinese renders in PingFang through the system font, so sizes are whole points.
 enum TypeScale: CaseIterable {
@@ -23,9 +24,9 @@ enum TypeScale: CaseIterable {
     var size: CGFloat {
         switch self {
         case .display: 34
-        case .title: 26
-        case .section: 17
-        case .headline: 14
+        case .title: 20
+        case .section: 16
+        case .headline: 13
         case .body: 13
         case .secondary: 12
         case .caption: 11
@@ -69,20 +70,20 @@ enum Space {
     static let xl: CGFloat = 32
     static let xxl: CGFloat = 48
     /// Left and right inset of page content.
-    static let page: CGFloat = 28
+    static let page: CGFloat = 24
     /// Vertical padding of a list row.
-    static let row: CGFloat = 12
+    static let row: CGFloat = 8
     static let all: [(String, CGFloat)] = [("xxs", xxs), ("xs", xs), ("s", s), ("m", m), ("l", l), ("xl", xl), ("xxl", xxl)]
 }
 
 /// Four corner radii, always continuous; anything round-ended is a `Capsule`.
 enum Radius {
     /// Fields, thumbnails inside rows.
-    static let small: CGFloat = 8
+    static let small: CGFloat = 6
     /// Tiles, editors, selectable choices.
-    static let medium: CGFloat = 12
+    static let medium: CGFloat = 9
     /// Inline panels and floating peeks.
-    static let large: CGFloat = 16
+    static let large: CGFloat = 12
     /// Media cards and large previews.
     static let card: CGFloat = 22
     static let all: [(String, CGFloat)] = [("small", small), ("medium", medium), ("large", large), ("card", card)]
@@ -98,7 +99,7 @@ enum ControlHeight {
     static let field: CGFloat = 30
 }
 
-/// Depth by tint, never by border: every level is the primary color at a low opacity over the page background.
+/// Relative fills that stay neutral in either appearance.
 enum Surface: CaseIterable {
     /// Resting panels that unfold in place.
     case wash
@@ -111,10 +112,10 @@ enum Surface: CaseIterable {
 
     var opacity: Double {
         switch self {
-        case .wash: 0.035
-        case .fill: 0.05
+        case .wash: 0.025
+        case .fill: 0.045
         case .hover: 0.07
-        case .selected: 0.1
+        case .selected: 0.125
         }
     }
 
@@ -122,18 +123,40 @@ enum Surface: CaseIterable {
 
     static let hairline = Color.primary.opacity(0.08)
     static let hairlineWidth: CGFloat = 0.5
+    static let fieldEdge = Palette.neutral(light: 0.78, dark: 0.42)
+    static let focusWidth: CGFloat = 2
 }
 
 /// Colors with a meaning. Decoration comes from the ambient background and app tints, not from here.
 enum Palette {
-    /// Interaction color: follows the system accent (user decision 2026-11-10).
-    static let accent = Color.accentColor
-    static let success = Color.green
-    static let warning = Color.orange
-    static let danger = Color.red
+    static let canvas = neutral(light: 1, dark: 0.122)
+    static let side = neutral(light: 0.955, dark: 0.16)
+    static let floating = neutral(light: 0.99, dark: 0.177)
+    /// Neutral controls in either appearance. Filled buttons use the inverse text color.
+    static let accent = neutral(light: 0.18, dark: 0.86)
+    static let onAccent = neutral(light: 1, dark: 0.122)
+    static let focus = neutral(light: 0.36, dark: 0.73)
+
+    static func neutral(light: CGFloat, dark: CGFloat) -> Color {
+        adaptive(NSColor(srgbRed: light, green: light, blue: light, alpha: 1),
+                 NSColor(srgbRed: dark, green: dark, blue: dark, alpha: 1))
+    }
+
+    private static func adaptive(_ light: NSColor, _ dark: NSColor) -> Color {
+        Color(nsColor: NSColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
+        })
+    }
+
+    static let success = adaptive(NSColor(srgbRed: 0.13, green: 0.42, blue: 0.26, alpha: 1),
+                                  NSColor(srgbRed: 0.35, green: 0.79, blue: 0.52, alpha: 1))
+    static let warning = adaptive(NSColor(srgbRed: 0.57, green: 0.28, blue: 0.00, alpha: 1),
+                                  NSColor(srgbRed: 1, green: 0.70, blue: 0.36, alpha: 1))
+    static let danger = adaptive(NSColor(srgbRed: 0.73, green: 0.16, blue: 0.16, alpha: 1),
+                                 NSColor(srgbRed: 1, green: 0.47, blue: 0.47, alpha: 1))
     /// Live microphone or screen capture.
     static let recording = Color.red
-    /// Marks AI-made content and the AI page; never used for ordinary controls.
+    /// Marks AI-made content.
     static let ai = LinearGradient(colors: [Color(red: 0.42, green: 0.4, blue: 1), Color(red: 0.86, green: 0.36, blue: 0.86),
                                             Color(red: 1, green: 0.55, blue: 0.4)], startPoint: .leading, endPoint: .trailing)
 }

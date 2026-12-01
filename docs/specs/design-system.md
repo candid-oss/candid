@@ -20,8 +20,8 @@
 
 ## 2. 设计逻辑
 
-1. **一体的窗口**：所有页面浮在同一张背景上。没有侧栏方块、顶栏方块，也不用层层叠起的卡片区分区域。
-2. **层次靠底色和间距**：窗口背景之上最多再叠一层面板。区分内容先用间距，再用细分隔线，最后才用淡底色。只有选中和聚焦会描边。
+1. **一体的窗口**。顶栏与内容共用底面。纯色风格下，设置侧栏用相邻灰阶和一条细边区分区域。
+2. **层次靠底色和间距**。组与组之间留白，紧密相连的行可用细线。选中用中性填色和字重，输入与浮动面板有细边，键盘焦点有独立轮廓。
 3. **原地展开**：新增、编辑、确认、提示词编辑都在触发它的行下展开。只有系统必须接管的场景才弹窗：权限请求、选择文件、颜色面板。
 4. **每页一个标题**：页面只有一个 title 级标题。小节标题下默认不加说明；说明只在影响决定的地方出现一次。
 5. **每个区域一个主操作**：一个区域最多一个实心按钮，其余操作是轻按钮。
@@ -32,16 +32,16 @@
 
 ## 3. 风格
 
-三种风格共用全部参数和组件，只在背景和「面板如何与背景分开」上不同。
+新设置默认用中性纯色，明暗跟随系统。保留已保存的风格、底色和明暗选择。旧背景设置中，「无」对应纯色，应用、极光、自选色和已调整的氛围参数继续使用氛围。三种风格共用控件和文字层级。
 
 | 风格 | 背景 | 面板与背景的区分 | 浮动面板 |
 |---|---|---|---|
 | 氛围 | 随内容变色的柔光，上面一层可调毛玻璃 | 淡底色 | 系统材质 |
 | 毛玻璃 | 窗口后方桌面被模糊，上面一层均匀底色（中性或自选） | 淡底色 | 系统材质 |
-| 纯色 | 一种平的颜色（中性或自选色轻微混入） | 白色面板（深色下为提亮的灰）加柔和阴影；面板内的面板改用淡底色，不再抬起第二层 | 实色面板加阴影 |
+| 纯色 | 浅色为白，深色为深灰，可轻微混入自选色 | 留白和淡底色；设置侧栏用相邻灰阶 | 有细边的实色面板 |
 
 - 风格保存在用户设置里，通过环境值传给所有组件；组件自己根据风格选择画法，页面不判断风格。
-- 新组件需要「面板感」时使用 `panelSurface`；悬浮在内容之上时使用 `floatingSurface`。不要直接画白底或材质。
+- 展开区域用 `panelSurface`，浮动层用 `floatingSurface`，相邻导航区域用 `sidebarSurface`。
 
 <a id="type"></a>
 
@@ -68,26 +68,26 @@
 
 ## 5. 颜色
 
-颜色只表达含义；装饰交给背景和应用自身的颜色。
+普通控件使用随明暗变化的中性色，来源、内容和需要注意的状态各自保留颜色。
 
 | 含义 | 用法 |
 |---|---|
-| 交互色 | 主按钮、选中描边、聚焦光晕、「已修改」等表示用户改动的标签。跟随系统强调色，不另设品牌色。 |
+| 交互 | 主按钮用高对比灰阶。选中用中性填色和字重。自绘输入和日期键盘焦点用可见轮廓。 |
 | 完成、警告、错误 | 只用在状态点和就地提示。 |
 | 录制中 | 只给正在进行的采集，不用于删除等危险操作之外的强调。 |
 | 去向 | 本机、自建、云端三种，各有固定颜色，只出现在去向标签和对应图标上。 |
-| AI 渐变 | 只标记 AI 生成的内容和相关入口，不用于普通控件。 |
+| AI 渐变 | 标记 AI 生成内容的出处。 |
 | 应用色 | 由应用图标提取，用于时间线和片段；同一个应用每次得到同一个颜色。（未验证：提取逻辑不在 `DesignSystem/` 内） |
 
 <a id="surfaces"></a>
 
 ## 6. 表面、圆角与间距
 
-- **底色四档**：wash（原地展开的面板）、fill（字段和闲置选项）、hover（悬停）、selected（选中、按下）。都是主文字色的低透明度，在浅色和深色下都成立。
-- **细分隔线**只分隔列表行；组与组之间靠间距。
+- **底色四档**：wash（原地展开的面板）、fill（闲置选项）、hover（悬停）、selected（选中、按下）。都是主文字色的低透明度，在浅色和深色下都成立。
+- **细边界**分开侧栏和内容、紧密相连的行，以及输入和它所在的区域。组与组之间留白。
 - **圆角四级**：small（字段、行内缩略图）、medium（选项卡片、编辑框）、large（展开面板、悬浮卡片）、card（媒体卡片、大预览）。两端全圆的一律用胶囊形。圆角都是连续曲线。
 - **控件高度三档**：chip（标签、小胶囊）、button（选项、轻按钮、主按钮）、field（字段、顶栏圆形按钮），保证同一行控件对齐。
-- **间距**按 4 的倍数：行内元素用 xs，行与行用 row，组与组用 l，页面左右用 page。
+- **间距**使用共享参数。行内元素用 xs，行与行用 row，组与组用 l，页面两侧用 page。设置各行的标题左齐，同组控件共享右缘。
 - 滚动内容到顶栏前要淡出（`fadesUnderChrome`），不能从导航文字下面穿过。
 
 <a id="components"></a>
@@ -114,10 +114,10 @@
 | 同一对象的几个独立开关 | `ToggleChip`（如应用的截图、文字、排除） | 一排复选框或 switch |
 | 整数步进 | `StepperControl`：数值文字加小步进器 | 只有步进器、看不到值 |
 | 一项设置 | `SettingRow`：左侧标题（有后果时加一句说明），右侧控件 | 系统 grouped `Form`、`LabeledContent` |
-| 设置分页与分组 | `SettingsPage`（一个 section 级标题）、`SettingsGroup`（headline 级组名，可带右侧操作） | 系统 `Section` |
+| 设置分页与分组 | `SettingsPage`（页标题）、`SettingsGroup`（较轻的组名，可带右侧操作） | 系统 `Section` |
 | 不常用的高级项 | `FoldRow`，在原地展开 | `DisclosureGroup` |
-| 文本输入 | `QuietField`，标题在上 | 带边框文本框 |
-| 页内搜索 | `SearchField` | 带边框文本框 |
+| 文本输入 | `QuietField`，标题在上，字段有细边 | 页面另画一套输入框 |
+| 页内搜索 | `SearchField`，共用字段的焦点轮廓 | 页面另画一套搜索框 |
 | 长文本、提示词 | `PromptEditor`，放在 `InlinePanel` 中 | 弹窗编辑 |
 | 行下展开的内容 | `InlinePanel` | sheet、popover |
 | 顶栏按钮的下拉内容 | popover，内部只用本表组件 | 自绘浮层 |
@@ -159,7 +159,7 @@
 
 - 图标按钮都有无障碍标签；纯装饰元素隐藏。
 - 选中状态加 `isSelected`；组合行合并为一个无障碍元素。
-- 文字和背景对比在三种风格、浅色和深色下都要可读；验收时检查样张。
+- 文字、主按钮、选中和键盘焦点在三种风格下保持可读。样张和合成窗口覆盖浅色、深色、中文、英文与最小窗口尺寸。录制、警告和错误同时用图标或文字表达。
 
 <a id="checks"></a>
 
@@ -215,6 +215,10 @@
 
 全局快捷键初始只开启唤起悬浮球（⌥Space）和帮我写（⇧⌘J）。关闭常驻显示时，唤起快捷键临时显示悬浮球和输入框，收起面板后球一并隐藏。语音输入从悬浮球开始。标记此刻、框选截图和截取允许的窗口从设置里的快捷操作运行。
 
+悬浮球收起时用菜单栏同款 Candid 图形，问题或待确认用轮廓标记，正在记录用录制标记。静止时图形保持不动。拖到屏边会停靠，完整的按钮留在屏内。展开面板优先向屏内打开并贴近球的上缘，内容较长时下方区域可滚动。
+
+展开优先显示输入框。顶部显示记录状态、暂停或开始、更多与收起。录音、搜索、记一笔、帮我写和悬浮球设置放在「更多」。输入框中的麦克风只用于听写，按住球也可听写。监听显示波形与文字，识别显示进度，失败就地显示原因，转写成功进入可编辑草稿。发送和收起支持键盘，收起保留未发送文字。
+
 <a id="list-detail"></a>
 
 ## 13. 列表加详情的页面
@@ -234,10 +238,11 @@
 | 文件 | 负责 |
 |---|---|
 | `Tokens.swift` | `TypeScale`、`Space`、`Radius`、`ControlHeight`、`Surface`、`Palette`——第 4、5、6 节 |
-| `VisualStyle.swift` | 三种风格（氛围、毛玻璃、纯色）、环境值、`WindowBackdrop`、`BehindWindowBlur`——第 3 节 |
+| `VisualStyle.swift` | 三种风格、已保存的外观选择、环境值、`WindowBackdrop`、`BehindWindowBlur`——第 3 节 |
 | `Surfaces.swift` | 面板与浮动表面、`fadesUnderChrome`、`InlinePanel` 及设置页组件（`SettingsPage`、`SettingsGroup`、`SettingRow`、`FoldRow`、`SectionHeader`）——第 3、6、7 节 |
 | `Controls.swift` | 第 7 节表中的按钮、菜单、选择、字段、步进器类组件（`PrimaryButton` 至 `IconChipButton`，`SwitchRow` 除外） |
 | `Indicators.swift` | 标签、状态点、提示与确认条、来源与用量指示类组件——第 7、8 节 |
+| `FieldSurface.swift` | 输入和编辑区的细边界、聚焦轮廓 — [表面](#surfaces) |
 | `Motion.swift` | 命名动画 spring、snappy、bouncy、magnify、ambient，以及 `enter`、`unfold` 转场——第 9 节 |
 
 不在 `DesignSystem/` 内、但本文按组件列出的：`SwitchRow`（`Views/Desktop/DesktopSettingsView.swift`）、`PromptEditor`（`Views/Home/PromptEditor.swift`）、`PresetTile`（`Views/Home/ModelSourcesView.swift`）、`DateJumperView`（`Views/Home/DateJumper.swift`）。这四个与第 2 节第 7 条「组件先行」不一致，尚未归入 `DesignSystem/`。
@@ -248,6 +253,7 @@
 | 样式检查（第 11 节） | `script/check_style.sh`，由 `script/test.sh` 先行调用 | 脚本本身 |
 | 界面文字本地化 | `script/localize_sources.py`：`--check` 检查含中文的字面量是否都包在 `L(...)` 里、是否都有英文条目；英文在 `Resources/Localizable.en.json` | `test.sh` 调用 `--check`；`Tests/CandidLocalizationTests` |
 | 时间线几何（第 12 节） | `Views/Home/TimelineLaneLayout.swift` | `Tests/DesktopSessionTests/TimelineLaneLayoutTests.swift` |
+| 悬浮球布局与停靠 | `FloatingBall.swift`、`FloatingControl.swift`、`FloatingPanelPlacement.swift` | `Tests/DesktopSessionTests/FloatingPanelPlacementTests.swift` 和演示窗口验收 |
 | 菜单栏面板（第 12.2 节） | `CandidApp.swift` 中的 `StatusItemController` | 无（未验证） |
 
 `check_style.sh` 的规则与本文的对应（只扫 `Sources/Candid/`，排除 `DesignSystem/` 和带 `// style-exempt:` 的行）：

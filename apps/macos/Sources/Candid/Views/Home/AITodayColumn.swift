@@ -10,7 +10,7 @@ struct AITodayColumn: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.s) {
+        VStack(alignment: .leading, spacing: Space.l) {
             scheduleCard
             remindersCard
             waitingCard
@@ -25,21 +25,20 @@ struct AITodayColumn: View {
         }
     }
 
-    // MARK: Cards
+    // MARK: Groups
 
-    private func card<Content: View>(_ title: String, source: String? = nil, @ViewBuilder content: () -> Content) -> some View {
+    private func agendaGroup<Content: View>(_ title: String, source: String? = nil, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: Space.xxs) {
             HStack(spacing: Space.xxs) {
-                Text(title).typography(.caption, .semibold).foregroundStyle(.secondary)
+                Text(title).typography(.secondary, .semibold).foregroundStyle(.secondary)
+                    .accessibilityAddTraits(.isHeader)
                 Spacer()
                 if let source { Text(source).typography(.caption).foregroundStyle(.tertiary) }
             }
             .padding(.bottom, 2)
             content()
         }
-        .padding(.horizontal, Space.s).padding(.vertical, Space.s - 2)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .panelSurface(radius: Radius.large)
     }
 
     static let time: DateFormatter = { let f = DateFormatter(); f.dateFormat = "HH:mm"; return f }()
@@ -61,7 +60,7 @@ struct AITodayColumn: View {
     // MARK: 日程
 
     private var scheduleCard: some View {
-        card(L("日程"), source: L("日历")) {
+        agendaGroup(L("日程"), source: L("日历")) {
             if model.calendarAccess != .granted {
                 accessLine(.calendar, model.calendarAccess)
             } else {
@@ -112,7 +111,7 @@ struct AITodayColumn: View {
 
     private var remindersCard: some View {
         let count = model.reminders.items.count + model.commitments.count
-        return card(L("提醒") + (count > 0 ? " · \(count)" : ""), source: L("提醒事项")) {
+        return agendaGroup(L("提醒") + (count > 0 ? " · \(count)" : ""), source: L("提醒事项")) {
             if model.remindersAccess != .granted {
                 accessLine(.reminders, model.remindersAccess)
             }
@@ -158,9 +157,9 @@ struct AITodayColumn: View {
             if let problem = model.problems[key] { InlineMessage(kind: .error, text: problem) }
         }
         .padding(Space.xs)
-        .background(RoundedRectangle(cornerRadius: Radius.medium, style: .continuous).fill(Palette.ai.opacity(0.07)))
+        .background(RoundedRectangle(cornerRadius: Radius.medium, style: .continuous).fill(Surface.wash.color))
         .overlay(RoundedRectangle(cornerRadius: Radius.medium, style: .continuous)
-            .strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [4, 3])).foregroundStyle(Palette.ai.opacity(0.6)))
+            .strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [4, 3])).foregroundStyle(Surface.fieldEdge))
     }
 
     static func sourceLabel(_ s: AgendaCommitment.Source) -> String {
@@ -175,7 +174,7 @@ struct AITodayColumn: View {
     // MARK: 待你处理
 
     private var waitingCard: some View {
-        card(L("待你处理") + (model.waitingCount > 0 ? " · \(model.waitingCount)" : "")) {
+        agendaGroup(L("待你处理") + (model.waitingCount > 0 ? " · \(model.waitingCount)" : "")) {
             if model.waitingCount == 0 { Text(L("没有要你处理的事")).typography(.secondary).foregroundStyle(.secondary) }
             foundGroup(L("日程"), items: model.eventItems, addTitle: L("加到日历"))
             foundGroup(L("提醒"), items: model.reminderItems, addTitle: L("加到提醒"))
@@ -242,9 +241,9 @@ struct AITodayColumn: View {
             if let problem = model.problems[key] { InlineMessage(kind: .error, text: problem) }
         }
         .padding(Space.xs)
-        .background(RoundedRectangle(cornerRadius: Radius.medium, style: .continuous).fill(Palette.ai.opacity(0.07)))
+        .background(RoundedRectangle(cornerRadius: Radius.medium, style: .continuous).fill(Surface.wash.color))
         .overlay(RoundedRectangle(cornerRadius: Radius.medium, style: .continuous)
-            .strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [4, 3])).foregroundStyle(Palette.ai.opacity(0.6)))
+            .strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [4, 3])).foregroundStyle(Surface.fieldEdge))
     }
 
     @ViewBuilder private var memoGroup: some View {
@@ -269,7 +268,7 @@ struct AITodayColumn: View {
                     if let problem = model.problems[key] { InlineMessage(kind: .error, text: problem) }
                 }
                 .padding(Space.xs)
-                .background(RoundedRectangle(cornerRadius: Radius.medium, style: .continuous).fill(Palette.ai.opacity(0.07)))
+                .background(RoundedRectangle(cornerRadius: Radius.medium, style: .continuous).fill(Surface.wash.color))
             }
         }
     }
@@ -277,7 +276,7 @@ struct AITodayColumn: View {
     // MARK: 回顾
 
     private var reviewCard: some View {
-        card(L("回顾"), source: model.review.flatMap { AgendaDate.parse($0.created) }.map { Self.dayTime($0) }) {
+        agendaGroup(L("回顾"), source: model.review.flatMap { AgendaDate.parse($0.created) }.map { Self.dayTime($0) }) {
             if let review = model.review {
                 AIMarkdownView(text: review.text, label: model.recordLabel)
                     .lineLimit(reviewOpen ? nil : 4)
@@ -403,7 +402,7 @@ struct AgendaItemRow: View {
             }
         }
         .padding(.vertical, Space.xs - 2).padding(.horizontal, highlighted ? Space.xs : 0)
-        .background(RoundedRectangle(cornerRadius: Radius.medium, style: .continuous).fill(highlighted ? Palette.accent.opacity(0.08) : .clear))
+        .background(RoundedRectangle(cornerRadius: Radius.medium, style: .continuous).fill(highlighted ? Surface.selected.color : .clear))
         .padding(.horizontal, highlighted ? -Space.xs : 0)
         .opacity(dimmed ? 0.55 : 1)
         .contentShape(Rectangle())
