@@ -137,6 +137,12 @@ struct Entry {
     method: Option<String>,
 }
 
+#[derive(Deserialize, Serialize)]
+struct UnavailableReference {
+    status: String,
+    reason: String,
+}
+
 fn decode<T: serde::de::DeserializeOwned>(body: &Value) -> T {
     serde_json::from_value(body.clone()).unwrap()
 }
@@ -156,6 +162,7 @@ fn shared_results_have_the_same_fields_and_explicit_nulls_after_rust_serializati
     assert_round_trip::<Today>(&fixture, "today");
     assert_round_trip::<Today>(&fixture, "history");
     assert_round_trip::<Thread>(&fixture, "work_thread");
+    assert_round_trip::<UnavailableReference>(&fixture, "context_reference");
     assert_round_trip::<Page<Loop>>(&fixture, "loops");
     assert_round_trip::<ColdStart>(&fixture, "coldstart");
     assert_round_trip::<Page<Entry>>(&fixture, "about_me");
@@ -194,6 +201,10 @@ fn gap_references_and_lists_use_the_shared_response_shape() {
     assert_eq!(serde_json::to_value(gap).unwrap(), today["gaps"][0]);
     assert_eq!(today["waiting_on_you"], json!([]));
     assert_eq!(history.get("waiting_on_you"), Some(&Value::Null));
+
+    let mut expected = fixture["context_reference"]["request"].clone();
+    expected.as_object_mut().unwrap().remove("action");
+    assert_eq!(fixture["work_thread"]["response"]["blocks"][0]["refs"][1], expected);
 
     let loops: Page<Loop> = decode(&fixture["loops"]["response"]);
     let row = &loops.items[0];

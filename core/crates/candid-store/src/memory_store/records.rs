@@ -23,6 +23,8 @@ pub enum MemoryRecord {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct MemoryView {
     pub revision: i64,
+    #[serde(skip)]
+    pub(crate) audience: Audience,
     #[serde(flatten)]
     pub value: MemoryRecord,
 }
@@ -165,11 +167,22 @@ impl TimelineStore {
         client: &str,
         reader: Audience,
     ) -> Result<bool> {
+        Ok(self.memory_row_audience(kind, id, rev, client, reader)?.is_some())
+    }
+
+    fn memory_row_audience(
+        &self,
+        kind: &str,
+        id: &str,
+        rev: i64,
+        client: &str,
+        reader: Audience,
+    ) -> Result<Option<Audience>> {
         let Some((ctx, false)) = self.load_client(client)? else {
-            return Ok(false);
+            return Ok(None);
         };
         if !ctx.scope.text || !ctx.scope.derived {
-            return Ok(false);
+            return Ok(None);
         }
         let status=self.db.first(
             "SELECT r.audience,h.audience FROM memory_revisions r JOIN memory_heads h USING(kind,id)
@@ -177,35 +190,23 @@ impl TimelineStore {
             &[text(kind),text(id),int(rev)],|r|(r.text(0),r.opt_text(1)),
         )?;
         let Some((declared, cap)) = status else {
-            return Ok(false);
+            return Ok(None);
         };
-        let internal = self.db.scalar(
-            "SELECT COUNT(*) FROM clients WHERE client_id=? AND transport='internal'",
-            &[text(client)],
-        )? != 0;
-        if (reader == Audience::Owner && !internal)
-            || reader > audience_from(&declared)?
-            || cap
-                .as_deref()
-                .map(audience_from)
-                .transpose()?
-                .is_some_and(|cap| reader > cap)
-        {
-            return Ok(false);
+        let declared = audience_from(&declared)?;
+        let audience = cap.as_deref().map(audience_from).transpose()?.map_or(declared, |cap| cap.min(declared));
+        if reader > audience || (reader == Audience::Owner && !self.is_internal(client)?) {
+            return Ok(None);
         }
         let events = self.memory_revision_events(kind, id, rev)?;
         if !self.memory_events_visible(client, &events)? {
-            return Ok(false);
+            return Ok(None);
         }
         for block in self.memory_revision_blocks(kind, id, rev)? {
-            if self
-                .context_block_event_ids(&block.id, block.revision, client)?
-                .is_none()
-            {
-                return Ok(false);
+            if self.context_block_event_ids(&block.id, block.revision, client)?.is_none() {
+                return Ok(None);
             }
         }
-        Ok(true)
+        Ok(Some(audience))
     }
 
     pub(super) fn read_revision(
@@ -270,12 +271,12 @@ impl TimelineStore {
         let Some(revision) = self.head_at(kind, id)? else {
             return Ok(None);
         };
-        if !self.memory_row_visible(kind, id, revision, client, reader)? {
+        let Some(audience) = self.memory_row_audience(kind, id, revision, client, reader)? else {
             return Ok(None);
-        }
+        };
         Ok(self
             .read_revision(kind, id, revision, Some(&pin))?
-            .map(|value| MemoryView { revision, value }))
+            .map(|value| MemoryView { revision, audience, value }))
     }
 
     pub fn memory_list(
@@ -284,21 +285,41 @@ impl TimelineStore {
         client: &str,
         reader: Audience,
     ) -> Result<Vec<MemoryView>> {
-        let make: fn(String) -> ObjectKey = match kind {
-            "thread" => ObjectKey::Thread,
-            "observation" => ObjectKey::Observation,
-            "entry" => ObjectKey::Entry,
-            _ => return Err(invalid("unsupported projection type")),
-        };
+        self.memory_list_through(kind, client, reader, self.memory_publication_head()?)
+    }
+
+    // Publication records each new version in the same transaction as the head. Reuse the
+    // change sequence as the paging watermark, as day_blocks does for its revisions.
+    pub(crate) fn memory_publication_head(&self) -> Result<i64> {
+        self.db.scalar("SELECT COALESCE(MAX(seq),0) FROM changes", &[])
+    }
+
+    pub(crate) fn memory_list_through(
+        &self,
+        kind: &str,
+        client: &str,
+        reader: Audience,
+        through: i64,
+    ) -> Result<Vec<MemoryView>> {
+        if !matches!(kind, "thread" | "observation" | "entry") {
+            return Err(invalid("unsupported projection type"));
+        }
+        let pin = MemorySnapshot::open(&self.root)?;
         let ids = self.db.query(
-            "SELECT id FROM memory_heads WHERE kind=? ORDER BY id",
-            &[text(kind)],
-            |r| r.text(0),
+            "SELECT h.id,h.revision FROM memory_heads h JOIN memory_revisions r USING(kind,id,revision)
+             WHERE h.kind=? AND h.denied=0 AND r.unavailable=0 AND NOT EXISTS (
+                SELECT 1 FROM changes c WHERE c.seq>? AND c.entity='memory' AND c.entity_id=h.id
+             ) ORDER BY h.id",
+            &[text(kind), int(through)],
+            |r| (r.text(0), r.int(1)),
         )?;
         let mut out = Vec::new();
-        for id in ids {
-            if let Some(row) = self.memory_read(&make(id), client, reader)? {
-                out.push(row);
+        for (id, revision) in ids {
+            let Some(audience) = self.memory_row_audience(kind, &id, revision, client, reader)? else {
+                continue;
+            };
+            if let Some(value) = self.read_revision(kind, &id, revision, Some(&pin))? {
+                out.push(MemoryView { revision, audience, value });
             }
         }
         Ok(out)
@@ -773,6 +794,18 @@ impl TimelineStore {
             &deps,
         )?;
         Ok(id)
+    }
+
+    // Only the authenticated owner may open a note cited by memory. Feedback with no
+    // public evidence representation remains private to the memory store.
+    pub(crate) fn context_self_note(&self, id: &str) -> Result<Option<serde_json::Value>> {
+        self.db.first(
+            "SELECT content,created_at FROM memory_notes WHERE id=? AND kind IN ('statement','answer','correction')",
+            &[text(id)], |r| serde_json::json!({
+                "status":"available", "source":"note", "time":r.int(1),
+                "excerpt":r.text(0).chars().take(1200).collect::<String>(),
+            }),
+        )
     }
 
     pub(super) fn memory_note_readable(&self, id: &str, client: &str) -> Result<bool> {

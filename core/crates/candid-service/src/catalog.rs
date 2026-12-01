@@ -155,6 +155,66 @@ pub fn tools() -> Vec<Tool> {
             r#"{"type":"object","properties":{"date":{"type":"string","format":"date","description":"本地日期 YYYY-MM-DD"},"limit":{"type":"integer","minimum":1,"maximum":200},"cursor":{"type":"string"}},"required":["date"],"additionalProperties":false}"#,
             false,
         ),
+        t(
+            "work_threads",
+            "按最近活动列出已发布且获准的事。按 next_cursor 续读。".into(),
+            r#"{"type":"object","properties":{"state":{"type":"string","enum":["active","stalled","closed"]},"limit":{"type":"integer","minimum":1,"maximum":200},"cursor":{"type":"string"}},"additionalProperties":false}"#,
+            false,
+        ),
+        t(
+            "work_thread",
+            "读取一件获准的事、跨天活动块及依据。".into(),
+            r#"{"type":"object","properties":{"id":{"type":"string"}},"required":["id"],"additionalProperties":false}"#,
+            false,
+        ),
+        t(
+            "about_me",
+            "读取已发布且获准的认识。可选条目编号和展示档位。按 next_cursor 续读。".into(),
+            r#"{"type":"object","properties":{"entries":{"type":"array","items":{"type":"string"}},"level":{"type":"string","enum":["line","paragraph","evidence"]},"limit":{"type":"integer","minimum":1,"maximum":200},"cursor":{"type":"string"}},"additionalProperties":false}"#,
+            false,
+        ),
+        t(
+            "coldstart",
+            "读取当前获准来源的冷启动状态与进度。".into(),
+            r#"{"type":"object","properties":{},"additionalProperties":false}"#,
+            false,
+        ),
+        t(
+            "context_reference",
+            "打开新上下文结果中的确切出处。原样传入引用字段。授权、指纹或片段不匹配时返回 unavailable。".into(),
+            r#"{"type":"object","properties":{"id":{"type":"string"},"kind":{"type":"string"},"revision":{"type":"integer","minimum":1},"revision_fingerprint":{"type":"string"},"span":{"type":"object","properties":{"unit":{"type":"string","enum":["characters","audio_ms"]},"field":{"type":"string"},"chunk_ord":{"type":["integer","null"]},"start":{"type":"integer","minimum":0},"end":{"type":"integer","minimum":0}},"required":["unit","start","end"],"additionalProperties":false}},"required":["id","kind","revision"],"additionalProperties":false}"#,
+            false,
+        ),
+        t(
+            "note",
+            "在用户授权下写入一条自述或边界。".into(),
+            r#"{"type":"object","properties":{"kind":{"type":"string","enum":["statement","boundary"]},"content":{"type":"string"},"target":{"type":"string"}},"required":["kind","content"],"additionalProperties":false}"#,
+            true,
+        ),
+        t(
+            "deny",
+            "在用户授权下否认当前可见的认识或观察。".into(),
+            r#"{"type":"object","properties":{"target":{"type":"string"}},"required":["target"],"additionalProperties":false}"#,
+            true,
+        ),
+        t(
+            "correct",
+            "在用户授权下改写当前可见的认识并钉住。".into(),
+            r#"{"type":"object","properties":{"target":{"type":"string"},"text":{"type":"string"}},"required":["target","text"],"additionalProperties":false}"#,
+            true,
+        ),
+        t(
+            "undo",
+            "在用户授权下撤回仍可撤销的记忆变更。".into(),
+            r#"{"type":"object","properties":{"change_note":{"type":"string"}},"required":["change_note"],"additionalProperties":false}"#,
+            true,
+        ),
+        t(
+            "audience",
+            "在用户授权下调整当前可见的认识或观察的读者档位，受原有发布上限约束。".into(),
+            r#"{"type":"object","properties":{"target":{"type":"string"},"level":{"type":"string","enum":["self","local_ai","external"]}},"required":["target","level"],"additionalProperties":false}"#,
+            true,
+        ),
     ]
 }
 

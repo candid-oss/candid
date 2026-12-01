@@ -2,7 +2,7 @@
 
 [中文](query.md) · **English**
 
-**Status**: Partly implemented. The 25 external tools, the four access methods, scope filtering, audit and proposals are implemented. A separate `raw` grant for the curated layer, time-limited media URLs and proposal expiry are not implemented.
+**Status**: Partly implemented. The 35 external tools, the four access methods, scope filtering, audit and proposals are implemented. A separate `raw` grant for the curated layer, time-limited media URLs and proposal expiry are not implemented.
 
 This spec defines how external AI and the app read the timeline: the tool list, shared rules, access methods and authentication, clients and scope, audit (access_log), and proposals.
 It does not define how the data the tools read is produced (see [Curated Layer](curation.en.md) and [Storage](storage.en.md)). It does not define who runs an approved proposal or the workflows (see [Workflows](workflows.en.md)). It does not define connectors (see [Connectors](connectors.en.md)).
@@ -44,7 +44,7 @@ All tools follow these rules:
 
 ## 3. Tool List
 
-25 in total, in the same order as the snapshot. Layers: **curated content** (reads the curated layer; use first), **raw records** (reads events and indexes), **writes and proposals**, **status and usage**.
+35 in total, in the same order as the snapshot. Layers: **curated content** (reads the curated layer; use first), **raw records** (reads events and indexes), **writes and proposals**, **status and usage**.
 
 | Tool | One-line purpose | Layer |
 |---|---|---|
@@ -73,6 +73,9 @@ All tools follow these rules:
 | `propose` | Submit a proposal; it only enters the pending list (the only write tool, MCP annotation `readOnlyHint: false`) | Writes and proposals |
 | `ledger` | Daily pipeline ledger with authorized evidence counts, job states, and gaps | Status and usage |
 | `day_blocks` | Authorized cross-source activity blocks and evidence references for a local date | Curated content |
+| `work_threads`, `work_thread`, `about_me` | Read published work threads and entries | Curated content |
+| `coldstart`, `context_reference` | Read authorized source progress and exact evidence | Curated content |
+| `note`, `deny`, `correct`, `undo`, `audience` | Apply user-authorized memory feedback | Writes and proposals |
 
 Key points (behavior; details follow the snapshots and tests):
 
@@ -108,6 +111,12 @@ Key points (behavior; details follow the snapshots and tests):
 Block `start` and `end` use Unix milliseconds. `main` contains the published one-line summary or null while the block awaits interpretation. A published summary has `main_refs`, while `refs` lists up to 64 references for the block and `ref_count` gives the total. References use existing record IDs and preserve numbered source revisions as integers. Evidence identified only by a fingerprint uses integer revision `1` and carries the full fingerprint in the optional `revision_fingerprint` field. When both a numbered revision and a fingerprint are available, the response includes both. A caller can read a block only while every required reference is visible to them.
 
 Cursors bind the client, date range, and page size. Continuations read publications available at the first page and omit blocks that were deleted, revoked, or superseded. The client's byte limit can shorten a page to a prefix of whole blocks and set `truncated_by_size`. If the first visible block cannot fit, the query returns `max_result_bytes_too_small`.
+
+<a id="published-memory"></a>
+
+### Published work threads, entries, and evidence
+
+`work_threads` and `about_me` page by last activity or update time and recheck authorization on every page. `work_thread` includes linked blocks. A draft block may have a null main statement. `context_reference` accepts the original reference fields and validates authorization, the revision fingerprint, and the span. Replaced, deleted, and out-of-scope evidence all return `unavailable` with reason `reference_unavailable`. Pi uses the external reader profile. Each external feedback operation needs its own `scope.writes` grant. See the [integration contract](../plans/context-tools-integration.md#v17-interface).
 
 <a id="ledger"></a>
 
@@ -145,7 +154,7 @@ Written into the MCP server instructions (`instructions` of `initialize`) and ea
 Rules:
 
 - Paths such as `/local/…` (admin, change push, health check, ingest) and `/health` are always refused on loopback HTTP (403 `local_only`), whatever the token. The full list is in the [Appendix](#local-channel).
-- `/v1/<tool>` on loopback HTTP and on the local channel runs the same code (`run_tool`), so scope filtering and audit are the same. Loopback HTTP accepts only the 25 external tools. The app's own `app_*` read tools and the agent write tools are not in the external catalog; calling them on the local channel with a token returns 403 `internal_only`.
+- `/v1/<tool>` on loopback HTTP and on the local channel runs the same code (`run_tool`), so scope filtering and audit are the same. Loopback HTTP accepts only the 35 external tools. The app's own `app_*` read tools and the agent write tools are not in the external catalog; calling them on the local channel with a token returns 403 `internal_only`.
 - A token is shown only once at registration, and only its SHA-256 is stored. After a client is revoked its token fails at once (401), and a call by a known client after revocation writes `client_revoked`.
 - Clients are registered in Settings → "External Access" (`POST /local/clients`): one token per tool, with the Claude Code command, the Codex config and generic JSON given together. The default scope at registration is in [Section 6](#clients).
 - The environment variables `CANDID_TOKEN`, `CANDID_ENDPOINT` and `CANDID_RUN_DIR` override the token, address and run directory. The command line and the MCP shell connect according to the app's "network proxy" setting (system proxy by default, with a no-proxy option), and `CANDID_PROXY` can override it.
@@ -227,7 +236,7 @@ The six tools below are not in the external catalog (not in the MCP list; loopba
 
 - Each write needs the matching level in the client's `scope.writes` (`annotate`, `reference`, `commitment`, `draft`). The records referenced are checked one by one to be in scope. Each write carries a "who wrote it" mark (client, run, model) and can be undone with `undo_write`. Like queries, writes produce an `access_log`.
 - Writes stay inside this library. Anything to be done outside the app still goes through `propose`.
-- Pi can call only these six tools, `propose` and 18 read tools (`PI_READ_TOOLS`), and is bound by a per-run tool-call budget; going over returns 429 `budget_exhausted`.
+- Pi can call only these six tools, `propose` and 24 read tools (`PI_READ_TOOLS`), and is bound by a per-run tool-call budget; going over returns 429 `budget_exhausted`.
 - The product behavior of these tools is in [Workflows](workflows.en.md).
 
 <a id="local-channel"></a>
@@ -238,14 +247,14 @@ The local channel (`/local/…`, plus `/health` and `/v1/…`) is served only on
 
 | Path | Method | One-line purpose |
 |---|---|---|
-| `/v1/<25 tools>` | POST | Query tools; no token means the app, a token means that client |
+| `/v1/<35 tools>` | POST | Query tools; no token means the app, a token means that client |
 | `/v1/app_*` (10: `app_person_correct`, `app_people_candidates`, `app_activities`, `app_activity`, `app_media`, `app_recognition`, `app_pending_recognition`, `app_ocr`, `app_retention_count`, `app_day_counts`) | POST | Read and write tools for the app's own use; internal clients only |
 | `/v1/<agent write tools>` (6, see Section 8) | POST | Agent write tools; the app uses no token, Pi uses its own run token |
 | `/health` | GET | Process, library and endpoint identity |
 | `/local/status` | GET | Sync phase, event count, recent changes, issues, last check |
 | `/local/events` | GET | Change push: newline-delimited JSON (`hello`, `status`, `data`, `clients`); the connection stays until one side closes; at most 8 subscribers |
 | `/local/clients` | GET | Registered clients and recent use |
-| `/local/clients` | POST | Register a client; returns a one-time token and the Claude Code, Codex and generic JSON configs |
+| `/local/clients` | POST | Register a client with optional `context_writes`; returns a one-time token and setup snippets |
 | `/local/clients/revoke` | POST | Revoke a client (the "local command line" cannot be revoked, 409) |
 | `/local/sync` | POST | Trigger one sync now (202) |
 | `/local/verify` | POST | Check the desktop ledger against the timeline |
@@ -273,7 +282,7 @@ The local channel (`/local/…`, plus `/health` and `/v1/…`) is served only on
 | `/local/automation` | POST | Skill and automation management commands |
 | `/local/screen` | POST | Screen-related commands |
 | `/local/voiceprints` | POST | Voiceprint management commands |
-| `/local/context` | POST | Read context as the app. Supports `ledger` and `day_blocks` through a flat request with an `action` field. Each action uses its query tool’s response and audit. Requests that carry an authorization header receive 403 `internal_only`. |
+| `/local/context` | POST | Read context and submit feedback as the app. Send a flat request with an `action` field. The app shares responses and audit with the external tools. An authorization header returns 403 `internal_only`. |
 | `/local/agenda` | POST | The "Today" column: decisions on pending proposals, commitment candidates, items and memos (see [Section 7](#proposals)) |
 | `/local/pi/start`, `/local/pi/stop`, `/local/pi/idle` | POST | Start, stop and idle a Pi run |
 | `/local/pi/run` | GET | Current run state |
@@ -320,7 +329,7 @@ Writes require a Boolean `enabled`. An invalid type returns 400. A change publis
 
 | Item | Status | Notes |
 |---|---|---|
-| Snapshot guard for the `/local/` endpoint list | Not implemented | Only the 25 external tools have snapshots (`mcp-tools.json`, `candid-tools.txt`). The local channel paths, methods and the `action` of each command have no written contract, and Section 9 is compiled by hand from the code. A path-list snapshot and a routing test should be added |
+| Snapshot guard for the `/local/` endpoint list | Not implemented | Only the 35 external tools have snapshots (`mcp-tools.json`, `candid-tools.txt`). The local channel paths, methods and the `action` of each command have no written contract, and Section 9 is compiled by hand from the code. A path-list snapshot and a routing test should be added |
 | A separate `raw` grant for the curated layer | Not implemented | The design once said "only the curated layer is open by default; the raw layer needs a separate `raw` grant, and `evidence` needs it". `ClientScope` has no `raw` switch; `evidence` is bound by `text`, `derived` and the source scope like the other tools |
 | Raw event IDs not exposed directly to AI | Not implemented | The design once said curated-layer objects carry only their own `id` and a source note. Today a message's `ref` is the id of the underlying event, and `evidence` returns event summaries |
 | Demote the old raw tools to a capability under `evidence` | Not implemented | `search`, `timeline`, `context`, `get_event` and others are still in the external catalog; their priority is lowered only by the server instructions and the call order |

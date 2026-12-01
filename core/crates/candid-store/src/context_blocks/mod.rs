@@ -6,6 +6,7 @@ mod partition;
 pub(crate) mod reader;
 mod replay;
 mod storage;
+pub(crate) use storage::public_references;
 
 use std::collections::{BTreeMap, BTreeSet};
 

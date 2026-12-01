@@ -53,22 +53,24 @@ fn candid_day_blocks_uses_the_running_core_and_keeps_the_cursor() {
         assert_eq!(store.event_count().unwrap(), 2);
         store.register_client("Synthetic CLI", "cli", &ClientScope::unbounded(), None).unwrap()
     };
-    let call = |more: &[&str]| {
-        let output = std::process::Command::new(env!("CARGO_BIN_EXE_candid"))
-            .args(["day_blocks", "--date", &date, "--limit", "1"])
-            .args(more)
+    let invoke = |arguments: &[&str]| {
+        std::process::Command::new(env!("CARGO_BIN_EXE_candid"))
+            .args(arguments)
             .env("CANDID_ENDPOINT", format!("http://127.0.0.1:{}", service.port()))
             .env("CANDID_TOKEN", client.token.as_deref().unwrap())
             .env("CANDID_RUN_DIR", &run)
             .env("CANDID_PROXY", "direct")
-            .output().unwrap();
+            .output().unwrap()
+    };
+    let read = |arguments: &[&str]| {
+        let output = invoke(arguments);
         assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
         serde_json::from_slice::<Value>(&output.stdout).unwrap()
     };
 
-    let first = call(&[]);
+    let first = read(&["day_blocks", "--date", &date, "--limit", "1"]);
     let cursor = first["next_cursor"].as_str().unwrap();
-    let next = call(&["--cursor", cursor]);
+    let next = read(&["day_blocks", "--date", &date, "--limit", "1", "--cursor", cursor]);
     assert_eq!(first["items"].as_array().unwrap().len(), 1);
     assert_eq!(next["items"].as_array().unwrap().len(), 1);
     assert_ne!(first["items"][0]["id"], next["items"][0]["id"]);
@@ -78,5 +80,13 @@ fn candid_day_blocks_uses_the_running_core_and_keeps_the_cursor() {
     let direct = store.call_tool("day_blocks", args.to_string().as_bytes(), &client.client_id).unwrap();
     assert_eq!(next, direct);
     drop(store);
+    let reference = first["items"][0]["refs"][0].to_string();
+    let evidence = read(&["context_reference", "--json", &reference]);
+    assert_eq!(evidence["status"], "available");
+    assert_eq!(evidence["excerpt"], "SYNTHETIC focus");
+    let coldstart = read(&["coldstart"]);
+    assert_eq!(coldstart, serde_json::json!({"state":"not_started","sources":[]}));
+    let denied = invoke(&["note", "--kind", "statement", "--content", "SYNTHETIC read-only client"]);
+    assert!(!denied.status.success());
     service.stop();
 }

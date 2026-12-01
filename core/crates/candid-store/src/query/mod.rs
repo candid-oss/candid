@@ -12,6 +12,7 @@ pub(crate) mod core;
 pub mod dispatch;
 mod energy;
 mod ledger;
+mod memory_context;
 mod search;
 mod tools;
 pub mod types;

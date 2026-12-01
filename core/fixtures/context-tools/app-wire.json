@@ -26,6 +26,10 @@
       "refs":[{"id":"msg:synthetic","kind":"message","revision":2}]
     }
   },
+  "context_reference": {
+    "request": {"action":"context_reference","id":"msg:synthetic-fingerprint","kind":"message","revision":1,"revision_fingerprint":"0123456789abcdef0123456789abcdef0123456789abcdef"},
+    "response": {"status":"unavailable","reason":"reference_unavailable"}
+  },
   "loops": {
     "request": {"action":"loops","owner":"other","state":"open","cursor":"synthetic-page-one"},
     "response": {"items":[{"id":"synthetic-item","owner":"other","counterpart":null,"what":"Synthetic promise","since":null,"due":null,"state":"open","refs":[{"id":"msg:synthetic","kind":"message","revision":2,"span":{"start":4,"end":11}}]}],"next_cursor":"synthetic-page-two"}
