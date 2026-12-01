@@ -175,6 +175,12 @@ final class AIConversationHistory {
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: staged.path)
         let receipt = try await client.importLegacy(staged: stagedID, expected: expected)
         guard receipt.id == expected else { throw CoreError.badResponse }
+        do {
+            let saved = try await pull(expected, client: client)
+            if receipt.imported && saved.conversation.messages.count != receipt.messages { throw CoreError.badResponse }
+        } catch CoreError.service(404, _, _) where !receipt.imported {
+            // A deleted conversation has a tombstone. Its legacy file must not be replayed.
+        }
         guard FileManager.default.contentsEqual(atPath: file.path, andPath: staged.path) else { return }
         try FileManager.default.removeItem(at: file)
     }
