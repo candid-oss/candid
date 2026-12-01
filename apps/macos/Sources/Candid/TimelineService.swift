@@ -119,6 +119,7 @@ import CandidClient
     /// Called when the App quits: stops the core this App started (it finishes the pass it is in).
     func stop() {
         AgentFolderWatcher.shared.stop()
+        CalendarTimelineSync.shared.stop()
         feed?.cancel(); feed = nil
         statusTask?.cancel(); statusTask = nil
         supervisor?.stop()
@@ -164,6 +165,7 @@ import CandidClient
                     self.desktopStore?.coreChanged()
                     BackgroundPower.shared.start()
                     BackgroundPower.shared.coreChanged()
+                    if CalendarTimelineSync.available { CalendarTimelineSync.shared.start(channel: channel) }
                     Task { await self.ensureCutover() }
                 case "status": self.refreshStatus()
                 case "clients": await self.refreshClients()
@@ -235,6 +237,7 @@ import CandidClient
 
     func syncNow() {
         guard let channel else { return }
+        CalendarTimelineSync.shared.request(manual: true)
         Task { try? await channel.syncNow() }
     }
 
