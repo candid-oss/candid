@@ -33,7 +33,6 @@ apps/macos/Sources/Candid/MediaLibraryClient.swift | try await Task.sleep(for: .
 apps/macos/Sources/Candid/PlaybackController.swift | do { try await Task.sleep(for: .milliseconds(200)) } catch { return } | Playback position, only while audio plays.
 apps/macos/Sources/Candid/System/RecordingControl.swift | try? await Task.sleep(for: .milliseconds(200)) | An intent or link launched the App: waits up to 10 s for the session to be ready.
 apps/macos/Sources/Candid/System/RecordingControl.swift | try? await Task.sleep(for: .milliseconds(250)) | Waits up to 10 s for the core channel when a shortcut asks for the day summary.
-apps/macos/Sources/Candid/PiAgent.swift | while process.isRunning && Date() < deadline { try? await Task.sleep(for: .milliseconds(30)) } | Stopping Pi: waits a bounded time for it to exit.
 apps/macos/Sources/Candid/Components.swift | while process.isRunning && Date() < deadline { usleep(10_000) } | Waits a bounded time for a helper process to exit.
 apps/macos/Sources/Candid/DesktopSession.swift | try await Task.sleep(for: .seconds(2)) | Send-proof check after typing in a chat app: at most 15 tries, only while recording.
 apps/macos/Sources/Candid/DesktopPeriodicSampler.swift | do { try await sleep(.seconds(interval)) } catch { return } | The capture's own sampling interval while recording is on (capture policy; its pace follows the power setting, workflow A).

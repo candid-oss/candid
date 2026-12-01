@@ -19,6 +19,8 @@ python3 "$ROOT_DIR/script/test_recording_recovery.py"
 CORE_DIR="$(cd "$ROOT_DIR/../../core" && pwd)"
 cargo build -q --manifest-path "$CORE_DIR/Cargo.toml" -p candid-cli
 export CANDID_CORE_BIN="$CORE_DIR/target/debug/candid"
+cargo build -q --manifest-path "$CORE_DIR/Cargo.toml" -p candid-service --example pi_memory_fixture
+export CANDID_PI_MEMORY_FIXTURE="$CORE_DIR/target/debug/examples/pi_memory_fixture"
 # Tests must never reach the user's running core or library: give them an empty run directory of their own.
 export CANDID_RUN_DIR="$(mktemp -d -t candid-test-run)"
 TEST_LOG="$(mktemp -t candid-swift-tests)"

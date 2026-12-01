@@ -1,0 +1,33 @@
+# Pi memory runs and deliverables
+
+[中文](memory-runtime.md)
+
+**Status**: The Mac app can claim cross-source memory jobs, run them through Pi, and publish through schema v17. The deliverables currently serve the app.
+
+## Claiming and authorization
+
+Once a block has a reading, the app claims on core connection, data, power, or Pi-idle events. The existing job queue deduplicates each block revision and prioritizes the latest 14 days. Automatic claiming checks the organization setting, current quality report, and existing power policy. An explicit Run Now uses the existing manual admission and still checks sources, models, and spend. Automatic Pi uses the local background lane or one of the four shared remote slots. Jobs stay queued while paused or waiting for power, authorization, or a model.
+
+The core freezes the exact block revision, all required underlying evidence, readable prior versions, and permitted write targets through v17. Sources that support older versions require authorization for the current attempt too. The first pass handles A1–A4 and bounded observations. A new thread requires two blocks with independent evidence for the same explicit goal. An existing thread requires a verified goal match and current reader access. Prior versions provide context for the task.
+
+Trusted code supplies the app with a single-use ticket. The app uses the existing Pi RPC launcher. Its token grants access only to the batch's private tools and model calls. Each attempt uses a separate working directory. Tool arguments, results, and model text stay out of chat history. When the installed Pi matches the supported major and minor version, the app atomically prepares its bundled extension beside the installed dependencies using a content-addressed filename. Concurrent app versions can load their own extension. Development overrides load their specified extension directly.
+
+Production on-device runs use a configured loopback Ollama server. The core checks the model format, tool support, and remote metadata with a data-free probe, and rechecks before sending any model request. The connection is direct and follows no redirects. A remote run requires a configured HTTPS model and explicit remote permission for every source in the batch. Pi never receives the provider key. [Ollama model metadata](https://docs.ollama.com/api/show)
+
+## Accounting and publication
+
+The core checks authorization and usage before each call, including the existing daily spend reservation. The batch caps model calls, tool calls, request bytes, output tokens, and the attempt duration. Counters are durable and missing model usage retains the reserved maximum. Process shutdown waits for the exit notification or a one-shot deadline and terminates the process if needed. Cancelled or revoked attempts lose tool access immediately. The ledger settles late usage and withholds the reply.
+
+Memory tools write only to v17 staging. A validated completion commits object revisions, the change note, job state, and source progress together. An unchanged batch also settles work and advances progress. Cancellation, a missing completion, timeout, or invalidation discards staging. The app can read the most recent status and accounting. The energy ledger combines sampled Pi process CPU with measured core thread CPU and keeps wall time separate.
+
+## App deliverables
+
+- Today shows accessible threads, change notes, open commitments, and coverage gaps. A closed day's review reuses cited main claims from its block readings. Empty days have no review.
+- Meeting preparation requires opted-in calendar capture and a fresh, complete EventKit snapshot. The core shows confirmed attendees for a current, upcoming occurrence only when it can verify the source revision. A reschedule, cancellation, source revocation, expired snapshot, or missing revision withdraws the briefing. A currently authorized schedule can still be shown.
+- Actionable meeting preparation and confirmed upcoming deadlines are available as pull-based attention items. Each occurrence and timing has a stable ID. The app exposes up to two new items per local day. Categories can be muted.
+- Collaboration instructions support preview, manual publishing, and installation. A candidate uses the selected edited, externally readable entries, with general methods available as a fallback. A changed preview requires a new confirmation. Revoking reader access hides affected published text. The user manages already-installed copies.
+
+## Pending work
+
+- Cross-source meeting topics and prior agreements, recipient-specific collaboration context, week and month deliverables, and multiple-choice triggers remain pending. Unknown or expired question submissions are denied.
+- External background runners still need their own isolation and accounting checks. [I2 handoff](../plans/i2-runtime-preflight.md)

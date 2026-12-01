@@ -171,6 +171,8 @@ The core stores the conversation history. Opening the AI page imports the old pe
 
 <a id="pi-guardrails"></a>
 
+A private ticket starts a [Pi memory run](memory-runtime.en.md), which publishes through v17.
+
 ### 5.2 Guardrails: Three Tool Levels, Permissions Checked in the Core
 
 Every tool the extension provides calls the core (with this run's token). The core checks against the scope of `candid-pi` and writes the access log. Pi has no other tool. Hiding a tool in the extension is only a convenience; permission is judged only in the core.

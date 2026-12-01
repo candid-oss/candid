@@ -28,11 +28,33 @@ struct ContextCollaborationView: View {
                 case .failed: ContextFeedback(text: L("加载协作说明失败"), actionTitle: L("重试")) { retry += 1 }
                 case .loaded(let current):
                     VStack(alignment: .leading, spacing: Space.xs) {
-                        Text(L("当前版本 %@", current.version)).typography(.secondary, digits: true).foregroundStyle(.secondary)
-                        Text(current.text).typography(.body).textSelection(.enabled)
+                        if current.text.isEmpty {
+                            Text(L("还没有发布协作说明")).typography(.secondary).foregroundStyle(.secondary)
+                        } else {
+                            Text(L("当前版本 %@", current.version)).typography(.secondary, digits: true).foregroundStyle(.secondary)
+                            Text(current.text).typography(.body).textSelection(.enabled)
+                        }
+                        if let preview = current.preview, let key = current.previewKey, !preview.isEmpty {
+                            DisclosureRow(L("预览协作说明")) {
+                                VStack(alignment: .leading, spacing: Space.s) {
+                                    Text(preview).typography(.body).textSelection(.enabled)
+                                    ConfirmButton(title: L("发布协作说明"), confirmTitle: L("发布")) {
+                                        Task {
+                                            do {
+                                                try await channel.publishCollaborationProfile(preview: key, expectedVersion: current.version)
+                                                retry += 1
+                                            } catch { failed = true }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
                 if allowsInstallation { installation }
+                if failed && url == nil {
+                    ContextFeedback(text: L("协作说明可能已更新"), actionTitle: L("重新读取")) { failed = false; retry += 1 }
+                }
             }
             .padding(.horizontal, Space.page).padding(.bottom, Space.xl)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -48,7 +70,7 @@ struct ContextCollaborationView: View {
             }
             switch installed {
             case .missing:
-                if let current = profile.value, let url {
+                if let current = profile.value, !current.text.isEmpty, let url {
                     PrimaryButton(title: L("安装")) { apply(.install(current), to: url) }
                 }
             case .managed(let version, let text, let data):
@@ -74,7 +96,7 @@ struct ContextCollaborationView: View {
                 .typography(.secondary).foregroundStyle(.secondary)
             if let url {
                 HStack(spacing: Space.xs) {
-                    if let current = profile.value, current.version != version || current.text != text {
+                    if let current = profile.value, !current.text.isEmpty, current.version != version || current.text != text {
                         PrimaryButton(title: L("更新")) { apply(.update(current, matching: data), to: url) }
                     }
                     ConfirmButton(title: L("移除"), confirmTitle: L("移到废纸篓")) { apply(.remove(matching: data), to: url) }

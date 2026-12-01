@@ -9,6 +9,7 @@
 //   CANDID_PI_TOOLS      comma-separated core tool names the run may use (from /local/pi/start)
 //   CANDID_PI_MODEL      display name of the frozen model
 //   CANDID_PI_CONTEXT    context window in tokens (optional)
+//   CANDID_PI_MEMORY     private one-shot memory run
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
@@ -26,6 +27,7 @@ const TOKEN = env("CANDID_PI_TOKEN");
 const ALLOWED = new Set(env("CANDID_PI_TOOLS").split(",").map((s) => s.trim()).filter(Boolean));
 const MODEL_NAME = env("CANDID_PI_MODEL") || "agent_chat";
 const CONTEXT = Number(env("CANDID_PI_CONTEXT")) || 32_000;
+const MEMORY = env("CANDID_PI_MEMORY") === "1";
 const MAX_RESULT_CHARS = 24_000;
 
 /** One request to the core over the Unix socket. */
@@ -215,6 +217,45 @@ const TOOLS: ToolSpec[] = [
   },
 ];
 
+const memorySpan = Type.Union([
+  Type.Object({ unit: Type.Literal("characters"), field: Type.String(), chunk_ord: opt(Type.Union([Type.Integer(), Type.Null()])),
+    start: Type.Integer(), end: Type.Integer() }),
+  Type.Object({ unit: Type.Literal("audio_ms"), start: Type.Integer(), end: Type.Integer() }),
+  Type.Null(),
+]);
+const memoryRef = Type.Object({ id: Type.String(), kind: Type.String(), revision: Type.String(), span: opt(memorySpan) });
+const assertion = Type.Object({ statement: Type.String(), refs: Type.Array(memoryRef) });
+const audience = Type.Union([Type.Literal("self"), Type.Literal("local_ai"), Type.Literal("external")]);
+const blockLink = Type.Object({ block: Type.Object({ id: Type.String(), revision: Type.Integer() }), refs: Type.Array(memoryRef) });
+const threadDraft = Type.Object({ id: Type.String(), title: Type.String(),
+  state: opt(Type.Union([Type.Literal("active"), Type.Literal("stalled"), Type.Literal("closed"), Type.Null()])),
+  line: assertion, paragraph: Type.Array(assertion), people: Type.Array(Type.String()), pending: Type.Array(assertion) });
+const memoryWrite = (core: string, description: string, parameters: any): ToolSpec =>
+  ({ name: `pv_${core}`, core, label: description, description, parameters });
+const MEMORY_TOOLS: ToolSpec[] = [
+  { name: "pv_memory_batch", core: "memory_batch", label: "读取本批资料",
+    description: "读取核心为本次运行准备的资料和出处。", parameters: Type.Object({}) },
+  memoryWrite("observe", "暂存有时间和出处的观察。使用批次分配的 ID，时间用毫秒。", Type.Object({
+    observation: Type.Object({ id: Type.String(), about: Type.String(), predicate: Type.String(), scene: Type.String(),
+      value: Type.String(), statement: Type.String(), kind: Type.Union([Type.Literal("event"), Type.Literal("state")]),
+      entries: Type.Array(Type.String()), valid_from: Type.Integer(), valid_to: opt(Type.Union([Type.Integer(), Type.Null()])),
+      confirmed_at: Type.Integer(), confidence: Type.Union([Type.Literal("low"), Type.Literal("medium"), Type.Literal("high")]),
+      refs: Type.Array(memoryRef), audience }),
+  })),
+  memoryWrite("invalidate", "暂存旧状态失效，指向替代观察。", Type.Object({ observation: Type.String(), replaced_by: Type.String() })),
+  memoryWrite("thread_upsert", "暂存新事或对已有事的更新。", Type.Object({ thread: threadDraft })),
+  memoryWrite("thread_link", "暂存事与块的关联。", Type.Object({ thread: Type.String(), block: blockLink })),
+  memoryWrite("thread_merge", "暂存合并有共同目标的事。", Type.Object({ from: Type.String(), into: Type.String(), refs: Type.Array(memoryRef) })),
+  memoryWrite("thread_split", "暂存有独立目标的分支。", Type.Object({ from: Type.String(), thread: threadDraft, blocks: Type.Array(blockLink) })),
+  memoryWrite("entry_upsert", "暂存带逐句依据的认识。", Type.Object({ entry: Type.Object({
+    id: Type.String(), question: Type.String(), line: assertion, paragraph: Type.Array(assertion), audience }),
+  })),
+  { name: "pv_finish_memory_run", core: "finish_memory_run", label: "完成本批记忆",
+    description: "提交完成请求。没有暂存变化时 change_note 传 null。以核心回执为准。",
+    parameters: Type.Object({ run_id: Type.String(), attempt: Type.Integer({ minimum: 1 }),
+      change_note: Type.Union([Type.Null(), Type.String()]) }) },
+];
+
 /** The model endpoint Pi talks to: a loopback server on a random port and secret path that forwards each chat
  * completion to the core (which holds the key, the frozen model and the budget) and replays the answer as SSE. */
 async function startModelBridge(): Promise<string> {
@@ -288,7 +329,7 @@ export default async function (pi: ExtensionAPI) {
   } as any);
 
   const ours = new Set<string>();
-  for (const spec of TOOLS) {
+  for (const spec of MEMORY ? MEMORY_TOOLS : TOOLS) {
     if (!ALLOWED.has(spec.core)) continue;
     ours.add(spec.name);
     pi.registerTool({
@@ -297,9 +338,10 @@ export default async function (pi: ExtensionAPI) {
       description: spec.description,
       promptSnippet: spec.description.split("。")[0],
       parameters: spec.parameters,
-      executionMode: spec.core === "memories" || ["status", "overview", "search", "timeline", "context", "get_event", "episodes", "episode", "records", "agent"].includes(spec.core) ? undefined : "sequential",
+      executionMode: !MEMORY && (spec.core === "memories" || ["status", "overview", "search", "timeline", "context", "get_event", "episodes", "episode", "records", "agent"].includes(spec.core)) ? undefined : "sequential",
       async execute(_id: string, params: any, signal?: AbortSignal) {
-        const { status, json } = await core(`/v1/${spec.core}`, params ?? {}, signal);
+        const path = MEMORY ? `/local/pi/memory/tool/${spec.core}` : `/v1/${spec.core}`;
+        const { status, json } = await core(path, params ?? {}, signal);
         if (status !== 200) {
           return { content: [{ type: "text", text: errorMessage(json, status) }], details: { status, error: json?.error ?? json }, isError: true };
         }

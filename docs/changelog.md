@@ -57,6 +57,7 @@
 - 备份跳过被锁的数据库；若干在 macOS CI 上偶发失败的测试已稳定。
 
 ### 内部
+- Mac App 按事件领取已就绪的跨来源块，经私有 Pi 执行并用 v17 发布。今天页接入有出处的日回顾与会前要点，协作说明由用户预览后手动发布。升级后的 App 可复用兼容的 Pi 依赖加载随应用发布的扩展。（[Pi 记忆运行](specs/memory-runtime.md)）
 - 核心提供「让 Candid 整理」本地设置。暂停保留自动作业和细项设置，重新开启后续跑，手动入口继续沿用现有护栏。（[工作流](specs/workflows.md#organization-setting)）
 - 表结构版本 14 登记项目文件夹来源与文件变化事件。项目目录可先预览再授权，增量写入文件变化证据，并按事件回读原文件。（[项目文件夹](specs/connectors.md#project-folders)）
 - App 可通过 `POST /local/context` 读取链路账，新入口沿用原查询结果与审计。（[本地通道](specs/query.md#local-channel)）

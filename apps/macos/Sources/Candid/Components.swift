@@ -181,8 +181,10 @@ enum PiComponent {
     static var managedHome: URL { Components.root.appendingPathComponent("pi", isDirectory: true) }
 
     /// The version the extension was built and tested against.
-    static var pinned: String? {
-        guard let data = try? Data(contentsOf: skeleton.appendingPathComponent("package.json")),
+    static var pinned: String? { pinned(in: skeleton) }
+
+    static func pinned(in folder: URL) -> String? {
+        guard let data = try? Data(contentsOf: folder.appendingPathComponent("package.json")),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
         return (json["dependencies"] as? [String: String])?[package]
     }
@@ -194,8 +196,8 @@ enum PiComponent {
     }
 
     /// Same major and minor as the pinned version.
-    static func isCompatible(_ version: String) -> Bool {
-        guard let pinned else { return false }
+    static func isCompatible(_ version: String, in skeleton: URL = PiComponent.skeleton) -> Bool {
+        guard let pinned = pinned(in: skeleton) else { return false }
         return version.split(separator: ".").prefix(2) == pinned.split(separator: ".").prefix(2)
     }
 

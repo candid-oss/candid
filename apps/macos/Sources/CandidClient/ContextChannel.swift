@@ -170,6 +170,15 @@ public struct ContextChannel: Sendable {
         try request.decode(try await exchange(JSONEncoder().encode(request)))
     }
 
+    public func publishCollaborationProfile(preview: String, expectedVersion: Int) async throws {
+        struct Publish: Encodable {
+            let action = "publish_collaboration_profile"
+            var preview_key: String
+            var expected_version: Int
+        }
+        _ = try await exchange(JSONEncoder().encode(Publish(preview_key: preview, expected_version: expectedVersion)))
+    }
+
     public func write(_ request: ContextWrite) async throws {
         _ = try await exchange(JSONEncoder().encode(request))
     }

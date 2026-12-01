@@ -19,7 +19,6 @@ import TimelineConnectors
     private lazy var importer = CalendarTimelineImporter(source: EventKitDataSource())
     private var channel: LocalChannel?
     private var observers: [NSObjectProtocol] = []
-    private var lastAuthorization: [EKAuthorizationStatus] = []
     private var task: Task<Void, Never>?
     /// nil when no trigger is pending, true when the user requested an immediate sync.
     private var pending: Bool?
@@ -36,7 +35,7 @@ import TimelineConnectors
             }
             observers.append(notifications.addObserver(forName: NSApplication.didBecomeActiveNotification,
                                                        object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.authorizationChanged() }
+                MainActor.assumeIsolated { self?.request() }
             })
             observers.append(notifications.addObserver(forName: BackgroundPower.changed, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated {
@@ -44,7 +43,6 @@ import TimelineConnectors
                 }
             })
         }
-        if Self.enabled { lastAuthorization = Self.authorization }
         request()
     }
 
@@ -57,11 +55,10 @@ import TimelineConnectors
 
     func consentChanged(enabled: Bool) {
         if enabled {
-            lastAuthorization = Self.authorization
             request()
         } else {
-            lastAuthorization = []
             cancelPending()
+            if let channel { Task { await importer.invalidateSchedule(on: channel) } }
         }
     }
 
@@ -72,18 +69,6 @@ import TimelineConnectors
     }
 
     private static var enabled: Bool { UserDefaults.standard.bool(forKey: consentKey) }
-    private static var authorization: [EKAuthorizationStatus] {
-        [EKEventStore.authorizationStatus(for: .event), EKEventStore.authorizationStatus(for: .reminder)]
-    }
-
-    private func authorizationChanged() {
-        guard Self.enabled else { return }
-        let statuses = Self.authorization
-        guard lastAuthorization != statuses else { return }
-        lastAuthorization = statuses
-        request()
-    }
-
     private func cancelPending() {
         pending = nil
         waitingForPower = false

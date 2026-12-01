@@ -179,9 +179,11 @@ import CandidClient
                 case "project_folders": ProjectFolderWatcher.shared.reload()
                 case "data": self.dataVersion += 1; self.jobsVersion += 1; self.refreshStatus(); self.desktopStore?.coreChanged()
                 case "jobs": self.jobsVersion += 1
+                case "calendar_snapshot": self.dataVersion += 1
+                case "pi_memory": self.dataVersion += 1; self.jobsVersion += 1
                 default: break
                 }
-                if ["hello", "data"].contains(event.type) { self.notifyChange() }
+                if ["hello", "data", "power", "pi_memory", "pi_idle"].contains(event.type) { self.notifyChange() }
             }
         }
     }

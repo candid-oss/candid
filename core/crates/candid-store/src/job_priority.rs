@@ -76,6 +76,7 @@ pub const JOB_CLASSES: &[JobClass] = &[
     JobClass { kind: "store.retention", priority: 3, max_age_ms: None, cost: Cost::Light, runner: Runner::Core, organization: false },
     // Automatic skill runs: queued by the core, claimed and run by Pi with the agent_chat model.
     JobClass { kind: "agent.skill", priority: 3, max_age_ms: None, cost: Cost::ByModel, runner: Runner::Agent, organization: true },
+    JobClass { kind: "memory.organize", priority: 3, max_age_ms: None, cost: Cost::ByModel, runner: Runner::Agent, organization: true },
     // The app's own background work on screenshots; it asks the gate (`POST /local/power {"action":"allows"}`)
     // before each automatic run. Capture itself (and its inline WebP encoding) is not background work.
     // System OCR (Vision framework) of a captured or stored screenshot: a fraction of a second, no large model.

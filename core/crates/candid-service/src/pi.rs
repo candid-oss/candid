@@ -62,6 +62,15 @@ fn current() -> std::sync::MutexGuard<'static, Option<Run>> {
     runs().lock().unwrap_or_else(|p| p.into_inner())
 }
 
+pub(crate) fn start_lock() -> std::sync::MutexGuard<'static, ()> {
+    static START: Mutex<()> = Mutex::new(());
+    START.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+pub(crate) fn occupied() -> bool {
+    current().as_ref().is_some_and(|r| r.active && r.stopped.is_none())
+}
+
 fn ok(v: &Value) -> HttpResponse {
     HttpResponse { status: 200, body: serde_json::to_vec(v).unwrap_or_default() }
 }
@@ -84,7 +93,7 @@ pub(crate) fn route(core: &Core, request: &HttpRequest) -> Option<HttpResponse> 
         return Some(match (request.method.as_str(), rest) {
             ("POST", "start") => start(core, request),
             ("POST", "stop") => stop(core, request),
-            ("POST", "idle") => idle(request),
+            ("POST", "idle") => idle(core, request),
             ("GET", "run") => ok(&run_json()),
             _ => HttpResponse::error(404, "unknown", "没有这个接口。"),
         });
@@ -170,13 +179,12 @@ fn run_json() -> Value {
 }
 
 fn start(core: &Core, request: &HttpRequest) -> HttpResponse {
-    static START:OnceLock<Mutex<()>>=OnceLock::new();
-    let _start=START.get_or_init(||Mutex::new(())).lock().unwrap_or_else(|e|e.into_inner());
+    let _start = start_lock();
     let mut v: Value = match serde_json::from_slice(&request.body) {
         Ok(v) => v,
         Err(_) => return HttpResponse::error(400, "json", "请求无效"),
     };
-    if current().as_ref().is_some_and(|r|r.active&&r.stopped.is_none()) {
+    if occupied() || crate::pi_memory::occupied(core) {
         return HttpResponse::error(409,"agent_busy","另一个 AI 任务正在运行。");
     }
     let automation=v["automation_id"].as_str().map(str::to_string);
@@ -275,9 +283,14 @@ fn start(core: &Core, request: &HttpRequest) -> HttpResponse {
     ok(&response)
 }
 
-fn idle(request:&HttpRequest)->HttpResponse {
-    let v:Value=serde_json::from_slice(&request.body).unwrap_or(Value::Null);
-    if let Some(r)=current().as_mut().filter(|r|r.run_id==v["run_id"].as_str().unwrap_or("")){r.active=false;}
+fn idle(core: &Core, request: &HttpRequest) -> HttpResponse {
+    let body: Value = serde_json::from_slice(&request.body).unwrap_or(Value::Null);
+    let mut guard = current();
+    if let Some(run) = guard.as_mut().filter(|run| body["run_id"] == run.run_id && run.active) {
+        run.active = false;
+        drop(guard);
+        core.feed.announce("pi_idle");
+    }
     ok(&json!({"ok":true}))
 }
 fn stop(core: &Core, request:&HttpRequest) -> HttpResponse {
@@ -289,6 +302,7 @@ fn stop(core: &Core, request:&HttpRequest) -> HttpResponse {
     if let Err(e) = lock(&core.store).detach_agent_client(PI_CLIENT_ID) {
         return store_error(&e);
     }
+    if ended.is_some() { core.feed.announce("pi_idle"); }
     ok(&json!({"stopped": ended.map(|r| r.run_id)}))
 }
 
@@ -342,7 +356,7 @@ fn model(core: &Core, request: &HttpRequest, token: &str) -> HttpResponse {
             Err(e) => return store_error(&e),
         }
     };
-    let result = send(&run, payload);
+    let result = send(&run.provider, run.timeout_ms, payload, false, None);
     let store = lock(&core.store);
     match result {
         Ok(mut answer) => {
@@ -367,14 +381,23 @@ fn model(core: &Core, request: &HttpRequest, token: &str) -> HttpResponse {
     }
 }
 
-fn send(run: &Run, payload: Vec<u8>) -> Result<Value, String> {
-    let p = &run.provider;
+pub(crate) fn send(p: &Value, timeout_ms: u64, payload: Vec<u8>, direct: bool, max_bytes: Option<usize>) -> Result<Value, String> {
+    use std::io::Read;
     let raw = p["base_url"].as_str().ok_or("waiting_model")?.trim_end_matches('/');
     let base = if p["api"] == "ollama" && !raw.ends_with("/v1") { format!("{raw}/v1") } else { raw.to_string() };
     let url = format!("{base}/chat/completions");
-    let mut builder = reqwest::blocking::Client::builder().no_proxy().timeout(Duration::from_millis(run.timeout_ms)).redirect(reqwest::redirect::Policy::none());
-    let env = std::env::vars().collect();
-    match crate::proxy::route_for(crate::proxy::ProxyMode::current(&env), &url) {
+    let mut builder = reqwest::blocking::Client::builder().no_proxy().timeout(Duration::from_millis(timeout_ms)).redirect(reqwest::redirect::Policy::none());
+    let route = if direct {
+        builder = builder.resolve_to_addrs("localhost", &[
+            std::net::SocketAddr::from((std::net::Ipv4Addr::LOCALHOST, 0)),
+            std::net::SocketAddr::from((std::net::Ipv6Addr::LOCALHOST, 0)),
+        ]);
+        crate::proxy::Route::Direct
+    } else {
+        let env = std::env::vars().collect();
+        crate::proxy::route_for(crate::proxy::ProxyMode::current(&env), &url)
+    };
+    match route {
         crate::proxy::Route::Direct => {}
         crate::proxy::Route::Http { host, port } => builder = builder.proxy(reqwest::Proxy::all(format!("http://{host}:{port}")).map_err(|_| "proxy_configuration")?),
         crate::proxy::Route::Socks { host, port } => builder = builder.proxy(reqwest::Proxy::all(format!("socks5h://{host}:{port}")).map_err(|_| "proxy_configuration")?),
@@ -391,11 +414,17 @@ fn send(run: &Run, payload: Vec<u8>) -> Result<Value, String> {
     }
     let response = req.send().map_err(|e| if e.is_timeout() { "timeout".to_string() } else { "transport".to_string() })?;
     let status = response.status().as_u16();
-    let text = response.text().map_err(|_| "transport")?;
     if !(200..300).contains(&status) {
         return Err(format!("http_{status}"));
     }
-    let answer: Value = serde_json::from_str(&text).map_err(|_| "invalid_response")?;
+    let answer: Value = if let Some(max_bytes) = max_bytes {
+        let mut body = Vec::new();
+        response.take(max_bytes as u64 + 1).read_to_end(&mut body).map_err(|_| "transport")?;
+        if body.len() > max_bytes { return Err("response_too_large".into()); }
+        serde_json::from_slice(&body)
+    } else {
+        serde_json::from_str(&response.text().map_err(|_| "transport")?)
+    }.map_err(|_| "invalid_response")?;
     if !answer["choices"].is_array() {
         return Err("invalid_response".into());
     }

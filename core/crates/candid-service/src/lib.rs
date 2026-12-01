@@ -28,6 +28,7 @@ pub use serve::{ServeOptions, Service};
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub mod workflows;
+pub mod pi_memory;
 
 mod audio_chunks;
 /// WAV → AAC for processed recordings (data model v1 §9.4).

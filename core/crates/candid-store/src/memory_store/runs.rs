@@ -34,6 +34,10 @@ pub struct MemoryPlan {
     pub inputs: Vec<EvidenceRef>,
     pub writes: Vec<MemoryWrite>,
     pub progress: Option<MemoryBatchProgress>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub other_progress: Vec<MemoryBatchProgress>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dispatch_job: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -155,7 +159,8 @@ impl TimelineStore {
         {
             return Err(invalid("duplicate memory write target"));
         }
-        if let Some(progress) = &mut frozen_plan.progress {
+        frozen_plan.other_progress.sort_by(|a, b| (&a.source, a.phase).cmp(&(&b.source, b.phase)));
+        for progress in frozen_plan.progress.iter_mut().chain(&mut frozen_plan.other_progress) {
             progress.input_keys.sort();
             progress.input_keys.dedup();
         }
@@ -191,6 +196,12 @@ impl TimelineStore {
             }
             Ok(MemoryLease { run_id, attempt, lease_until })
         })
+    }
+
+    pub fn validate_memory_lease(&self, client: &str, lease: &MemoryLease) -> Result<()> {
+        let run = self.memory_load_run(client, &lease.run_id)?;
+        self.memory_validate(client, &run, lease.attempt, &run.staged)?;
+        Ok(())
     }
 
     /// Read the authorized, frozen block input with the same revision used at publication.
@@ -236,53 +247,32 @@ impl TimelineStore {
         self.memory_validate(client, &run, lease.attempt, &run.staged)?;
         let mut out = Vec::new();
         for block in &run.plan.blocks {
-            let (view, draft, _) = self
-                .memory_block_input(&block.id, block.revision, client)?
-                .ok_or_else(|| denied("memory_block_reference_changed"))?;
-            let tasks = draft
-                .primary
-                .strong
-                .iter()
-                .filter_map(|anchor| {
-                    if let StrongAnchor::Task(task) = anchor {
-                        Some(task)
-                    } else {
-                        None
-                    }
-                })
-                .collect::<Vec<_>>();
-            let [task] = tasks.as_slice() else { continue };
-            let actions = draft
-                .members
-                .iter()
-                .filter(|member| member.role == Role::Main && member.outcome.is_some())
-                .collect::<Vec<_>>();
-            let Some(at) = actions.iter().map(|member| member.time.start_ms).max() else {
-                continue;
-            };
-            let goal = VerifiedGoal {
-                key: task.to_string(),
-                confirmed_at: at,
-                refs: actions
-                    .iter()
-                    .map(|member| member.reference.clone())
-                    .collect(),
-                evidence_families: actions
-                    .iter()
-                    .flat_map(|member| member.raw_event_ids.iter().cloned())
-                    .collect(),
-            };
-            let view: BlockReading<EvidenceRef> = serde_json::from_value(view)?;
-            if let Some(candidate) = view.thread_candidate(&goal, |_, reference| {
-                Ok(draft
-                    .members
-                    .iter()
-                    .any(|member| &member.reference == reference))
-            })? {
+            if let Some(candidate) = self.memory_thread_candidate(client, block)? {
                 out.push(candidate);
             }
         }
         Ok(out)
+    }
+
+    pub(super) fn memory_thread_candidate(&self, client: &str, block: &BlockRevision) -> Result<Option<ThreadCandidate<EvidenceRef>>> {
+        let (view, draft, _) = self.memory_block_input(&block.id, block.revision, client)?
+            .ok_or_else(|| denied("memory_block_reference_changed"))?;
+        let tasks = draft.primary.strong.iter().filter_map(|anchor| match anchor {
+            StrongAnchor::Task(task) => Some(task),
+            _ => None,
+        }).collect::<Vec<_>>();
+        let [task] = tasks.as_slice() else { return Ok(None); };
+        let actions = draft.members.iter().filter(|member| member.role == Role::Main && member.outcome.is_some()).collect::<Vec<_>>();
+        let Some(at) = actions.iter().map(|member| member.time.start_ms).max() else { return Ok(None); };
+        let goal = VerifiedGoal {
+            key: task.to_string(), confirmed_at: at,
+            refs: actions.iter().map(|member| member.reference.clone()).collect(),
+            evidence_families: actions.iter().flat_map(|member| member.raw_event_ids.iter().cloned()).collect(),
+        };
+        let view: BlockReading<EvidenceRef> = serde_json::from_value(view)?;
+        view.thread_candidate(&goal, |_, reference| {
+            Ok(draft.members.iter().any(|member| &member.reference == reference))
+        })
     }
 
     /// Return the private staged writes only to the same authorized attempt.
@@ -363,8 +353,14 @@ impl TimelineStore {
                     )
                 })
                 .transpose()?;
-            if let Some(progress) = &run.plan.progress {
+            for progress in run.plan.progress.iter().chain(&run.plan.other_progress) {
                 self.commit_memory_progress(client, progress, &inputs.events)?;
+            }
+            if let Some(job) = &run.plan.dispatch_job {
+                self.complete_memory_job(job, &run.lease)?;
+                for progress in &run.plan.other_progress {
+                    self.refresh_memory_job_watermark(progress)?;
+                }
             }
             let receipt = MemoryReceipt {
                 run_id: request.run_id.clone(),
@@ -457,7 +453,7 @@ impl TimelineStore {
                 if !cfg["providers"].as_array().into_iter().flatten().any(|p| {
                     p["provider_id"] == *provider
                         && p["enabled"] == true
-                        && p["destination"] == "remote"
+                        && matches!(p["destination"].as_str(), Some("remote" | "cloud" | "self_hosted"))
                 }) {
                     return Err(denied("memory_destination_unavailable"));
                 }
@@ -516,6 +512,18 @@ impl TimelineStore {
                         && self.memory_note_readable(&reference.id, client)? =>
                 {
                     result.refs.insert(reference.clone(), ResolvedRef::SelfNote);
+                }
+                "entry" | "thread" => {
+                    let reader = if remote { Audience::External } else { Audience::LocalAi };
+                    let current = self.db.scalar(
+                        "SELECT COALESCE(MAX(revision),0) FROM memory_heads WHERE kind=? AND id=?",
+                        &[text(&reference.kind), text(&reference.id)],
+                    )?;
+                    if current != rev || !self.memory_row_visible(&reference.kind, &reference.id, rev, client, reader)? {
+                        return Err(denied("memory_input_unavailable"));
+                    }
+                    // These versions are context, not new evidence for the model to cite.
+                    result.events.extend(self.memory_revision_events(&reference.kind,&reference.id,rev)?);
                 }
                 "observation" => {
                     let mut events =

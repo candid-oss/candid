@@ -306,7 +306,7 @@ impl TimelineStore {
         }
     }
 
-    fn context_thread(
+    pub(super) fn context_thread(
         &self,
         thread: &WorkThread<EvidenceRef>,
         client: &str,

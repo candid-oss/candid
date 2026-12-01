@@ -829,7 +829,11 @@ fn context_ledger_reuses_the_app_projection_and_rejects_other_identities() {
     assert_eq!(call(&f.socket, "POST", "/local/context", json!({"date": "today"})).0, 400);
     assert_eq!(call(&f.socket, "POST", "/local/context", json!({"action": "about_me"})),
         (200, json!({"items":[],"next_cursor":null})));
-    assert_eq!(call(&f.socket, "POST", "/local/context", json!({"action": "collaboration_profile"})).0, 404);
+    let (status, collaboration) = call(&f.socket, "POST", "/local/context", json!({"action": "collaboration_profile"}));
+    assert_eq!(status, 200);
+    assert_eq!(collaboration["version"], 0);
+    assert_eq!(collaboration["text"], "");
+    assert!(collaboration["preview_key"].is_string());
     assert_eq!(call(&f.socket, "POST", "/local/context", json!({"action": "observe"})).0, 404);
 
     let store = service.store.lock().unwrap();

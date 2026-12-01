@@ -205,4 +205,6 @@ public struct ContextAttention: Decodable, Identifiable, Sendable {
 public struct ContextCollaborationProfile: Decodable, Equatable, Sendable {
     public let text: String
     public let version: Int
+    public let preview: String?
+    public let previewKey: String?
 }
