@@ -22,6 +22,23 @@ const pages = [
 type Page = typeof pages[number]['id'];
 type Api = ReturnType<typeof client>;
 
+const sourceLabels = new Map([
+  ['mail', '邮件'],
+  ['calendar', '日历'],
+  ['recording', '录音'],
+  ['audio', '录音'],
+  ['speech', '录音'],
+  ['screen', '屏幕'],
+  ['app', '屏幕'],
+  ['window', '屏幕'],
+  ['mac.desktop', '屏幕'],
+  ['ai', 'AI 会话'],
+  ['agent', 'AI 会话'],
+  ['project_folder', '项目文件夹'],
+  ['note', '自述'],
+  ['observation', '观察'],
+]);
+
 function EvidenceView({ reference, api, t, language }: { reference: Reference; api: Api; t: Translate; language: Language }) {
   const read = useCallback(() => api.context<Evidence>('context_reference', reference), [api, reference]);
   const query = useRead(read);
@@ -29,7 +46,7 @@ function EvidenceView({ reference, api, t, language }: { reference: Reference; a
   if (query.value.status === 'unavailable') return <p>{t('这条依据已不可查看', 'This evidence is no longer available')}</p>;
   const item = query.value;
   return <div className="evidence">
-    {item.source && <p className="secondary">{item.source} {item.time != null && clockTime(item.time, language)}</p>}
+    {item.source && <p className="secondary">{t(sourceLabels.get(item.source) ?? item.source)} {item.time != null && clockTime(item.time, language)}</p>}
     {item.title && <h3>{item.title}</h3>}
     {item.excerpt && <p>{item.excerpt}</p>}
   </div>;
