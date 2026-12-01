@@ -49,6 +49,15 @@ enum ConversationEvidence {
 
     static func access(via channel: LocalChannel) -> ContextEvidenceAccess {
         ContextEvidenceAccess { ref in
+            if ref.revisionFingerprint != nil || ["observation", "note"].contains(ref.kind) {
+                guard ref.span == nil || ref.span?.unit != nil else { return nil }
+                let result = try await channel.context.read(.reference(ref))
+                guard result.status == .available, let time = result.time, let source = result.source else { return nil }
+                return ContextEvidenceRecord(ref: ref, source: source, title: result.title ?? L("记录"),
+                                             excerpt: result.excerpt,
+                                             time: Date(timeIntervalSince1970: Double(time) / 1000),
+                                             availability: .original)
+            }
             guard ref.revision == 1, ref.span == nil,
                   let record = try await read(ref.id, via: channel), record.ref == ref else { return nil }
             return record

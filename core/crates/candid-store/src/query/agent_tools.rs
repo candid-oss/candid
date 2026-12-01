@@ -136,7 +136,7 @@ impl TimelineStore {
         Ok(())
     }
 
-    pub(super) fn is_internal(&self, client: &str) -> Result<bool> {
+    pub(crate) fn is_internal(&self, client: &str) -> Result<bool> {
         Ok(self.db.scalar("SELECT COUNT(*) FROM clients WHERE client_id=? AND transport='internal'", &[text(client)])? == 1)
     }
 

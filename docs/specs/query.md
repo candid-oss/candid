@@ -2,7 +2,7 @@
 
 **中文** · [English](query.en.md)
 
-**状态**：部分实现。25 个对外工具、四种访问方式、范围过滤、审计和提案已实现；整理层的独立 `raw` 授权、限时媒体地址、提案过期未实现。
+**状态**：部分实现。35 个对外工具、四种访问方式、范围过滤、审计和提案已实现；整理层的独立 `raw` 授权、限时媒体地址、提案过期未实现。
 
 本文规定外部 AI 和 App 如何读取时间线：工具清单、共同规则、访问方式与鉴权、访问方（clients）与范围、审计（access_log）、提案（proposals）。
 不规定工具读到的数据怎么产生（见 [整理层](curation.md)、[存储](storage.md)），不规定提案批准后由谁执行和固定流程（见 [工作流](workflows.md)），不规定连接器（见 [连接器](connectors.md)）。
@@ -12,7 +12,7 @@
 
 ## 1. 概览
 
-时间线服务对外只有一套**工具**（25 个），工具名和参数在四种访问方式上完全相同。每次调用先解析访问方，再按访问方的范围在 SQL 里过滤、之后才排序和截取片段，最后写一条审计记录。
+时间线服务对外只有一套**工具**（35 个），工具名和参数在四种访问方式上完全相同。每次调用先解析访问方，再按访问方的范围在 SQL 里过滤、之后才排序和截取片段，最后写一条审计记录。
 
 | 方式 | 谁用 | 见 |
 |---|---|---|
@@ -44,7 +44,7 @@
 
 ## 3. 工具清单
 
-共 25 个，顺序与快照一致。层次：**整理好的内容**（读整理层，优先使用）、**原始记录**（读事件和索引）、**写与提案**、**状态与用量**。
+共 35 个，顺序与快照一致。层次：**整理好的内容**（读整理层，优先使用）、**原始记录**（读事件和索引）、**写与提案**、**状态与用量**。
 
 | 工具 | 一句话用途 | 层次 |
 |---|---|---|
@@ -73,6 +73,9 @@
 | `propose` | 提交提案，只进入待批准列表（唯一的写工具，MCP 注解 `readOnlyHint: false`） | 写与提案 |
 | `ledger` | 按本地日期查链路账，包含获准来源的计数、作业状态和缺口 | 状态与用量 |
 | `day_blocks` | 按本地日期查获准的跨来源活动块和出处 | 整理好的内容 |
+| `work_threads`、`work_thread`、`about_me` | 读已发布的事和认识 | 整理好的内容 |
+| `coldstart`、`context_reference` | 读获准来源的进度和确切出处 | 整理好的内容 |
+| `note`、`deny`、`correct`、`undo`、`audience` | 在用户授权下写入反馈 | 写与提案 |
 
 要点（行为，细节以快照和测试为准）：
 
@@ -108,6 +111,12 @@
 块的 `start` 和 `end` 用 Unix 毫秒。`main` 是已发布主线的一句话，尚待读懂时为空值。已发布主线自带 `main_refs`，块的 `refs` 最多列 64 条，`ref_count` 给出全部可读出处的条数。出处沿用已有记录 ID，`revision` 保留来源的整数版本。只有指纹的证据以整数 `1` 返回，并用可选的 `revision_fingerprint` 保留完整指纹。来源的整数版本和指纹都可用时一并返回。调用方只看见所有必要出处仍可读的块。
 
 游标绑定访问方、日期范围和页大小。续页只读首屏时已发布的结果，已删、撤权或由新修订取代的块会消失。查询按访问方的响应字节上限截取完整前缀，截断时用 `truncated_by_size` 标明。若首条可读块放不进一页，返回 `max_result_bytes_too_small`。
+
+<a id="published-memory"></a>
+
+### 已发布的事、认识与出处
+
+`work_threads` 与 `about_me` 按最新活动或更新时间续页，每页重验授权。`work_thread` 包含已关联的块，可有尚待整理的空主线。`context_reference` 按原引用参数重新校验授权、修订指纹和片段。已替换、删除或撤权的出处返回 `unavailable`，原因均为 `reference_unavailable`。Pi 使用外部读者档。外部反馈逐项要求对应的 `scope.writes`。详见[接入约定](../plans/context-tools-integration.md#v17-interface)。
 
 <a id="ledger"></a>
 
@@ -145,7 +154,7 @@
 规则：
 
 - 管理、变更推送、健康检查和入库等 `/local/…`、`/health` 路径在回环 HTTP 上一律拒绝（403 `local_only`），无论令牌。完整清单见[附录](#local-channel)。
-- 回环 HTTP 和本地通道上的 `/v1/<工具>` 走同一段代码（`run_tool`），范围过滤与审计一致。回环 HTTP 只认 25 个对外工具；App 自用的 `app_*` 读工具和 agent 写工具不在对外目录里，本地通道带令牌调用它们返回 403 `internal_only`。
+- 回环 HTTP 和本地通道上的 `/v1/<工具>` 走同一段代码（`run_tool`），范围过滤与审计一致。回环 HTTP 只认 35 个对外工具；App 自用的 `app_*` 读工具和 agent 写工具不在对外目录里，本地通道带令牌调用它们返回 403 `internal_only`。
 - 令牌只在登记时显示一次，库里只存 SHA-256；访问方被撤销后令牌立即失效（401），已知访问方被撤销后的调用写 `client_revoked`。
 - 访问方在 设置 →「外部访问」登记（`POST /local/clients`）：每个工具一个令牌，同时给出 Claude Code 命令、Codex 配置和通用 JSON。登记默认范围见[第 6 节](#clients)。
 - 环境变量 `CANDID_TOKEN`、`CANDID_ENDPOINT`、`CANDID_RUN_DIR` 覆盖令牌、地址和运行目录；命令行和 MCP 外壳按 App 的「网络代理」设置连接（默认系统代理，可选不走代理），`CANDID_PROXY` 可覆盖。
@@ -227,7 +236,7 @@
 
 - 每个写入需要访问方 `scope.writes` 含对应档（`annotate`、`reference`、`commitment`、`draft`），逐条检查被引用的记录在范围内，写入带「谁写的」标记（访问方、运行、模型），可用 `undo_write` 撤销；与查询一样写 `access_log`。
 - 写入只在库内；要在 App 之外做的事仍走 `propose`。
-- Pi 只能调用这六个工具、`propose` 和 18 个读工具（`PI_READ_TOOLS`），并受每次运行的工具调用预算限制，超出返回 429 `budget_exhausted`。
+- Pi 只能调用这六个工具、`propose` 和 24 个读工具（`PI_READ_TOOLS`），并受每次运行的工具调用预算限制，超出返回 429 `budget_exhausted`。
 - 这些工具的产品行为见 [工作流](workflows.md)。
 
 <a id="local-channel"></a>
@@ -238,14 +247,14 @@
 
 | 路径 | 方法 | 一句话用途 |
 |---|---|---|
-| `/v1/<25 个工具>` | POST | 查询工具；无令牌按 App，有令牌按该访问方 |
+| `/v1/<35 个工具>` | POST | 查询工具；无令牌按 App，有令牌按该访问方 |
 | `/v1/app_*`（10 个：`app_person_correct`、`app_people_candidates`、`app_activities`、`app_activity`、`app_media`、`app_recognition`、`app_pending_recognition`、`app_ocr`、`app_retention_count`、`app_day_counts`） | POST | App 自用的读写工具，只认内部访问方 |
 | `/v1/<agent 写工具>`（6 个，见第 8 节） | POST | agent 写工具；App 无令牌，Pi 用自己的运行令牌 |
 | `/health` | GET | 进程、库和端点身份 |
 | `/local/status` | GET | 同步阶段、事件数、最近变更、问题、最近核对 |
 | `/local/events` | GET | 变更推送：换行分隔的 JSON（`hello`、`status`、`data`、`clients`），连接保持到一方关闭；订阅者上限 8 |
 | `/local/clients` | GET | 已登记访问方及近期使用 |
-| `/local/clients` | POST | 登记访问方，返回一次性令牌和 Claude Code、Codex、通用 JSON 配置 |
+| `/local/clients` | POST | 登记访问方，可选 `context_writes`。返回一次性令牌与配置 |
 | `/local/clients/revoke` | POST | 撤销访问方（「本机命令行」不可撤销，409） |
 | `/local/sync` | POST | 立即触发一次同步（202） |
 | `/local/verify` | POST | 核对桌面账本与时间线 |
@@ -273,7 +282,7 @@
 | `/local/automation` | POST | 技能与自动化管理命令 |
 | `/local/screen` | POST | 屏幕相关命令 |
 | `/local/voiceprints` | POST | 声纹管理命令 |
-| `/local/context` | POST | 以 App 身份读取上下文。支持 `ledger` 和 `day_blocks`（用 `action` 指定，参数平铺），响应和审计沿用各自的查询工具。请求带授权头时返回 403 `internal_only`。 |
+| `/local/context` | POST | 以 App 身份读取上下文、写入反馈。用 `action` 指定操作，参数平铺。响应和审计与对外工具共用。带授权头返回 403 `internal_only`。 |
 | `/local/agenda` | POST | 「今天」栏：待批准提案、承诺候选、条目与备忘的决定（见[第 7 节](#proposals)） |
 | `/local/pi/start`、`/local/pi/stop`、`/local/pi/idle` | POST | 启动、停止、置空闲 Pi 运行 |
 | `/local/pi/run` | GET | 当前运行状态 |
@@ -320,7 +329,7 @@ App 通过本地套接字 `POST /local/workflows` 读写[整理总开关](workfl
 
 | 项 | 状态 | 说明 |
 |---|---|---|
-| `/local/` 接口清单的快照守护 | 未实现 | 对外只有 25 个工具有快照（`mcp-tools.json`、`candid-tools.txt`）；本地通道路径、方法和各命令的 `action` 没有成文契约，第 9 节靠人工从代码整理。应补一份路径清单快照和路由测试 |
+| `/local/` 接口清单的快照守护 | 未实现 | 对外只有 35 个工具有快照（`mcp-tools.json`、`candid-tools.txt`）；本地通道路径、方法和各命令的 `action` 没有成文契约，第 9 节靠人工从代码整理。应补一份路径清单快照和路由测试 |
 | 整理层独立的 `raw` 授权 | 未实现 | 设计曾定「默认只开整理层，原始层需单独的 `raw` 授权，`evidence` 需要它」。`ClientScope` 里没有 `raw` 开关；`evidence` 与其他工具一样受 `text`、`derived` 和来源范围约束 |
 | 原始事件 ID 不直接暴露给 AI | 未实现 | 设计曾定整理层对象只带自己的 `id` 和出处说明。现在消息的 `ref` 是依据事件的 id，`evidence` 返回事件摘要 |
 | 旧原始工具降级为 `evidence` 下的能力 | 未实现 | `search`、`timeline`、`context`、`get_event` 等仍在对外目录里，只靠服务器说明和调用顺序降低优先级 |

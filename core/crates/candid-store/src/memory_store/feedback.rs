@@ -97,7 +97,24 @@ impl TimelineStore {
                 NoteKind::Mute => "mute",
                 _ => "note",
             };
-            self.memory_feedback_allowed(client, action)?;
+            let reader = self.feedback_reader(client, action)?;
+            if matches!(kind, NoteKind::Statement | NoteKind::Boundary) {
+                if let Some(target) = target.as_deref() {
+                    let kind = if target.starts_with("obs:") {
+                        "observation"
+                    } else if target.starts_with("thread:") {
+                        "thread"
+                    } else {
+                        "entry"
+                    };
+                    let Some(revision) = self.head_at(kind, target)? else {
+                        return Err(denied("memory_target_missing"));
+                    };
+                    if !self.memory_row_visible(kind, target, revision, client, reader)? {
+                        return Err(denied("memory_target_missing"));
+                    }
+                }
+            }
             self.add_self_note(client, kind, target, content)
         })
     }
@@ -212,7 +229,8 @@ impl TimelineStore {
                 &[text(level), text(kind), text(id)],
             )?;
             self.db
-                .execute("UPDATE memory_export_epoch SET epoch=epoch+1", &[])
+                .execute("UPDATE memory_export_epoch SET epoch=epoch+1", &[])?;
+            self.record_change("memory", id, "update")
         })
     }
 

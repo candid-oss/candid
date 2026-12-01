@@ -439,6 +439,14 @@ fn projection(block: &StoredBlock) -> Value {
 }
 
 impl TimelineStore {
+    pub(crate) fn context_linked_block(&self, id: &str, revision: i64, client: &str) -> Result<Option<Value>> {
+        let Some(block) = self.context_current(id)? else { return Ok(None) };
+        if block.rev != revision || self.context_block_event_ids(id, revision, client)?.is_none() {
+            return Ok(None);
+        }
+        self.wire_projection(&block).map(Some)
+    }
+
     fn wire_projection(&self, block: &StoredBlock) -> Result<Value> {
         let mut view = projection(block);
         let main = view["main"].take();
@@ -475,7 +483,7 @@ impl TimelineStore {
 
 // The wire keeps an integer for existing decoders and the I1a content fingerprint
 // for exact resolution. A numbered source revision takes precedence over the fallback.
-fn public_references(value: &mut Value, numbered_revisions: &BTreeMap<String, (String, i64)>) {
+pub(crate) fn public_references(value: &mut Value, numbered_revisions: &BTreeMap<String, (String, i64)>) {
     match value {
         Value::Object(fields)
             if fields.get("revision").is_some_and(Value::is_string)

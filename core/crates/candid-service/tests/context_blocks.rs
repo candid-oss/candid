@@ -85,7 +85,11 @@ fn mixed_desktop_and_mail_get_one_model_call_and_both_day_views() {
         std::thread::spawn(move || {
             while !stop.load(Ordering::SeqCst) {
                 match listener.accept() {
-                    Ok((mut stream, _)) => calls.lock().unwrap().push(answer(&mut stream)),
+                    Ok((mut stream, _)) => {
+                        // macOS can inherit the listener's nonblocking mode on accepted sockets.
+                        stream.set_nonblocking(false).unwrap();
+                        calls.lock().unwrap().push(answer(&mut stream));
+                    }
                     Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                         std::thread::sleep(Duration::from_millis(2))
                     }

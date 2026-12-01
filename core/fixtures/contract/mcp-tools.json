@@ -869,6 +869,296 @@
         "type": "object"
       },
       "name": "day_blocks"
+    },
+    {
+      "annotations": {
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "按最近活动列出已发布且获准的事。按 next_cursor 续读。",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "type": "string"
+          },
+          "limit": {
+            "maximum": 200,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "active",
+              "stalled",
+              "closed"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "name": "work_threads"
+    },
+    {
+      "annotations": {
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "读取一件获准的事、跨天活动块及依据。",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "work_thread"
+    },
+    {
+      "annotations": {
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "读取已发布且获准的认识。可选条目编号和展示档位。按 next_cursor 续读。",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "type": "string"
+          },
+          "entries": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "level": {
+            "enum": [
+              "line",
+              "paragraph",
+              "evidence"
+            ],
+            "type": "string"
+          },
+          "limit": {
+            "maximum": 200,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "name": "about_me"
+    },
+    {
+      "annotations": {
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "读取当前获准来源的冷启动状态与进度。",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "name": "coldstart"
+    },
+    {
+      "annotations": {
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "打开新上下文结果中的确切出处。原样传入引用字段。授权、指纹或片段不匹配时返回 unavailable。",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "revision": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "revision_fingerprint": {
+            "type": "string"
+          },
+          "span": {
+            "additionalProperties": false,
+            "properties": {
+              "chunk_ord": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "end": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "field": {
+                "type": "string"
+              },
+              "start": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "unit": {
+                "enum": [
+                  "characters",
+                  "audio_ms"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "unit",
+              "start",
+              "end"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "revision"
+        ],
+        "type": "object"
+      },
+      "name": "context_reference"
+    },
+    {
+      "annotations": {
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "description": "在用户授权下写入一条自述或边界。",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "content": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "statement",
+              "boundary"
+            ],
+            "type": "string"
+          },
+          "target": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "content"
+        ],
+        "type": "object"
+      },
+      "name": "note"
+    },
+    {
+      "annotations": {
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "description": "在用户授权下否认当前可见的认识或观察。",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "target": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "target"
+        ],
+        "type": "object"
+      },
+      "name": "deny"
+    },
+    {
+      "annotations": {
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "description": "在用户授权下改写当前可见的认识并钉住。",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "target": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "target",
+          "text"
+        ],
+        "type": "object"
+      },
+      "name": "correct"
+    },
+    {
+      "annotations": {
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "description": "在用户授权下撤回仍可撤销的记忆变更。",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "change_note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "change_note"
+        ],
+        "type": "object"
+      },
+      "name": "undo"
+    },
+    {
+      "annotations": {
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "description": "在用户授权下调整当前可见的认识或观察的读者档位，受原有发布上限约束。",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "level": {
+            "enum": [
+              "self",
+              "local_ai",
+              "external"
+            ],
+            "type": "string"
+          },
+          "target": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "target",
+          "level"
+        ],
+        "type": "object"
+      },
+      "name": "audience"
     }
   ]
 }
