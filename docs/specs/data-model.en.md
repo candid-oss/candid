@@ -155,7 +155,7 @@ The values were set after measuring on real data. The raw data is in [Storage me
 
 ## 10. Table list (skeleton)
 
-Only the tables, key fields and status are listed. The field-level list is whatever `core/crates/candid-store/src/schema.rs` says, and the description is in the [Storage spec](storage.en.md). The current `SCHEMA_VERSION` is 12.
+Only the tables, key fields and status are listed. The field-level list is whatever `core/crates/candid-store/src/schema.rs` says, and the description is in the [Storage spec](storage.en.md). The current `SCHEMA_VERSION` is 17.
 
 | Group | Tables | Design requirement | Status |
 |---|---|---|---|
@@ -201,7 +201,7 @@ Measured space changes from the upgrades are in [Storage measurements](../resear
 
 ### Schema history
 
-Version history: v2 adds `ai.prompt`, `ai.work` and `agent_event_revisions`; v3 the durable queue and media tables (`durable.rs`); v4 mail and browser-history source kinds, the `quoted` field, the `source_deleted` tombstone reason, and `browser.visit`; v5 the derived-layer `digests`, `entities`, `entity_aliases`, `entity_mentions` and `jobs.feature`; v6 query indexes and the `background_revisions` change counter; v7 the source `mac.system_audio`; v8 the two Agent session checkpoint tables and the media projection change counter; v9 removes the write-only screen-episode revisions, and episode inputs are stored as references; v10 changes evidence locators to `screen-selector/2` (restored on read); v11 the curated-layer tables (see [Curation](curation.en.md)); v13 the energy ledger on jobs (`cpu_ms`, `wall_ms`, `power_state`, `manual`); v12 the Agent session and item tables (see [Curation](curation.en.md), [People and items](people-items.en.md)). v14 adds project folders and file change events. v15 adds Candid conversations plus retention summaries for consented agent sources. v16 adds cross-source blocks, revisions, reverse provenance, dirty ranges, and model input ownership.
+Version history: v2 adds `ai.prompt`, `ai.work` and `agent_event_revisions`; v3 the durable queue and media tables (`durable.rs`); v4 mail and browser-history source kinds, the `quoted` field, the `source_deleted` tombstone reason, and `browser.visit`; v5 the derived-layer `digests`, `entities`, `entity_aliases`, `entity_mentions` and `jobs.feature`; v6 query indexes and the `background_revisions` change counter; v7 the source `mac.system_audio`; v8 the two Agent session checkpoint tables and the media projection change counter; v9 removes the write-only screen-episode revisions, and episode inputs are stored as references; v10 changes evidence locators to `screen-selector/2` (restored on read); v11 the curated-layer tables (see [Curation](curation.en.md)); v13 the energy ledger on jobs (`cpu_ms`, `wall_ms`, `power_state`, `manual`); v12 the Agent session and item tables (see [Curation](curation.en.md), [People and items](people-items.en.md)). v14 adds project folders and file change events. v15 adds Candid conversations plus retention summaries for consented agent sources. v16 adds cross-source blocks, revisions, reverse provenance, dirty ranges, and model input ownership. v17 adds memory revisions, staged runs, provenance, cold-start progress, and the Markdown commit manifest.
 
 <a id="code"></a>
 

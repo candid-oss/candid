@@ -541,3 +541,30 @@ mod wire_reference_tests {
         );
     }
 }
+impl TimelineStore {
+    /// Memory consumes exact current revisions and their complete, authorized member references.
+    pub(crate) fn memory_block_input(
+        &self,
+        id: &str,
+        revision: i64,
+        client: &str,
+    ) -> Result<Option<(Value, BlockDraft, Vec<String>)>> {
+        let Some(block) = self.context_current(id)? else { return Ok(None) };
+        if block.rev != revision {
+            return Ok(None);
+        }
+        let Some(events) = self.context_block_event_ids(id, revision, client)? else {
+            return Ok(None)
+        };
+        Ok(Some((projection(&block), block.draft, events)))
+    }
+
+    pub(crate) fn memory_events_visible(
+        &self,
+        client: &str,
+        ids: &BTreeSet<String>,
+    ) -> Result<bool> {
+        let Some((ctx, false)) = self.load_client(client)? else { return Ok(false) };
+        self.context_may_read(&ctx, ids)
+    }
+}

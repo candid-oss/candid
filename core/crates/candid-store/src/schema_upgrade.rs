@@ -1,4 +1,4 @@
-//! Transactional upgrades v1 → … → v16. The database commit precedes atomic store.json replacement;
+//! Transactional upgrades v1 → … → v17. The database commit precedes atomic store.json replacement;
 //! a durable marker permits only that particular interrupted replacement to resume.
 use crate::{
     db::{text, Db, RowExt},
@@ -32,7 +32,8 @@ pub(crate) fn upgrade(
         result?;
     } else if version != identity.schema_version {
         let marker = db.first("SELECT value FROM store_meta WHERE key='schema.upgrade'", &[], |r| r.text(0))?;
-        let pending = (version == 16 && identity.schema_version <= 15 && marker.as_deref() == Some("15:16"))
+        let pending = (version == 17 && identity.schema_version <= 16 && marker.as_deref() == Some("16:17"))
+            || (version == 16 && identity.schema_version <= 15 && marker.as_deref() == Some("15:16"))
             || (version == 15 && identity.schema_version <= 14 && marker.as_deref() == Some("14:15"))
             || (version == 14 && identity.schema_version <= 13 && marker.as_deref() == Some("13:14"))
             || (version == 13 && identity.schema_version <= 12 && marker.as_deref() == Some("12:13"))
@@ -263,6 +264,13 @@ pub(crate) fn upgrade(
             schema::install_context_blocks(db)?;
             db.execute("INSERT OR REPLACE INTO store_meta VALUES('schema.upgrade','15:16')", &[])?;
             db.execute("PRAGMA user_version=16", &[])
+        })?;
+    }
+    if db.scalar("PRAGMA user_version", &[])? == 16 {
+        db.transaction(|| {
+            schema::install_memory(db)?;
+            db.execute("INSERT OR REPLACE INTO store_meta VALUES('schema.upgrade','16:17')", &[])?;
+            db.execute("PRAGMA user_version=17", &[])
         })?;
     }
     if vacuum {

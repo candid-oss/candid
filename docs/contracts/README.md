@@ -28,9 +28,9 @@
 | 3 | `candid` 命令行 | 脚本、外部 agent | [查询接口](../specs/query.md#access)、[core/README](../../core/README.md) | `core/crates/candid-cli/tests/contract.rs`；快照 `core/fixtures/contract/candid-tools.txt` | 已守护 |
 | 4 | 入库协议（`IngestBatch`） | Mac 采集、各连接器；以后的 Windows 与手机端 | [连接器与入库协议](../specs/connectors.md#ingest-connectors) | `core/crates/candid-store/tests/ingest.rs`、`merge.rs` | 部分：行为有测试，协议的字段没有快照 |
 | 5 | 本地通道（`/local/…`，约 35 条路径） | Mac App；以后的其他平台端 | [查询接口的本地通道附录](../specs/query.md#local-channel) | `core/crates/candid-service/tests/local.rs`；Swift 的 `CandidClientTests`；项目文件夹由 `candid-service/tests/lifecycle.rs` 覆盖，AI 对话另有共用响应样例与 `candid-service/tests/ai_conversations.rs` | 缺口：没有接口清单快照；测试已核对 `/local/context` 的链路账、跨来源块和授权 |
-| 6 | 表结构与升级（当前版本 15） | 用户已有的库 | [存储](../specs/storage.md)、[数据模型](../specs/data-model.md#migration) | `candid-store/tests/schema_upgrade.rs`、`migration.rs`；`core/fixtures/schema-v*.sql` | 已守护 |
+| 6 | 表结构与升级（当前版本 17） | 用户已有的库 | [存储](../specs/storage.md)、[数据模型](../specs/data-model.md#migration) | `candid-store/tests/schema_upgrade.rs`、`migration.rs`；`core/fixtures/schema-v*.sql` | 已守护 |
 | 7 | 模型调用的输入 | 质量、成本 | [模型调用](../specs/models.md#call-list)；提示词在 `core/prompts/` | 全流程测试的 `snapshots/model-calls/` | 已守护 |
-| 8 | 备份与恢复 | 用户换机器 | [数据位置与迁移](../data-migration.md) | `core/crates/candid-cli/tests/migrate.rs`：往返一致、不带走密钥、恢复前先全部校验 | 已守护 |
+| 8 | 备份与恢复 | 用户换机器 | [数据位置与迁移](../data-migration.md) | `core/crates/candid-cli/tests/migrate.rs`：往返一致、不带走密钥、恢复前先全部校验，记忆文件与 SQLite 同代 | 已守护 |
 | 9 | 开放格式导出 | 用户离开 Candid；别的工具读取 | [存储的未实现部分](../specs/storage.md#open)只有一张映射表 | 无 | 缺口：未实现 |
 | 10 | 技能正文的前置字段 | Pi、外部 agent、App 的技能页 | [固定流程与 agent](../specs/workflows.md#skills-triggers) | `agents/pi-extension/test/e2e.mjs` 间接覆盖 | 部分 |
 | 11 | 固定流程目录 | 核心调度、App 的流程页 | [固定流程与 agent](../specs/workflows.md#tasks)；`core/workflows/catalog.json`、`outputs.schema.json` | `core/crates/candid-store/tests/workflows.rs` | 已守护 |

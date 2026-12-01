@@ -67,7 +67,7 @@
 
 <a id="memory-publication"></a>
 
-记忆发布的生产接入待 I1a 迁移合并。包括事、观察、认识和自述的持久化、出处和权限、冷启动水位、备份与恢复。 [记忆发布规格](specs/memory-publication.md#open)
+记忆发布核心已接入 v17。待接运行调度、公开查询、受控历史、字段级撤销与保留作业的文件回收。 [记忆发布规格](specs/memory-publication.md#open)
 
 ### 整理层
 

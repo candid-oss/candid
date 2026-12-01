@@ -39,11 +39,13 @@ impl TimelineStore {
         if !REASONS.contains(&reason) {
             return Err(TimelineError::InvalidInput(format!("reason {reason}")));
         }
+        let memory_before = self.memory_epoch()?;
         let mut files = Vec::new();
         let report = self.db.transaction(|| self.delete_in_transaction(ids, reason, &mut files))?;
         for f in files {
             let _ = fs::remove_file(f);
         }
+        self.refresh_memory_after(memory_before)?;
         Ok(report)
     }
 
@@ -53,6 +55,7 @@ impl TimelineStore {
             return Err(TimelineError::InvalidInput(format!("reason {reason}")));
         }
         self.agent_file_stamps.borrow_mut().clear();
+        let memory_before = self.memory_epoch()?;
         let mut files = Vec::new();
         let report = self.db.transaction(|| {
             let ids = self.db.query("SELECT event_id FROM events WHERE source_id=?", &[text(source_id)], |r| r.text(0))?;
@@ -73,6 +76,7 @@ impl TimelineStore {
         for f in files {
             let _ = fs::remove_file(f);
         }
+        self.refresh_memory_after(memory_before)?;
         Ok(report)
     }
 

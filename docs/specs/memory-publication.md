@@ -2,7 +2,7 @@
 
 **中文** · [English](memory-publication.en.md)
 
-**状态**：部分实现。Rust 发布、冷启动和记忆候选规则有独立合成测试。
+**状态**：部分实现。核心已接入 v17 记忆存储与备份恢复，运行时、公用查询和调度仍待接入。
 
 本文规定记忆版本文件如何随 SQLite 提交发布、怎样按清单恢复和取备份，并规定冷启动、候选与批次校验的核心规则。产品入口见[接缝约定](../plans/respec-seams.md#objects)。
 
@@ -20,12 +20,14 @@
 - 快照读取者在取得 SQLite 快照前持有共享文件锁，完成清单文件读取或复制后释放。普通发布可与备份并行。恢复使用同一目录上的独占文件锁，在取得锁后才读取实时清单，防止把尚在发布或复制的文件当成孤儿。
 - 恢复先校验清单列出的当前文件和保留的历史文件，再重建 `memory/entries/<id>.md` 和 `memory/changes/<id>.md` 的当前投影，清理失去引用的版本及中断留下的暂存文件。清单引用的文件缺失或校验失败时，恢复返回错误。
 - 当前路径是可重建的投影。发布前中断时按旧清单恢复，SQLite 提交后中断时按新清单恢复。锁按打开文件描述符的寿命释放，进程退出后可以继续恢复。
+- 手动删记录、撤销来源或改变来源策略时，SQLite 立即撤下受影响的版本，事务结束后清理当前文件和不可达的版本。
+- `candid backup` 从数据库快照读取同代不可变版本并校验哈希，最终发布前重验授权代数。归档清除在途暂存，恢复先校验归档的清单和文件，再打开库并重建当前路径。旧归档沿原迁移链升级。
 
 <a id="coldstart"></a>
 
 ## 3. 冷启动阶段
 
-近期窗口按用户时区取包含今天在内的 14 个日历日，返回含起点、不含终点的 UTC 毫秒区间。可恢复的等待计入该轮仍在处理。近期结算且有据时，进入较早回填前可显示「初步」。近期已结算而无有据结果时，按剩余任务进入回填或完成。
+每来源、阶段和成功输入 ID 持久化。成功发布或无变化终态同事务推进游标，等待状态可单独登记。近期窗口按用户时区取包含今天在内的 14 个日历日，返回含起点、不含终点的 UTC 毫秒区间。可恢复的等待计入该轮仍在处理。近期结算且有据时，进入较早回填前可显示「初步」。近期已结算而无有据结果时，按剩余任务进入回填或完成。
 
 <a id="rules"></a>
 
@@ -44,6 +46,8 @@
 | 内容 | 代码 | 测试 |
 |---|---|---|
 | 提交事务、版本文件、清单与恢复 | [记忆发布](../../core/crates/candid-store/src/memory_publication/mod.rs) | [SQLite 与文件合成测试](../../core/crates/candid-store/tests/memory_publication.rs) |
+| v17 生产记忆核心与回执 | [记忆存储](../../core/crates/candid-store/src/memory_store/mod.rs) | [从跨来源块提交](../../core/crates/candid-store/tests/memory_store.rs)、[升级回滚](../../core/crates/candid-store/tests/schema_upgrade.rs) |
+| CLI 备份与恢复 | [迁移命令](../../core/crates/candid-cli/src/migrate.rs) | [CLI 归档](../../core/crates/candid-cli/tests/migrate.rs) |
 | 候选、读写类型和批次校验 | [记忆规则](../../core/crates/candid-store/src/memory_rules/mod.rs) | [合成规则测试](../../core/crates/candid-store/tests/memory_rules.rs) |
 | 冷启动近期窗口和阶段 | [冷启动](../../core/crates/candid-store/src/memory_coldstart.rs) | 同文件内的夏令时及阶段测试 |
 
@@ -53,7 +57,8 @@
 
 | 项 | 状态 | 说明 |
 |---|---|---|
-| 生产记忆表、读取和写入、冷启动水位、正式备份与恢复 | 未实现 | 现有验证使用独立 SQLite 合成夹具。持久化接入须纳入 I1a 的出处及现有作业、删除与授权入口，并核验旧库迁移、撤销、正式备份的导出授权及标准日。 [核心接口交接](../plans/memory-rules-handoff.md#interfaces) [待办](../roadmap.md#memory-publication) |
+| 自动记忆运行与公开入口 | 未实现 | I2 接作业、运行时、功耗与使用账。I4 接本机及公开查询的身份、配方、分页和审计。 [交接](../plans/memory-rules-handoff.md#interfaces) |
+| 完整反馈与检索 | 部分实现 | 核心支持自述、纠正、否认、读者范围和按对象修订撤销。字段级部分撤销、受控历史读、配置分层的条目晋升与保留任务的文件回收仍待接入。 [待办](../roadmap.md#memory-publication) |
 
 <a id="sources"></a>
 

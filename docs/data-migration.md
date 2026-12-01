@@ -13,6 +13,8 @@ Candid 的数据只在本机。本文列出它写到磁盘上的每个位置，�
 | `timeline/store.json` | 库标识、schema 版本、布局 | ✅ | |
 | `timeline/blobs/sha256/**` | 截图（WebP/PNG）、录音（AAC/m4a）原件 | ✅（`--no-media` 时不带） | 只带快照里 `blobs` 表引用的文件 |
 | `timeline/media/*` | 媒体库导入的原件 | ✅（`--no-media` 时不带） | 只带 `media_objects` 引用的文件 |
+| `timeline/memory/versions/*.md` | 认识与变更说明的不可变版本 | ✅ 含 `--no-media` | 按同一份 SQLite 快照的提交清单复制并校验；复制期间有关授权收紧则重新备份 |
+| `timeline/memory/entries/`、`memory/changes/` | 便于本人打开的当前文件 | ❌ | 从已提交清单恢复，暂存及孤儿文件也不导出 |
 | `timeline/prompts/*.md` | 核心提示词覆盖（`activity-block.md`、`item-extract.md`、`screen-excerpt.md`） | ✅ | |
 | `timeline/staging`、`exports`、`logs`、`.lock` | 未提交批次、导出产物、日志、写锁 | ❌ | 启动时清空或重建 |
 | `capture/preferences.json`、`capture/outbox/` | 采集设置、未投递的采集 | ✅ | |

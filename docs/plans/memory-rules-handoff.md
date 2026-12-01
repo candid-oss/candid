@@ -1,6 +1,6 @@
 # 记忆规则的接口交接
 
-**状态**：进行中。纯规则可独立验证，生产接入等待 I1a 迁移。
+**状态**：进行中。v17 核心读写已接 I1a，I2 与 I4 可接入。
 
 **目标**：I2 和 I4 使用同一份记忆规则和对象字段，持久化接入后沿用同一批校验。
 **完成后**：生产行为并入[记忆规格](../specs/memory-publication.md#rules)。
@@ -11,10 +11,10 @@
 
 | 使用方 | 输入与输出 |
 |---|---|
-| I1a → I1b | `BlockReading<EvidenceRef>` 接收 `day_blocks` 的单行，保留块 ID、版本、区间、主线、步骤、产出、旁支和待续。I1a 的 `context_block_event_ids` 用于授权复验和整块底层依赖。构造候选需另外从可信块成员取得准确引用及目标证据，不能依赖列表中截断的顶层 `refs`。 |
-| I2 → I1b | 运行参数使用 `FrozenRun`、`LiveAttempt`；七种记忆工具写入解码为 `MemoryProposal<EvidenceRef>`。核心适配提供 `BatchAuthority`。在发布事务内用 `validate_batch` 取得通过校验的操作和受写入影响的对象 ID，按版本比较结果后用 `FinishMemoryRun` 确定说明和回执指纹。认识和变更说明分别通过 `EntryVersion::markdown`、`ChangeNote::markdown` 渲染，复用原子发布。 |
-| I1b → I4 | 事、观察、认识和变更说明分别用 `WorkThread`、`Observation`、`EntryVersion`、`ChangeNote` 交接。I4 路由复用读者 `Audience`，保留现有请求字段、分页和授权绑定。返回正文和计数前调用 `visible`，将本次调用的来源、场景和客户端许可交给底层查询处理。 |
-| I4 → I1b | 用户入口校验 `note`、`answer`、`correct`、`deny` 后，核心以调用身份构造 `SelfNote`。钉住、否认、边界和读者范围由生产版本层写入。 `MemoryProposal` 只解码记忆运行的操作。 |
+| I1a → I1b | `BlockReading<EvidenceRef>` 接收 `day_blocks` 转换公开格式之前的核心单行，保留块 ID、版本、区间、主线、步骤、产出、旁支和待续。I1a 的 `context_block_event_ids` 用于授权复验和整块底层依赖。构造候选需另外从可信块成员取得准确引用及目标证据，不能依赖列表中截断的顶层 `refs`。 |
+| I2 → I1b | 运行参数使用 `FrozenRun`、`LiveAttempt`；七种记忆工具写入解码为 `MemoryProposal<EvidenceRef>`。核心适配提供 `BatchAuthority`。调用 `start_memory_run` 固定本批范围，`memory_run_blocks`、`memory_run_references` 与 `memory_thread_candidates` 读输入，`stage_memory` 和 `memory_staged` 写读本批暂存，`finish_memory_run` 一次发布，`cancel_memory_run` 清理迟到尝试。水位通过 `MemoryBatchProgress` 核算，`memory_waiting` 登记可恢复等待。实际模型目的地和用量由运行时验收。 |
+| I1b → I4 | 用 `memory_list`、`memory_read`、`memory_changes` 和 `memory_coldstart` 取已经过滤的结果。I4 路由把已鉴权的 `ContextAudience` 转为 `Audience`，保留现有请求字段、分页和授权绑定。返回正文和计数前调用 `visible`，将本次调用的来源、场景和客户端许可交给底层查询处理。 |
+| I4 → I1b | 用户入口验证请求后调用 `memory_note`、`memory_correct`、`memory_deny`、`memory_audience` 或 `undo_memory_change`，由核心使用当前调用身份写入。 `MemoryProposal` 只解码记忆运行的操作。 |
 
 <a id="choices"></a>
 
@@ -29,5 +29,12 @@
 
 ## 生产接入依赖
 
-- I1a 正式合并后再写迁移，并在持久层接块成员、来源删除反查和授权解析。整块原事件列表能保护全部处理依赖，逐条块引用仍需使用未截断的确切成员及其选择器。
-- 运行暂存、不同身份的读写、对象版本规则、合并分叉落库、撤销、备份导出重验和标准日对照随正式接入验收。合成夹具已覆盖发布中断和候选结构条件。
+- 调用方接入已有作业队列与功耗闸门、实际模型用量和运行取消。I2 负责运行时，I4 负责路由、授权与审计。
+- v17 写入来自可信未截断的块成员与整块底层出处。来源失效在同一个 SQLite 事务撤下影响的版本并取消在途运行。部分撤销按整个对象修订判断，用户后来的纠正优先。
+
+<a id="standard-day"></a>
+
+## 标准日副本验收
+
+- 2026-11-23 的冻结副本升级到 v17 后，六项旧成绩单对照一致。读取到 81 个跨来源块，其中 29 个包含多个来源，与 I1a 的块数一致。
+- 抽取三个获准块，用确定性规则各发布一条有出处的观察，三次均能从同一块修订读回并重放完成回执。新增模型调用为 0。
