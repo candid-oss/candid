@@ -140,6 +140,7 @@ pub mod library_conversion;
 pub mod json_blobs;
 
 mod media_projection;
+pub use media_projection::exact_compressed_audio_samples;
 
 mod model_budget;
 pub mod workflows;
