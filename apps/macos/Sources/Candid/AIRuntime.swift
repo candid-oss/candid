@@ -11,11 +11,12 @@ import Foundation
     static let shared: AIRuntime = {
         let arguments = ProcessInfo.processInfo.arguments
         let demo = arguments.contains("--mock")
-        if isTesting || (demo && arguments.contains("--onboarding")) {
+        let emptyQA = !demo && arguments.contains("--qa-snapshot-dir")
+        if isTesting || emptyQA || (demo && arguments.contains("--onboarding")) {
             return AIRuntime(store: InMemoryProviderConfigStore(ProviderConfig()),
                              secrets: InMemorySecretStore(), sink: InMemoryUsageSink())
         }
-        if demo || arguments.contains("--qa-snapshot-dir") {
+        if demo {
             return AIRuntime(store: InMemoryProviderConfigStore(syntheticSample),
                              secrets: InMemorySecretStore(), sink: InMemoryUsageSink())
         }
