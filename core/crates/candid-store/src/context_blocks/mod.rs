@@ -1,18 +1,21 @@
 //! In-memory curation of already admitted evidence. See docs/specs/curation.md#context-block-rules.
 
+mod evidence;
 mod partition;
+pub(crate) mod reader;
 mod replay;
+mod storage;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::{Result, TimelineError};
 
 pub use partition::BlockTimeline;
 pub use replay::BlockPatch;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 pub struct TimeRange {
     pub start_ms: i64,
     pub end_ms: i64,
@@ -32,7 +35,7 @@ impl TimeRange {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Occurrence {
     Unknown,
@@ -64,7 +67,7 @@ impl Occurrence {
 }
 
 /// Text offsets use the existing char_range units within the selected field/chunk and revision.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 #[serde(tag = "unit", rename_all = "snake_case")]
 pub enum EvidenceSpan {
     Characters {
@@ -79,7 +82,7 @@ pub enum EvidenceSpan {
     },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 pub struct EvidenceRef {
     pub id: String,
     pub kind: String,
@@ -87,7 +90,7 @@ pub struct EvidenceRef {
     pub span: Option<EvidenceSpan>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Activity {
     Passive,
@@ -96,7 +99,7 @@ pub enum Activity {
     Action,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Outcome {
     Written,
@@ -105,7 +108,7 @@ pub enum Outcome {
     Completed,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 #[serde(tag = "type", content = "key", rename_all = "snake_case")]
 pub enum StrongAnchor {
     Task(String),
@@ -113,7 +116,7 @@ pub enum StrongAnchor {
     Conversation(String),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WeakSignal {
     Keywords,
@@ -121,7 +124,7 @@ pub enum WeakSignal {
     Project,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Topic {
     pub goal: Option<String>,
@@ -189,7 +192,7 @@ impl Topic {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Evidence {
     pub reference: EvidenceRef,
     pub source: String,
@@ -282,7 +285,7 @@ impl Evidence {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum InterruptionKind {
     Away,
@@ -290,19 +293,20 @@ pub enum InterruptionKind {
     MissingHeartbeat,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 pub struct Interruption {
     pub time: TimeRange,
     pub kind: InterruptionKind,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Role {
     Main,
     Side,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 pub struct BlockMember {
     pub reference: EvidenceRef,
     pub source: String,
@@ -314,7 +318,7 @@ pub struct BlockMember {
     pub raw_event_ids: BTreeSet<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 pub struct BlockDraft {
     pub id: String,
     pub time: TimeRange,
@@ -326,3 +330,5 @@ pub struct BlockDraft {
 fn invalid(reason: &str) -> TimelineError {
     TimelineError::InvalidInput(format!("context blocks: {reason}"))
 }
+
+pub use storage::{DayBlocksRequest, CUT_JOB_KIND};

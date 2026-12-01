@@ -27,6 +27,13 @@ fn old_root() -> PathBuf {
     .unwrap();
     root
 }
+fn strip_v16(db: &Db) {
+    for name in db.query("SELECT name FROM sqlite_master WHERE type='trigger' AND (name GLOB 'block_*' OR name GLOB 'blocks_*')", &[], |r| r.text(0)).unwrap() {
+        db.script(&format!("DROP TRIGGER {name}")).unwrap();
+    }
+    db.script("DROP TABLE block_evidence; DROP TABLE block_revisions; DROP TABLE blocks; DROP TABLE block_dirty;").unwrap();
+}
+
 fn open(root: &std::path::Path) -> Result<TimelineStore> {
     TimelineStore::open(root, "synthetic-v2", false, Clock::default())
 }
@@ -320,6 +327,7 @@ fn v5_root() -> PathBuf {
     let root = v4_root();
     drop(open(&root).unwrap());
     let db = Db::open(&root.join("timeline.sqlite"), false, false).unwrap();
+    strip_v16(&db);
     for name in db.query("SELECT name FROM sqlite_master WHERE type='trigger' AND (name GLOB 'background_*' OR name GLOB 'projection_*')", &[], |r| r.text(0)).unwrap() {
         db.script(&format!("DROP TRIGGER {name}")).unwrap();
     }
@@ -383,6 +391,7 @@ fn v6_audio_source_upgrade_rolls_back_and_restores_invalidation_triggers() {
     drop(open(&root).unwrap());
     // Existing sources/foreign keys and the v6 triggers must survive the new CHECK constraint.
     let db = Db::open(&root.join("timeline.sqlite"), false, false).unwrap();
+    strip_v16(&db);
     strip_v8(&db);
     db.script("PRAGMA user_version=6; UPDATE store_meta SET value='5:6' WHERE key='schema.upgrade'; CREATE TABLE sources_v7(synthetic INTEGER)").unwrap();
     let mut identity: StoreIdentity = serde_json::from_slice(&fs::read(root.join("store.json")).unwrap()).unwrap();
@@ -422,6 +431,7 @@ fn strip_v8(db: &Db) {
 fn v7_checkpoint_upgrade_is_atomic_preserves_inline_history_and_resumes_metadata() {
     let root=v4_root();drop(open(&root).unwrap());
     let db=Db::open(&root.join("timeline.sqlite"),false,false).unwrap();
+    strip_v16(&db);
     strip_v8(&db);
     db.script("PRAGMA user_version=7; INSERT OR REPLACE INTO store_meta VALUES('schema.upgrade','6:7'); INSERT INTO source_cursors VALUES('s','session:SYNTHETIC','{\"entries\":[\"SYNTHETIC history\"]}',1); CREATE TABLE agent_session_entries(synthetic INTEGER)").unwrap();
     let mut identity:StoreIdentity=serde_json::from_slice(&fs::read(root.join("store.json")).unwrap()).unwrap();identity.schema_version=7;
@@ -444,6 +454,7 @@ fn v8_upgrade_stores_large_content_once() {
     let store = TimelineStore::open(&root, "SYNTHETIC-v8", true, fixtures::test_clock()).unwrap();
     drop(store);
     let db = Db::open(&root.join("timeline.sqlite"), false, false).unwrap();
+    strip_v16(&db);
     let input = r#"{"format":"screen-cleanup/1","digest":"d","revision":1,"policies":[],"episode":{"id":"screen:x","app":"A","window":"W","start_ms":1,"end_ms":2,"input_chars":3,"raw_chars":3,"frames":[{"event_id":"e","source_id":"s","revision":"r","start_ms":1,"end_ms":2,"app":"A","window":"W","field":"body","text":"SYNTHETIC frame text"}],"lines":[{"event_id":"e","start":0,"end":9,"field":"body","family":"f","weight":1.0,"is_new":true,"text":"SYNTHETIC"}]}}"#;
     db.conn.execute("INSERT INTO store_meta VALUES('screen.input/1:screen:x',?)", [input]).unwrap();
     db.conn.execute("INSERT INTO store_meta VALUES('screen.revision/1:screen:x:1',?)", [input]).unwrap();
@@ -473,6 +484,7 @@ fn v11_root() -> PathBuf {
     let root = fixtures::temp_root("v11-upgrade");
     drop(TimelineStore::open(&root, "SYNTHETIC-v11", true, fixtures::test_clock()).unwrap());
     let db = Db::open(&root.join("timeline.sqlite"), false, false).unwrap();
+    strip_v16(&db);
     db.script("DROP TABLE item_sources; DROP TABLE item_changes; DROP TABLE items; DROP TABLE conversations").unwrap();
     db.script("CREATE TABLE conversations (conversation_id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('chat','mail','meeting')), app TEXT, title TEXT, started_ms INTEGER NOT NULL, last_ms INTEGER NOT NULL, producer TEXT NOT NULL, updated_ms INTEGER NOT NULL) STRICT; CREATE INDEX conversations_last ON conversations(last_ms)").unwrap();
     db.script("INSERT INTO conversations VALUES('mail:t','mail','邮件','SYNTHETIC',1,1,'projection/1',1); INSERT INTO messages(message_id,conversation_id,sent_ms,actor,text,producer,created_ms) VALUES('m','mail:t',1,'self','SYNTHETIC body','projection/1',1)").unwrap();
@@ -538,6 +550,7 @@ fn v12_root() -> PathBuf {
     let root = fixtures::temp_root("v12-upgrade");
     drop(TimelineStore::open(&root, "SYNTHETIC-v12", true, fixtures::test_clock()).unwrap());
     let db = Db::open(&root.join("timeline.sqlite"), false, false).unwrap();
+    strip_v16(&db);
     db.script("DROP INDEX jobs_updated; ALTER TABLE jobs DROP COLUMN cpu_ms; ALTER TABLE jobs DROP COLUMN wall_ms; ALTER TABLE jobs DROP COLUMN power_state; ALTER TABLE jobs DROP COLUMN manual;").unwrap();
     db.script("INSERT INTO jobs(job_id,kind,input_ref,config_version,state,created_ms,updated_ms) VALUES('j','workflow.title','media-1','fixed/1:x','queued',7,7); DELETE FROM store_meta WHERE key='schema.upgrade'; PRAGMA user_version=12;").unwrap();
     drop(db);
@@ -599,6 +612,7 @@ fn v13_root() -> PathBuf {
     }).unwrap();
     drop(store);
     let db = Db::open(&root.join("timeline.sqlite"), false, false).unwrap();
+    strip_v16(&db);
     // Use the exact previous CHECK constraint, keeping the existing source, cursor and event.
     db.script("PRAGMA writable_schema=ON;
         UPDATE sqlite_master SET sql=replace(sql, ',''project.folder''', '') WHERE name='sources';
@@ -655,6 +669,7 @@ fn v14_ai_chat_upgrade_rolls_back_if_table_installation_fails() {
     let root = v13_root();
     drop(open(&root).unwrap());
     let db = Db::open(&root.join("timeline.sqlite"), false, false).unwrap();
+    strip_v16(&db);
     db.script("DROP TABLE agent_chat_summaries; DROP TABLE ai_chat_messages; DROP TABLE ai_chat_sessions;
         CREATE TABLE ai_chat_messages(synthetic_blocker TEXT) STRICT;
         PRAGMA user_version=14;").unwrap();
@@ -670,7 +685,40 @@ fn v14_ai_chat_upgrade_rolls_back_if_table_installation_fails() {
     db.script("DROP TABLE ai_chat_messages;").unwrap();
     drop(db);
     let upgraded = open(&root).unwrap();
-    assert_eq!(upgraded.identity.schema_version, 15);
+    assert_eq!(upgraded.identity.schema_version, SCHEMA_VERSION);
+    assert!(upgraded.integrity_check(false).unwrap().ok);
+    drop(upgraded);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn v15_context_upgrade_rolls_back_and_recovers_the_identity() {
+    let root = fixtures::temp_root("v15-context-upgrade");
+    let initial = TimelineStore::open(&root,"SYNTHETIC",true,fixtures::test_clock()).unwrap();
+    let source = initial.register_source("manual","SYNTHETIC", &SourcePolicy::default()).unwrap();
+    initial.ingest(&IngestBatch{source_id:source.clone(),events:vec![IngestEvent::new("previous","note",Some(7))],..Default::default()}).unwrap();
+    let prior_id=initial.event_id(&source,"previous").unwrap();
+    drop(initial);
+    let db=Db::open(&root.join("timeline.sqlite"),false,false).unwrap();
+    strip_v16(&db);
+    db.script("PRAGMA user_version=15; CREATE TABLE block_evidence(synthetic_blocker TEXT) STRICT;").unwrap();
+    drop(db);
+    let mut identity:StoreIdentity=serde_json::from_slice(&fs::read(root.join("store.json")).unwrap()).unwrap();
+    identity.schema_version=15;
+    fs::write(root.join("store.json"),json::canonical_of(&identity)).unwrap();
+
+    assert!(open(&root).is_err());
+    let db=Db::open(&root.join("timeline.sqlite"),false,false).unwrap();
+    assert_eq!(db.scalar("PRAGMA user_version",&[]).unwrap(),15);
+    assert_eq!(db.scalar("SELECT COUNT(*) FROM sqlite_master WHERE name IN ('blocks','block_revisions','block_dirty')",&[]).unwrap(),0);
+    db.script("DROP TABLE block_evidence;").unwrap();
+    drop(db);
+    fs::create_dir(root.join(".store.json.tmp")).unwrap();
+    assert!(open(&root).is_err());
+    fs::remove_dir(root.join(".store.json.tmp")).unwrap();
+    let upgraded=open(&root).unwrap();
+    assert_eq!(upgraded.identity.schema_version,SCHEMA_VERSION);
+    assert_eq!(upgraded.event_id(&source,"previous").unwrap(),prior_id);
     assert!(upgraded.integrity_check(false).unwrap().ok);
     drop(upgraded);
     fs::remove_dir_all(root).unwrap();

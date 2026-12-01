@@ -553,6 +553,7 @@ impl TimelineStore {
             self.power_allows(crate::job_priority::job_cost(crate::retention::RETENTION_JOB), job["manual"] == true)?;
             return Ok(json!({"job": job}));
         }
+        if job["kind"] == crate::context_blocks::reader::JOB_KIND { return self.context_read_prepare(job); }
         if job["kind"] == crate::RECORDING_JOB {return self.recording_prepare(job);}
         if job["kind"] == "screen.summarize" { return self.screen_prepare(job); }
         if job["kind"] == crate::screen_excerpt::JOB_KIND { return self.excerpt_prepare(job); }
@@ -720,6 +721,7 @@ impl TimelineStore {
         Ok(())
     }
     pub fn workflow_reply_allowed(&self, r: &Value) -> Result<()> {
+        if r["job"]["kind"] == crate::context_blocks::reader::JOB_KIND { return self.context_read_allowed(r); }
         if r["step"] == "screen-episodes" { return self.screen_reply_allowed(r); }
         if r["step"] == crate::screen_excerpt::FEATURE { return self.excerpt_reply_allowed(r); }
         if r["step"] == "people-judge" { return self.people_judge_reply_allowed(r); }
@@ -806,6 +808,7 @@ impl TimelineStore {
         self.db.execute("UPDATE ai_calls SET ended_ms=?,latency_ms=?-started_ms,status=?,error_code=?,input_tokens=?,output_tokens=?,cost=?,currency=?,cost_source=? WHERE call_id=?",&[int(self.clock.now_ms()),int(self.clock.now_ms()),text(status),crate::db::opt_text(error),crate::db::opt_int(usage["prompt_tokens"].as_i64()),crate::db::opt_int(usage["completion_tokens"].as_i64()),cost.map(crate::db::P::Real).unwrap_or(crate::db::P::Null),crate::db::opt_text(currency),text(source),text(id)])
     }
     pub fn workflow_complete(&self, r: &Value, output: &Value) -> Result<Value> {
+        if r["job"]["kind"] == crate::context_blocks::reader::JOB_KIND { return self.context_read_complete(r, output); }
         if r["step"] == "screen-episodes" { return self.screen_complete(r, output); }
         if r["step"] == crate::screen_excerpt::FEATURE { return self.excerpt_complete(r, output); }
         if r["step"] == "people-judge" { return self.people_judge_complete(r, output); }

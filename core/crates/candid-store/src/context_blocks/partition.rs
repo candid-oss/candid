@@ -38,6 +38,15 @@ impl<'a> BlockTimeline<'a> {
         interruptions: &[Interruption],
         natural_boundaries: &[i64],
     ) -> Result<Self> {
+        Self::in_window(evidence, interruptions, natural_boundaries, None)
+    }
+
+    pub(super) fn in_window(
+        evidence: &'a [Evidence],
+        interruptions: &[Interruption],
+        natural_boundaries: &[i64],
+        window: Option<TimeRange>,
+    ) -> Result<Self> {
         let (edges, gaps) = observed_edges(interruptions)?;
         let mut active = Vec::new();
         let mut passive = Vec::new();
@@ -61,6 +70,14 @@ impl<'a> BlockTimeline<'a> {
                 audio.entry(object).or_default().push((start, end));
             }
             let Some(time) = time else { continue };
+            if entry.activity == Activity::Passive
+                && window.is_some_and(|w| time.start_ms < w.start_ms || time.start_ms >= w.end_ms)
+            {
+                continue;
+            }
+            let Some(time) = window.map_or(Some(time), |w| w.intersection(time)) else {
+                continue;
+            };
             if entry.activity == Activity::Passive {
                 passive.push(Piece {
                     evidence: entry,
