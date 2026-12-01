@@ -77,6 +77,18 @@ if touches '^apps/macos/'; then
   run "macOS app: style, localization, tests" apps/macos/script/test.sh
 fi
 
+if touches '^apps/windows/'; then
+  if ! command -v npm >/dev/null; then
+    blocked "Windows app frontend" "npm is not installed"
+  else
+    if [[ ! -d apps/windows/ui/node_modules ]]; then
+      run "Windows app frontend: dependencies" npm ci --prefix apps/windows/ui
+    fi
+    run "Windows app frontend: build" npm --prefix apps/windows/ui run build
+    run "Windows app frontend: tests" npm --prefix apps/windows/ui run test --if-present
+  fi
+fi
+
 if touches '^agents/'; then
   if ! command -v node >/dev/null; then
     blocked "Agent extension" "node is not installed"
