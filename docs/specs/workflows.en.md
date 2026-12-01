@@ -128,6 +128,16 @@ The first workflow wired end to end is "continuous recording → transcription �
 
 Scheduling, cost, idempotence and recovery (queue, lease, budget, cancel, `ai_calls`) are in [Models](models.en.md); when background jobs may run is in [Models · When to spend power](models.en.md#power).
 
+<a id="organization-setting"></a>
+
+### Let Candid organize
+
+The switch is stored as `workflows.organization/1` in `store_meta`. Libraries without the value default to enabled. Feature settings, source grants, model authorization and budgets continue to apply. While paused, automatic core jobs and skills stay queued with `waiting_organization` in the pipeline ledger. Enabling the switch wakes the existing scheduler to recheck the conditions for running those jobs. Evidence capture, ingest and rule-based projections continue. Automatic screenshot recognition requested through the core gate also waits. Capture connectors follow their own power rules.
+
+Explicitly requested workflows and skills keep their existing power, source, model authorization and budget checks. A regular manual enqueue still follows the selected background pace. Run Now keeps its existing user-requested power behavior. A fixed-workflow call already sent can settle, and the core rechecks the switch before the next call. Existing skill runs already claimed can finish.
+
+The app reads and writes the setting through the [local channel](query.en.md#local-organization). New core organization entry points use `TimelineStore::organization_allows(user_requested)` to check it.
+
 <a id="tasks-provenance"></a>
 
 ### 4.1 Sources, Permissions and Revisions

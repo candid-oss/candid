@@ -267,7 +267,20 @@
 | `/local/pi/run` | GET | 当前运行状态 |
 | `/local/pi/model` | POST | Pi 的模型网关：用运行冻结的模型做一次对话补全；只认 Pi 的运行令牌 |
 
-`/local/…` 路径共 34 条（含 `/local/events`），另有 `/health`、`/v1/…` 三组。已知缺口：各命令类接口（`/local/models`、`/local/workflows`、`/local/automation`、`/local/screen`、`/local/media`、`/local/jobs`、`/local/records`、`/local/voiceprints`、`/local/connectors`）按 `action` 分派，动作清单在各自的代码里，这里不列。
+`/local/…` 路径共 34 条（含 `/local/events`），另有 `/health`、`/v1/…` 三组。命令类接口按 `action` 分派，完整动作清单在各自的代码里。
+
+<a id="local-organization"></a>
+
+### 整理总开关
+
+App 通过本地套接字 `POST /local/workflows` 读写[整理总开关](workflows.md#organization-setting)。这两个动作仅供 App 使用。
+
+| 请求体 | 返回 |
+|---|---|
+| `{"action":"organization"}` | `{"enabled":true}` 或 `{"enabled":false}` |
+| `{"action":"set_organization","enabled":false}` | `{"enabled":false,"changed":true}`。值相同则 `changed` 为 `false` |
+
+写入要求 `enabled` 为布尔值，类型无效返回 400。实际变化发布 `data` 与 `power` 事件。
 
 <a id="code"></a>
 

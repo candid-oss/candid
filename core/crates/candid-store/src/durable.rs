@@ -1,6 +1,7 @@
 //! Durable queue and reference-only record revisions. All state shares timeline.sqlite.
 use crate::{
     db::{int, text, RowExt},
+    feature_settings::{REQUESTED_AT_USUAL_PACE, WAITING_ORGANIZATION},
     records::{rebuild, Revision, Rules},
     uuid_v4, Result, TimelineError, TimelineStore,
 };
@@ -146,6 +147,36 @@ impl TimelineStore {
         )?.unwrap())
     }
 
+    /// `restart_for` is present for explicit user requests and lists the states that request may restart.
+    /// Record intent together with enqueue/restart, without turning the request into a power override.
+    pub(crate) fn enqueue_organization_job(&self, kind: &str, input: &str, config: &str, feature: Option<String>, restart_for: Option<&[&str]>) -> Result<Value> {
+        self.db.transaction(|| {
+            let id = self.enqueue_job(kind, input, config, feature.or_else(|| feature_of(kind)), None)?;
+            if let Some(states) = restart_for {
+                let job = self.job_get(&id)?;
+                if job["state"].as_str().is_some_and(|state| states.contains(&state)) {
+                    self.restart_job(&id, self.clock.now_ms())?;
+                }
+                self.db.execute("UPDATE jobs SET manual=?,error_code=CASE WHEN error_code=? THEN NULL ELSE error_code END WHERE job_id=? AND state IN ('queued','running') AND manual=0",
+                    &[int(REQUESTED_AT_USUAL_PACE), text(WAITING_ORGANIZATION), text(&id)])?;
+            }
+            self.job_get(&id)
+        })
+    }
+
+    fn restart_job(&self, id: &str, now: i64) -> Result<()> {
+        let was_done = self.db.scalar("SELECT COUNT(*) FROM jobs WHERE job_id=? AND state='done'", &[text(id)])? == 1;
+        self.db.execute("UPDATE jobs SET state='queued',next_run_ms=NULL,lease_until_ms=NULL,output_ref=NULL,error_code=NULL,updated_ms=? WHERE job_id=? AND state IN ('done','failed','cancelled')", &[int(now),text(id)])?;
+        if was_done {
+            self.db.execute("UPDATE job_checkpoints SET checkpoint='{}',owner=NULL WHERE job_id=?", &[text(id)])?;
+        } else if let Some(raw) = self.db.first("SELECT checkpoint FROM job_checkpoints WHERE job_id=?", &[text(id)], |r| r.text(0))? {
+            let mut checkpoint: Value = serde_json::from_str(&raw)?;
+            if let Some(object) = checkpoint.as_object_mut() { object.remove("progress"); }
+            self.db.execute("UPDATE job_checkpoints SET checkpoint=? WHERE job_id=?", &[text(checkpoint.to_string()),text(id)])?;
+        }
+        Ok(())
+    }
+
     pub fn job_command(&self, v: &Value) -> Result<Value> {
         let now = self.clock.now_ms();
         let id = v["id"].as_str().unwrap_or("");
@@ -166,21 +197,14 @@ impl TimelineStore {
                 },
                 "claim"=>{let owner=v["owner"].as_str().filter(|s|!s.is_empty()).ok_or_else(||bad("缺少执行者"))?;let lease=v["lease_ms"].as_i64().unwrap_or(30000);if !(100..=3600000).contains(&lease){return Err(bad("租约范围无效"));}
                     let kind=v["kind"].as_str().unwrap_or("");
-                    let next=self.db.first("SELECT job_id FROM jobs WHERE (state='queued' OR (state='running' AND lease_until_ms<=?)) AND (next_run_ms IS NULL OR next_run_ms<=?) AND (?='' OR kind=?) AND (?='' OR job_id=?) ORDER BY created_ms,job_id LIMIT 1",&[int(now),int(now),text(kind),text(kind),text(id),text(id)],|r|r.text(0))?;
+                    let organization_gate = self.organization_queue_filter()?;
+                    let gate = organization_gate.as_deref().unwrap_or("1");
+                    let next=self.db.first(&format!("SELECT job_id FROM jobs WHERE (state='queued' OR (state='running' AND lease_until_ms<=?)) AND (next_run_ms IS NULL OR next_run_ms<=?) AND (?='' OR kind=?) AND (?='' OR job_id=?) AND {gate} ORDER BY created_ms,job_id LIMIT 1"),&[int(now),int(now),text(kind),text(kind),text(id),text(id)],|r|r.text(0))?;
                     let Some(id)=next else{return Ok(Value::Null)};
                     self.db.execute("UPDATE jobs SET state='running',attempts=attempts+1,error_code=NULL,lease_until_ms=?,updated_ms=? WHERE job_id=?",&[int(now+lease),int(now),text(&id)])?;
                     self.db.execute("INSERT INTO job_checkpoints(job_id,owner) VALUES(?,?) ON CONFLICT(job_id) DO UPDATE SET owner=excluded.owner",&[text(&id),text(owner)])?;return self.job_get(&id);
                 },
-                "restart"=>{
-                    let was_done=self.db.scalar("SELECT COUNT(*) FROM jobs WHERE job_id=? AND state='done'",&[text(id)])?==1;
-                    self.db.execute("UPDATE jobs SET state='queued',next_run_ms=NULL,lease_until_ms=NULL,output_ref=NULL,error_code=NULL,updated_ms=? WHERE job_id=? AND state IN ('done','failed','cancelled')",&[int(now),text(id)])?;
-                    if was_done {self.db.execute("UPDATE job_checkpoints SET checkpoint='{}',owner=NULL WHERE job_id=?",&[text(id)])?;}
-                    else if let Some(raw)=self.db.first("SELECT checkpoint FROM job_checkpoints WHERE job_id=?",&[text(id)],|r|r.text(0))? {
-                        let mut checkpoint:Value=serde_json::from_str(&raw)?;
-                        if let Some(object)=checkpoint.as_object_mut(){object.remove("progress");}
-                        self.db.execute("UPDATE job_checkpoints SET checkpoint=? WHERE job_id=?",&[text(checkpoint.to_string()),text(id)])?;
-                    }
-                },
+                "restart"=>self.restart_job(id, now)?,
                 "cancel"=>{self.db.execute("UPDATE jobs SET state='cancelled',lease_until_ms=NULL,updated_ms=? WHERE job_id=? AND state IN ('queued','running','failed')",&[int(now),text(id)])?;},
                 "checkpoint"|"finish"|"retry"|"heartbeat"=>{
                     let valid=self.db.scalar("SELECT COUNT(*) FROM jobs j JOIN job_checkpoints c USING(job_id) WHERE j.job_id=? AND j.state='running' AND j.attempts=? AND c.owner=? AND j.lease_until_ms>?",&[text(id),int(v["attempt"].as_i64().unwrap_or(-1)),text(v["owner"].as_str().unwrap_or("")),int(now)])?;

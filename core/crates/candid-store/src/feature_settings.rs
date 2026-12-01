@@ -5,7 +5,57 @@ use crate::{
 };
 use serde_json::{json, Value};
 
+const ORGANIZATION_KEY: &str = "workflows.organization/1";
+pub const WAITING_ORGANIZATION: &str = "waiting_organization";
+// jobs.manual: 0 = automatic, 1 = Run Now (power override), 2 = explicitly requested at the usual power pace.
+pub(crate) const REQUESTED_AT_USUAL_PACE: i64 = 2;
+
 impl TimelineStore {
+    /// The absent setting preserves automatic processing in existing libraries.
+    pub fn organization_enabled(&self) -> Result<bool> {
+        Ok(self.wf_get(ORGANIZATION_KEY)? != false)
+    }
+
+    pub(crate) fn set_organization_enabled(&self, enabled: bool) -> Result<Value> {
+        let changed = self.organization_enabled()? != enabled;
+        if changed {
+            // The existing workflows.* trigger updates the scheduler revision and wakes the worker.
+            self.db.transaction(|| {
+                if !enabled {
+                    // These catalog steps were always user-requested, including jobs queued by old cores.
+                    self.db.execute("UPDATE jobs SET manual=? WHERE state IN ('queued','running') AND manual=0 AND kind IN ('workflow.decisions','workflow.tags','workflow.screenshot','workflow.daily')",
+                        &[int(REQUESTED_AT_USUAL_PACE)])?;
+                }
+                self.wf_put(ORGANIZATION_KEY, &json!(enabled))
+            })?;
+        }
+        Ok(json!({"enabled": enabled, "changed": changed}))
+    }
+
+    /// Admission for an organization task. Its power, source and model checks remain independent.
+    pub fn organization_allows(&self, user_requested: bool) -> Result<()> {
+        if user_requested || self.organization_enabled()? {
+            Ok(())
+        } else {
+            Err(TimelineError::Denied(WAITING_ORGANIZATION.into()))
+        }
+    }
+
+    /// Additional eligibility condition for queued core jobs. Running leases use their own conditions.
+    pub(crate) fn organization_queue_filter(&self) -> Result<Option<String>> {
+        Ok((!self.organization_enabled()?).then(|| format!("NOT {}", crate::job_priority::paused_organization_jobs())))
+    }
+
+    pub(crate) fn organization_job_allows(&self, job: &Value) -> Result<()> {
+        let kind = job["kind"].as_str().unwrap_or("");
+        if !crate::job_priority::is_organization_kind(kind) || job["manual"] == true || self.organization_enabled()? {
+            return Ok(());
+        }
+        let requested = self.db.scalar("SELECT COUNT(*) FROM jobs WHERE job_id=? AND manual<>0",
+            &[text(job["id"].as_str().unwrap_or(""))])? != 0;
+        if requested { Ok(()) } else { Err(TimelineError::Denied(WAITING_ORGANIZATION.into())) }
+    }
+
     pub fn feature_settings(&self) -> Result<Value> {
         let saved = self
             .db

@@ -664,7 +664,15 @@ impl Core {
             let result=if path=="/local/models"{lock(&self.store).model_command(&v)}else{lock(&self.store).workflow_command(&v)};
             return match result {
                 Ok(out) => {
-                    if v["action"] != "budget" { self.feed.publish("data"); }
+                    match v["action"].as_str() {
+                        Some("budget" | "organization") => {}
+                        Some("set_organization") if out["changed"] != true => {}
+                        Some("set_organization") => {
+                            self.feed.publish("power");
+                            self.feed.publish("data");
+                        }
+                        _ => self.feed.publish("data"),
+                    }
                     ok_json(&out)
                 }
                 Err(e) => store_error(&e),

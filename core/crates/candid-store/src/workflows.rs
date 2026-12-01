@@ -288,6 +288,8 @@ impl TimelineStore {
     }
     pub fn workflow_command(&self, v: &Value) -> Result<Value> {
         match v["action"].as_str().unwrap_or("status") {
+            "organization" => Ok(json!({"enabled": self.organization_enabled()?})),
+            "set_organization" => self.set_organization_enabled(v["enabled"].as_bool().ok_or_else(|| bad("enabled 必须为布尔值"))?),
             "status" => {
                 let mut status = json!({
                     "catalog": serde_json::from_str::<Value>(CATALOG)?,
@@ -360,8 +362,7 @@ impl TimelineStore {
                 {
                     return Err(bad("请先完成转写"));
                 }
-                let job=self.workflow_enqueue(id, step, &item)?;
-                if matches!(job["state"].as_str(),Some("done"|"failed"|"cancelled")){self.job_command(&json!({"action":"restart","id":job["id"]}))}else{Ok(job)}
+                self.workflow_enqueue(id, step, &item, Some(&["done", "failed", "cancelled"]))
             }
             "daily" => {
                 let day = v["day"].as_str().ok_or_else(|| bad("缺少日期"))?;
@@ -394,7 +395,7 @@ impl TimelineStore {
                 let id = format!("workflow-day:{day}");
                 self.wf_put(&format!("workflow.sources/1:{id}"), &json!(sources))?;
                 let item = self.workflow_source(&id)?;
-                self.workflow_enqueue(&id, "daily", &item)
+                self.workflow_enqueue(&id, "daily", &item, Some(&[]))
             }
             "drafts" => {
                 let id = v["id"].as_str().unwrap_or("");
@@ -446,7 +447,7 @@ impl TimelineStore {
         }
         Ok(item)
     }
-    fn workflow_enqueue(&self, id: &str, step: &str, item: &Value) -> Result<Value> {
+    fn workflow_enqueue(&self, id: &str, step: &str, item: &Value, restart_for: Option<&[&str]>) -> Result<Value> {
         self.feature_check(step, item, None)?;
         let config = self.model_config()?;
         let version = sha256_hex(&serde_json::to_vec(&json!([
@@ -454,7 +455,7 @@ impl TimelineStore {
             crate::speakers::transcript(&item["segments"]),
             item["content_revision"]
         ]))?);
-        self.job_command(&json!({"action":"enqueue","kind":format!("workflow.{step}"),"input_ref":id,"config_version":format!("fixed/1:{version}")}))
+        self.enqueue_organization_job(&format!("workflow.{step}"), id, &format!("fixed/1:{version}"), None, restart_for)
     }
     /// Queues what recordings need: one transcription job after a recording stops, then title and summary.
     /// Only recordings whose fingerprint changed since the last scan are loaded; a change of settings, model setup
@@ -530,16 +531,17 @@ impl TimelineStore {
             && self.feature_source_allowed("title", &item)
             && self.workflow_drafts(id)?["title"]["source_revision"] != json!(crate::speakers::segments_revision(&item["segments"]))
         {
-            self.workflow_enqueue(id, "title", &item)?;
+            self.workflow_enqueue(id, "title", &item, None)?;
         }
         if summary && self.feature_source_allowed("summary", &item) {
-            self.workflow_enqueue(id, "summary", &item)?;
+            self.workflow_enqueue(id, "summary", &item, None)?;
         }
         Ok(())
     }
     /// Returns a short-lived immutable request; the caller releases the database mutex before HTTP.
     /// While it runs, `feature_check` knows the job's kind and manual flag and asks the power gate with them.
     pub fn workflow_prepare(&self, job: &Value) -> Result<Value> {
+        self.organization_job_allows(job)?;
         let previous = self.preparing.replace(Some((job["kind"].as_str().unwrap_or("").to_string(), job["manual"] == true)));
         let result = self.workflow_prepare_inner(job);
         *self.preparing.borrow_mut() = previous;
@@ -548,7 +550,7 @@ impl TimelineStore {
 
     fn workflow_prepare_inner(&self, job: &Value) -> Result<Value> {
         if job["kind"] == crate::retention::RETENTION_JOB {
-            self.feature_check(crate::retention::RETENTION_JOB, &Value::Null, None)?;
+            self.power_allows(crate::job_priority::job_cost(crate::retention::RETENTION_JOB), job["manual"] == true)?;
             return Ok(json!({"job": job}));
         }
         if job["kind"] == crate::RECORDING_JOB {return self.recording_prepare(job);}
@@ -657,7 +659,7 @@ impl TimelineStore {
             return Err(bad("waiting_authorization"));
         }
         let revision = crate::speakers::segments_revision(&item["segments"]);
-        let current = self.workflow_enqueue(id, step, &item)?;
+        let current = self.workflow_enqueue(id, step, &item, None)?;
         if current["id"] != job["id"] {
             return Err(bad("source_or_configuration_changed"));
         }
@@ -749,6 +751,9 @@ impl TimelineStore {
     }
     pub fn workflow_call_start(&self, request: &Value) -> Result<String> {
         self.db.transaction(|| {
+            if request["client"] != "app" && request["job"]["id"].is_string() {
+                self.organization_job_allows(&request["job"])?;
+            }
             let id = uuid_v4();
             let p = &request["provider"];
             let model = &request["assignment"]["model"]["model_id"];

@@ -1,4 +1,5 @@
 use super::*;
+use crate::feature_settings::WAITING_ORGANIZATION;
 
 impl TimelineStore {
     pub(crate) fn automation_get(&self, key: &str) -> Result<Value> {
@@ -158,9 +159,10 @@ impl TimelineStore {
         }
         let id = uuid_v4();
         let now = self.clock.now_ms();
+        let waiting = (trigger != "manual" && !self.organization_enabled()?).then_some(WAITING_ORGANIZATION);
         let r = json!({"format":"candid-agent-run/1","id":id,"skill":skill,"trigger":trigger,"trigger_key":key,"references":ids,"context":context,"executor":executor,"sources":sources,"source_policies":stamp,"policy":p,"config_revision":version,"state":"queued","created_ms":now,"updated_ms":now,"attempt":0,"steps":[],"result":null,"error":null,"notified":false,"notify_ready":false,"producer":{"component":"Pi","version":"1.5.2","pipeline":"automation/1"},"model":null});
         self.db.transaction(||{
-            self.db.execute("INSERT INTO jobs(job_id,kind,input_ref,config_version,state,created_ms,updated_ms,feature) VALUES(?,'agent.skill',?,?,'queued',?,?,?)",&[text(&id),text(key),text(&version),int(now),int(now),text(skill)])?;
+            self.db.execute("INSERT INTO jobs(job_id,kind,input_ref,config_version,state,created_ms,updated_ms,feature,error_code) VALUES(?,'agent.skill',?,?,'queued',?,?,?,?)",&[text(&id),text(key),text(&version),int(now),int(now),text(skill),crate::db::opt_text(waiting)])?;
             self.automation_record(&r)
         })?;
         self.automation_run(&id)
@@ -302,9 +304,10 @@ impl TimelineStore {
             }
             // The power gate (power v1 §3.2): automatic runs wait like any background job; a run the user started
             // or asked for by id is manual.
-            let manual = wanted.is_some() || r["trigger"] == "manual" || self.db.scalar("SELECT manual FROM jobs WHERE job_id=?", &[text(r["id"].as_str().unwrap_or(""))])? == 1;
+            let intent = self.db.scalar("SELECT manual FROM jobs WHERE job_id=?", &[text(&id)])?;
+            let manual = wanted.is_some() || r["trigger"] == "manual" || intent == 1;
             let cost = crate::power::resolve(crate::job_priority::job_cost("agent.skill"), self.role_model_is_local("agent_chat"));
-            if let Err(e) = self.power_allows(cost, manual) {
+            if let Err(e) = self.organization_allows(manual || intent != 0).and_then(|_| self.power_allows(cost, manual)) {
                 self.workflow_wait(r["id"].as_str().unwrap_or(""), &e.code())?;
                 continue;
             }
@@ -314,7 +317,7 @@ impl TimelineStore {
             next["attempt"] = json!(attempt);
             next["state"] = json!("running");
             self.db.transaction(||{
-                self.db.execute("UPDATE jobs SET state='running',attempts=?,lease_until_ms=? WHERE job_id=? AND state='queued'",&[int(attempt),int(self.clock.now_ms()+60000),text(id)])?;
+                self.db.execute("UPDATE jobs SET state='running',attempts=?,lease_until_ms=?,error_code=NULL WHERE job_id=? AND state='queued'",&[int(attempt),int(self.clock.now_ms()+60000),text(id)])?;
                 self.automation_record(&next)
             })?;
             return self.automation_run(id);

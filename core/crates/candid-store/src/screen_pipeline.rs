@@ -192,7 +192,7 @@ impl TimelineStore {
                     let Ok(input) = self.activity_input(ep) else { continue };
                     if !input.has_curated { continue; }
                     if self.activity_cache_key(&input).is_ok_and(|k| self.automation_get(&format!("screen.cache/1:{}", ep.id)).is_ok_and(|v| v["key"] == json!(k))) { continue; }
-                    let _ = self.screen_enqueue(&ep.id);
+                    let _ = self.screen_enqueue(&ep.id, None);
                 }
             }
         }
@@ -291,7 +291,7 @@ impl TimelineStore {
         }
         Ok(())
     }
-    fn screen_enqueue(&self, id: &str) -> Result<Value> {
+    fn screen_enqueue(&self, id: &str, restart_for: Option<&[&str]>) -> Result<Value> {
         let data = self.automation_get(&format!("screen.input/1:{id}"))?;
         self.screen_validate(&data)?;
         let config = self.model_config()?;
@@ -302,13 +302,13 @@ impl TimelineStore {
             self.feature_settings()?["items"]["screen-episodes"],
             self.activity_cache_key(&input)?
         ]))?);
-        self.job_command(&json!({"action":"enqueue","kind":"screen.summarize","feature":"screen-episodes","input_ref":id,"config_version":version}))
+        self.enqueue_organization_job("screen.summarize", id, &version, Some("screen-episodes".into()), restart_for)
     }
     pub fn screen_prepare(&self, job: &Value) -> Result<Value> {
         let id = job["input_ref"].as_str().ok_or_else(|| bad("缺少片段"))?;
         let data = self.automation_get(&format!("screen.input/1:{id}"))?;
         self.screen_validate(&data)?;
-        let current = self.screen_enqueue(id)?;
+        let current = self.screen_enqueue(id, None)?;
         if current["id"] != job["id"] {
             return Err(bad("source_or_configuration_changed"));
         }
@@ -478,11 +478,9 @@ impl TimelineStore {
                 Ok(data)
             }
             "run" => {
-                let job = self.screen_enqueue(v["id"].as_str().unwrap_or(""))?;
+                let job = self.screen_enqueue(v["id"].as_str().unwrap_or(""), Some(&["failed", "cancelled"]))?;
                 self.automation_put("screen.request-block/1", &Value::Null)?;
-                if ["failed", "cancelled"].contains(&job["state"].as_str().unwrap_or("")) {
-                    self.job_command(&json!({"action":"restart","id":job["id"]}))
-                } else { Ok(job) }
+                Ok(job)
             },
             "rebuild" => {
                 self.automation_put("screen.scan/1", &Value::Null)?;

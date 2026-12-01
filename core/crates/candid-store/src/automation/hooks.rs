@@ -1,19 +1,14 @@
 use super::*;
+use crate::feature_settings::WAITING_ORGANIZATION;
 
 impl TimelineStore {
     pub fn automation_scan(&self) -> Result<()> {
         // Look up active runs by job ID; old completed runs must not be decoded on every scheduler pass.
-        let rows = self.db.query("SELECT m.value FROM jobs j INDEXED BY jobs_pending JOIN store_meta m ON m.key='automation.run/1:'||j.job_id WHERE j.kind='agent.skill' AND j.state IN ('queued','running') ORDER BY j.created_ms,j.job_id", &[], |r| r.text(0))?;
-        for raw in rows {
+        let rows = self.db.query("SELECT m.value,j.manual,j.error_code,j.lease_until_ms FROM jobs j INDEXED BY jobs_pending JOIN store_meta m ON m.key='automation.run/1:'||j.job_id WHERE j.kind='agent.skill' AND j.state IN ('queued','running') ORDER BY j.created_ms,j.job_id", &[], |r| (r.text(0), r.int(1), r.opt_text(2), r.opt_int(3)))?;
+        let enabled = rows.is_empty() || self.organization_enabled()?;
+        for (raw, manual, error, lease) in rows {
             let r: Value = serde_json::from_str(&raw)?;
-            let lease = self
-                .db
-                .first(
-                    "SELECT lease_until_ms FROM jobs WHERE job_id=?",
-                    &[text(r["id"].as_str().unwrap())],
-                    |r| r.opt_int(0),
-                )?
-                .flatten();
+            let id = r["id"].as_str().unwrap_or("");
             let reason = if self.automation_validate(&r).is_err() {
                 Some("source_or_configuration_changed")
             } else if r["state"] == "running" && lease.is_some_and(|n| n < self.clock.now_ms()) {
@@ -34,6 +29,12 @@ impl TimelineStore {
                         None,
                     )
                 })?;
+            } else if r["state"] == "queued" {
+                if !enabled && manual == 0 && r["trigger"] != "manual" {
+                    self.workflow_wait(id, WAITING_ORGANIZATION)?;
+                } else if error.as_deref() == Some(WAITING_ORGANIZATION) {
+                    self.db.execute("UPDATE jobs SET error_code=NULL WHERE job_id=? AND state='queued'", &[text(id)])?;
+                }
             }
         }
         let c = self.automation_config()?;

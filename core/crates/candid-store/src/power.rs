@@ -184,7 +184,9 @@ impl TimelineStore {
                 let kind = v["kind"].as_str().filter(|k| crate::job_priority::class_of(k).is_some())
                     .ok_or_else(|| TimelineError::InvalidInput("未登记的后台作业种类".into()))?;
                 let cost = resolve(crate::job_priority::job_cost(kind), v["local"].as_bool());
-                let result = self.power_allows(cost, v["manual"] == true);
+                let manual = v["manual"] == true;
+                let organization = if crate::job_priority::is_organization_kind(kind) { self.organization_allows(manual) } else { Ok(()) };
+                let result = organization.and_then(|_| self.power_allows(cost, manual));
                 Ok(json!({"allowed": result.is_ok(), "reason": result.err().map(|e| e.code())}))
             }
             // The app's own run of an `app.` kind, for the energy ledger.
@@ -205,7 +207,7 @@ impl TimelineStore {
     }
 
     /// 「现在处理」: marks waiting jobs (by `id`, or every queued job of `input_ref` and its recording parts) as
-    /// manual and due now. Manual only passes the power gate; authorization, sources and daily limits still apply.
+    /// manual and due now. Run Now passes organization and power admission; authorization, sources and daily limits still apply.
     pub fn job_run_now(&self, v: &Value) -> Result<Value> {
         let now = self.clock.now_ms();
         let mut ids: Vec<String> = vec![];
