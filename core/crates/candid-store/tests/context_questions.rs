@@ -103,6 +103,8 @@ impl Fixture {
                         revision: None,
                     }],
                     progress: None,
+                    other_progress: vec![],
+                    dispatch_job: None,
                 },
                 1_000,
             )
@@ -611,6 +613,8 @@ fn explicitly_granted_answer_becomes_owner_self_note_evidence() {
                 inputs: vec![note_ref.clone()],
                 writes: vec![],
                 progress: None,
+                other_progress: vec![],
+                dispatch_job: None,
             },
             1_000,
         )
