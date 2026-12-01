@@ -27,7 +27,7 @@ impl TimelineStore {
         Err(denied("memory_feedback_denied"))
     }
 
-    fn feedback_reader(&self, client: &str, action: &str) -> Result<Audience> {
+    pub(super) fn feedback_reader(&self, client: &str, action: &str) -> Result<Audience> {
         self.memory_feedback_allowed(client, action)?;
         Ok(
             if self.db.scalar(
@@ -42,7 +42,7 @@ impl TimelineStore {
         )
     }
 
-    fn add_self_note(
+    pub(super) fn add_self_note(
         &self,
         client: &str,
         kind: NoteKind,
@@ -80,7 +80,7 @@ impl TimelineStore {
         Ok(note)
     }
 
-    /// User-authenticated statements and boundaries. Answer callers must validate their question version first.
+    /// User-authenticated statements and boundaries. Use answer_context_question for question answers.
     pub fn memory_note(
         &self,
         client: &str,
@@ -88,12 +88,14 @@ impl TimelineStore {
         target: Option<String>,
         content: &str,
     ) -> Result<SelfNote> {
+        if kind == NoteKind::Answer {
+            return Err(denied("question_unavailable"));
+        }
         if matches!(kind, NoteKind::Correction | NoteKind::Denial) {
             return Err(invalid("feedback requires the target revision"));
         }
         self.db.transaction(|| {
             let action = match kind {
-                NoteKind::Answer => "answer",
                 NoteKind::Mute => "mute",
                 _ => "note",
             };
