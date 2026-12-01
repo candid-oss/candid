@@ -2,7 +2,7 @@
 
 [中文](data-model.md) · **English**
 
-**Status**: Partly implemented. Layering, content-addressed dedup, WebP screenshots, AAC recordings, compressed derived JSON, the screenshot budget and the v8 to v10 slimming are implemented. Evidence tiers, reduction records, usage statistics, the policy table and log retention are not implemented.
+**Status**: Partly implemented. Layering, content-addressed deduplication, media compression, the screenshot budget, 90-day screenshot and log retention, and cleanup of old drafts are implemented. Evidence tiers, reduction records, usage statistics and policy tables are unimplemented.
 
 This document defines the **skeleton and policy** of the data: layers, evidence tiers, the fidelity ladder, dedup, the storage budget, space-saving storage, how deletion and compaction affect each other, and the upgrade path from v8. It does not define concrete tables and fields (see the [Storage spec](storage.en.md)), the curated-layer workflows (see the [Curation spec](curation.en.md)) or the query interface (see the [Query spec](query.en.md)). Measurements of the current state and verification results are in [Storage measurements](../research/storage-measurements.md).
 
@@ -93,7 +93,7 @@ Originals have a fidelity ladder by type. Automatic curation only moves down the
 
 | Type | Ladder (high to low) | Status |
 |---|---|---|
-| Screenshot | WebP at ingest (see section 9) → thumbnail → text only (OCR result kept) → record metadata only | WebP implemented; "text only" implemented (screenshot budget); thumbnail not implemented; metadata only not implemented |
+| Screenshot | WebP original → WebP preview and recognized text. The storage budget can reduce screenshots to text earlier. | Implemented |
 | Recording | WAV for processing (deleted once processed) → AAC (see section 9) → transcript only → record metadata only | WAV to AAC implemented; transcript only and metadata only not implemented |
 | Attachment, document | Original → extracted text only → metadata only | Not implemented |
 | Derived JSON | Delete the file after loading into tables; keep what must be kept in compressed form | Compressed storage implemented; deleting the file after loading into tables not implemented |
@@ -135,7 +135,7 @@ The values were set after measuring on real data. The raw data is in [Storage me
    - OCR runs on the original picture before compression. The stored image is mainly for people to look at, and for recognition again later if needed. The app hands the raw pixels to `candid encode-webp`, and the core statically links libwebp to encode.
    - Lower the resolution further for secondary screens and non-focused windows (unverified).
 2. **Screenshot dedup**: perceptual-hash dedup at capture, plus later merging of adjacent near-identical screenshots (not implemented, see section 7).
-3. **Screenshots downgrade by age (on by default)**: the ephemeral tier is cleaned after 7 days; the normal tier is downgraded to thumbnails after 30 days and to text only after 90 days; the key tier is downgraded to thumbnails after 90 days. The days are policy and can be changed or turned off in settings. When the storage limit is exceeded, the budget in section 8 takes precedence. (Not implemented: there is no age-based automatic downgrade. Only the budget downgrade when over the limit exists.)
+3. **Screenshots are retained for 90 days.** Once desktop capture writes directly into the library, the core replaces WebP, JPEG and PNG screenshot originals at 90 days with WebP previews up to 512 pixels on the longest side. Recognized text and event references remain. Replay can display the preview. If decoding or writing fails, the original is kept and retried after 24 hours. The [screenshot budget](#budget) can take effect sooner.
 4. **Recordings**:
    - Current implementation: a new Mac recording is first written as PCM WAV and split into segments. Transcription and speaker analysis read the WAV. After processing, the core replaces the original with AAC (`audio/mp4`, mono, 48 kbps, with the sample rate of the segment itself and not lower than 16 kHz) and deletes the WAV. Encoding uses the system `afconvert`, runs outside the storage lock, and replacing the original is one atomic swap. Only new segments imported with `compact_to` are handled (implemented).
    - Design goal: the Mac writes AAC while recording (segmented MP4, finalized once per second) and no longer writes WAV first. After an unexpected exit, everything before the last unfinalized fragment can be recovered. On disk it is split into 10-minute parts, which the user does not see. (Partly implemented: the app already shows signs of incrementally written segmented AAC. Writing while recording and the 10-minute parts are unverified.)
@@ -147,7 +147,7 @@ The values were set after measuring on real data. The raw data is in [Storage me
    - Evidence locators store only the chunk number and the character range, not the body text. (Implemented: `screen-selector/2`.)
    - Sync progress stores only the position, not the content. (Partly implemented: for AI session entries there are two checkpoint tables, `agent_session_entries` and `agent_file_counts`. Moving out the old inline progress and path-hash dedup are unverified.)
    - Derived JSON is stored in compressed form (implemented): raw DEFLATE (RFC 1951), the blob mime is `application/json+deflate`, the suffix is `.json.deflate`, and `sha256` is the hash of the compressed bytes. New writes are compressed at once, and old ones are converted in batches in the background (`json_blobs.rs`, and `json_compaction.rs` in the service layer). The "zstd" mentioned in the old design was not adopted. Loading derived JSON into tables is not implemented.
-6. **Log retention**: the change stream is compacted after all subscribers have acknowledged it. Access logs older than N days are summarized into per-day, per-client statistics. AI session entries are cleaned by the retention setting of the source. (Not implemented: `changes` and `access_log` only grow. The `sources.retention_days` field exists, and the cleaning logic is unverified.)
+6. **Background retention.** Change records, access logs and model call records are kept for 90 days. Superseded episode and digest drafts are kept for 30 days. Recordings and memories have no age-based cleanup. The light `store.retention` job is triggered by the next expiry or a relevant library write and uses the power gate. It records CPU time, wall time and cleanup counts.
 7. **Retiring the old storage**: keep only one data root. The old desktop ledger and the old media library are deleted after conversion, together with the matching migration and reconciliation code in the core. (Partly implemented: the ledger has been moved out of the library on the author's machine. The migration and switch-over code in `migration.rs` and `desktop.rs` is still there, and the old media tables in `durable.rs` are still created.)
 8. **WAL limit**: SQLite `journal_size_limit` is set to 64 MB, and the WAL is truncated when the library is opened and closed (implemented, `store.rs`).
 
@@ -168,7 +168,7 @@ Only the tables, key fields and status are listed. The field-level list is whate
 | | `extractions` | Commitments, requests, decisions, questions, topics, with handling status | Not implemented: the curated layer now carries items in the `items` family of tables, see the [People and items spec](people-items.en.md) |
 | | `evidence` | One evidence link table, replacing the separate evidence tables | Not implemented: `episode_evidence` and `memory_sources` are still used |
 | Storage governance | `retention_policies`, `reductions`, `storage_usage` | Policy rows, reduction records, usage summary | Not implemented |
-| Runs, access and audit | `jobs`, `job_checkpoints`, `changes`, `tombstones`, `clients`, `access_log`, `proposals`, `ai_providers`, `ai_models`, `ai_roles`, `ai_calls` | Kept as is; add the `compacted` tombstone reason; add a retention period to the access log | Implemented; the `compacted` reason and the retention period are not implemented |
+| Runs, access and audit | `jobs`, `job_checkpoints`, `changes`, `tombstones`, `clients`, `access_log`, `proposals`, `ai_providers`, `ai_models`, `ai_roles`, `ai_calls` | Kept as is; add the `compacted` tombstone reason; add a retention period to the access log | Implemented; logs have a 90-day retention period and the `compacted` reason is unimplemented |
 | | `settings` | Small configuration, replacing the configuration use of `store_meta` | Not implemented |
 
 **To be deleted**: tables used by old migrations such as `media_migrations`; unused tables such as `record_audit`, `record_revisions`, `record_selected` and `digests`, to be added again from this skeleton when really needed. (Not implemented: `schema.rs` and `durable.rs` still create these tables.)
@@ -209,6 +209,7 @@ Measured space changes from the upgrades are in [Storage measurements](../resear
 | Derived JSON compression | `candid-store/src/json_blobs.rs`, `candid-service/src/json_compaction.rs` | Unit tests in `json_blobs.rs` |
 | Recording compression | `candid-store/src/media_compaction.rs`, `candid-service/src/audio_compaction.rs` | `candid-service/tests/audio_compaction.rs` |
 | Screenshot budget | `candid-store/src/screenshot_budget.rs`; entry point `/local/desktop/free-space` in `candid-service/src/local.rs` | `candid-store/tests/screenshot_budget.rs` |
+| Age-based screenshot, draft and log retention | `candid-store/src/retention.rs`, `candid-service/src/retention.rs` | `candid-service/tests/lifecycle.rs` |
 | Near-duplicate merging of screen text | `candid-store/src/screen_cleanup.rs` | `candid-store/tests/screen_pipeline.rs` |
 | Deletion order | `candid-store/src/delete.rs` | `candid-store/tests/records.rs` and others (exact files unverified) |
 | Content signature at capture | `apps/macos/Sources/DesktopCore/DesktopSamplingPolicy.swift` | Unverified |
@@ -223,12 +224,10 @@ Measured space changes from the upgrades are in [Storage measurements](../resear
 | Reduction records `reductions` and dry run | Not implemented | Sections 6 and 11 |
 | Usage summary `storage_usage`, per-category limits and the interface reference | Not implemented | Section 8 |
 | Policy rows `retention_policies` | Not implemented | Thresholds are code constants now |
-| Age-based screenshot downgrade, the thumbnail level | Not implemented | Section 9, point 3 |
 | Screenshot perceptual hash (`phash`), `repeat_count`, later merging of near-identical screenshots | Not implemented | Section 7 |
 | `chunk_families` table | Not implemented | The existing SimHash is used only in the screen-text projection |
 | `evidence` unified evidence table, `extractions` table, `settings` table | Not implemented | Section 10 |
 | Tombstone reason `compacted`, the "compacted" reference mark after compaction | Not implemented | Section 11 |
-| Log retention (change-stream compaction, access-log summary, AI session entry cleaning) | Not implemented | Section 9, point 6 |
 | Move the input of screen episodes into derived tables | Not implemented | Sections 4 and 9 |
 | Turn evidence embedded in `screen.text` records into references | Not implemented | First confirm it does not affect the record fingerprint |
 | Store the path and hash of AI session entries once; move out old inline progress | Unverified | Measured: moving it out line by line directly would grow the table from 82 MB to 221 MB, so the duplicates must be removed first |

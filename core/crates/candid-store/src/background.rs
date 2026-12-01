@@ -23,12 +23,26 @@ pub struct Trigger {
 
 /// Model, feature, source and voice settings and media evidence: the `workflows` revision, maintained by triggers.
 const SETTINGS: &str = "background_revisions:workflows";
+const RETENTION_AUDIT: Trigger = Trigger { name: "retention_audit", reads: &["ai_calls", "jobs"] };
 
 /// A store scan run by the background worker: queues jobs or keeps a derived layer current.
 pub struct Scan {
     pub trigger: Trigger,
     /// Returns `changed: true` when it queued something, and `next_due_ms` when the clock alone can give it work.
     pub run: fn(&TimelineStore) -> Result<Value>,
+}
+
+impl Scan {
+    fn stamp(&self, store: &TimelineStore, deadline: Option<i64>) -> u64 {
+        // Read audits never wake the worker. If no deadline is known, discover the first append
+        // on the next existing wake. Further audit appends cannot advance an established deadline.
+        let extra = if self.trigger.name == RETENTION_AUDIT.name && deadline.is_none() {
+            store.write_revision(&["access_log"])
+        } else {
+            0
+        };
+        Gate::stamp(store, &self.trigger, extra)
+    }
 }
 
 /// Background scans in pipeline order (each feeds the ones after it).
@@ -75,6 +89,22 @@ pub const SCANS: &[Scan] = &[
             Ok(json!({"changed": n > 0, "next_due_ms": s.next_job_expiry()?}))
         },
     },
+    Scan {
+        trigger: Trigger { name: "retention_screenshots", reads: &["events", "event_blobs", "blobs", "jobs", "store_meta:desktop.capture_mode", "store_meta:retention.image_retry/"] },
+        run: TimelineStore::retention_screenshots_scan,
+    },
+    Scan {
+        trigger: Trigger { name: "retention_drafts", reads: &["episodes", "digests", "memory_sources", "entity_mentions", "corrections", "jobs"] },
+        run: TimelineStore::retention_drafts_scan,
+    },
+    Scan {
+        trigger: RETENTION_AUDIT,
+        run: TimelineStore::retention_audit_scan,
+    },
+    Scan {
+        trigger: Trigger { name: "retention_changes", reads: &["changes", "jobs"] },
+        run: TimelineStore::retention_changes_scan,
+    },
 ];
 
 /// Remembers, per step, the write revision it last ran at and when the clock next gives it work.
@@ -118,7 +148,8 @@ impl Gate {
     pub fn run_scans(&mut self, store: &TimelineStore) -> bool {
         let mut changed = false;
         for scan in SCANS {
-            let stamp = Self::stamp(store, &scan.trigger, 0);
+            let previous_due = self.last(&scan.trigger).and_then(|(_, deadline)| deadline);
+            let stamp = scan.stamp(store, previous_due);
             let now = store.clock.now_ms();
             if !self.is_due(&scan.trigger, stamp, now) {
                 continue;
@@ -134,6 +165,11 @@ impl Gate {
                     Some(now + RETRY_FAILED_MS)
                 }
             };
+            let stamp = if scan.trigger.name == RETENTION_AUDIT.name && previous_due.is_none() != due.is_none() {
+                scan.stamp(store, due)
+            } else {
+                stamp
+            };
             self.ran(&scan.trigger, stamp, due);
         }
         changed
@@ -142,7 +178,10 @@ impl Gate {
     /// Whether any scan is due right now (something it reads was written, or its time came).
     pub fn scans_due(&self, store: &TimelineStore) -> bool {
         let now = store.clock.now_ms();
-        SCANS.iter().any(|s| self.is_due(&s.trigger, Self::stamp(store, &s.trigger, 0), now))
+        SCANS.iter().any(|scan| {
+            let due = self.last(&scan.trigger).and_then(|(_, deadline)| deadline);
+            self.is_due(&scan.trigger, scan.stamp(store, due), now)
+        })
     }
 }
 

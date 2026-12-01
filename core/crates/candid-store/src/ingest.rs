@@ -601,16 +601,17 @@ impl TimelineStore {
     // MARK: Idempotency fingerprint
 
     pub(crate) fn fingerprint_stored(&self, id: &str) -> Result<String> {
-        let row = self
+        let (row, retained_fingerprint) = self
             .db
             .first(
                 "SELECT e.kind,e.start_ms,e.end_ms,e.tz_offset_min,e.time_basis,e.time_uncertainty_ms,e.app_bundle_id,e.app_name,e.title,e.url,
                    (SELECT source_key FROM threads WHERE thread_id=e.thread_id),(SELECT source_key FROM events WHERE event_id=e.parent_event_id),
-                   e.actor,e.sensitivity,e.payload_version,e.payload_json FROM events e WHERE e.event_id=?",
-                &[text(id)],
+                   e.actor,e.sensitivity,e.payload_version,e.payload_json,
+                   (SELECT value FROM store_meta WHERE key=?||e.event_id) FROM events e WHERE e.event_id=?",
+                &[text(crate::retention::FINGERPRINT_KEY), text(id)],
                 |r| {
                     let payload = r.text(15);
-                    [
+                    ([
                         r.text(0),
                         opt_num(r.opt_int(1)),
                         opt_num(r.opt_int(2)),
@@ -627,10 +628,12 @@ impl TimelineStore {
                         r.text(13),
                         r.int(14).to_string(),
                         json::parse(&payload).map(|v| json::canonical(&v)).unwrap_or(payload),
-                    ]
+                    ], r.opt_text(16))
                 },
             )?
             .ok_or_else(|| TimelineError::NotFound(id.into()))?;
+        // The preview is a different fidelity of the same source event.
+        if let Some(fingerprint) = retained_fingerprint { return Ok(fingerprint); }
         let texts = self.db.query(
             "SELECT t.field,t.ord,c.chunk_hash,t.visible,t.focus_distance FROM event_text t JOIN text_chunks c ON c.chunk_id=t.chunk_id
             WHERE t.event_id=? ORDER BY t.rowid",

@@ -21,3 +21,4 @@ libc.workspace = true
 libwebp-sys.workspace = true
 zune-jpeg.workspace = true
 flate2.workspace = true
+png.workspace = true

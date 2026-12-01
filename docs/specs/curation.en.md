@@ -249,7 +249,7 @@ A derived object is identified by its id plus a `rev` that is never overwritten.
 - Recording workflow output: title and summary are written as the episode `rec:<recording>` (each rerun is a new revision; provenance such as source revision and task goes in the primary evidence's `selector_json`). Decisions are written as `decision` memory candidates. The daily review is written as the daily digest `day:<date>`. Labels and screenshot text curation have no table yet, and are still stored in the key-value store as `draft/1` (a note in `derived.rs`, not checked item by item).
 - Old key-value drafts are migrated into the tables once when the library is opened (marker `workflows.drafts.migrated/1`). Where both exist, the table wins.
 - Deleting an event: entity mentions that point to it are deleted. Any digest covering its time range is deleted as a whole. The entity itself is kept.
-- Cleaning old revisions: keep the latest one, those confirmed or edited by the user, and those referenced by a proposal. Clean the other old drafts after 30 days (not implemented: there is no such cleanup in the code).
+- Superseded episode and digest drafts are pruned at 30 days. The latest revision, confirmed and edited revisions, and episode revisions still referenced by a memory or an entity mention are kept.
 - `jobs.feature` records the feature catalog number. Run records are queried by feature.
 
 <a id="evaluation"></a>
@@ -296,7 +296,6 @@ Without an evaluation set, the thresholds above are only guesses.
 | Recall ranking and folding | Not implemented | Section 9 |
 | Vector search | In design | |
 | Hourly and weekly digests and the `digest` tool | Not implemented | Section 10 |
-| 30-day cleanup of old revisions | Not implemented | Section 11.1 |
 | User corrections of messages and excerpts | Not implemented | The target types of `corrections` do not include messages or excerpts |
 | Deciding which chat messages are "sent by me" | Unverified | Old plan: when the input box goes from filled to empty and the same self message appears in the excerpt, it counts as sent. This needs input capture turned on for chat apps. Today `self` comes from bubble coordinates and color, and the input-box check was not found in the code |
 | Later improvements to screenshot excerpts | In design | Send only changed regions; OCR coordinates and layout rules instead of a model; accessibility first; cache layout per window |

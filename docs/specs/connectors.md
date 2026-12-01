@@ -61,7 +61,7 @@ AI agent 连接器是引用型，但打开「纳入活动」后按采集型协�
 - **一个批次在一次数据库事务里完成**：写线程、事件、段落、原件引用和变更记录，最后推进游标。中途失败整批回滚，下次从原游标重试，靠 `(source_id, source_key)` 保证不重复。
 - **幂等与冲突**：同一 `(source_id, source_key)` 内容相同是重复，计入 `duplicates`；内容不同进冲突区（`ingest_conflicts`），不覆盖已入库的内容。已被删除的键有墓碑，迟到的重发不会复活。
 - **来源状态**：只有 `active` 和 `error` 的来源可写，其余拒绝。
-- **来源策略**：`policy_json`（`store_text`、`store_media`、`agent_visible`、`retention_days`、`exclude`）在入库时生效；命中 `exclude.apps`、`exclude.threads` 或 `exclude.patterns`（对标题、网址、文字不分大小写包含匹配）的事件不入库。
+- **来源策略**：`policy_json`（`store_text`、`store_media`、`agent_visible`、`exclude`）在入库时生效；命中 `exclude.apps`、`exclude.threads` 或 `exclude.patterns`（对标题、网址、文字不分大小写包含匹配）的事件不入库。
 - **来源删除与元数据修订**：批次可带 `removed_source_keys`（来源里已删除或只剩在废纸篓/垃圾邮件里的记录，在同一事务里删除并写 `source_deleted` 墓碑，重发不会复活；未知的键忽略）和 `payload_revisions`（`[{source_key, payload}]`，只改已入库事件的 payload，例如邮件换了邮箱；旧 payload 作为修订快照保留，payload 带 `revision`，正文、时间和身份不变）。正文变化仍按冲突处理。两者与事件、游标同一事务提交；同一批里先加后删的键以删除为准。
 - **连续打字合并**：批次带 `merge_text: true` 时合并 `screen.text`，见[下一节](#text-merge)。
 - **批次校验**（任一项不满足整批失败，`InvalidInput`；枚举的完整取值以 `ingest.rs` 顶部常量为准）：`source_key` 非空；事件种类已登记、payload 是对象、`payload_version` 为 1、必填字段齐全；`time_basis` ∈ `observed`、`source`、`imported`、`estimated`，没有 `start_ms` 时必须是 `imported`，`end_ms` 不早于 `start_ms`；`actor` ∈ `self`、`other`、`agent`、`system`、`unknown`；`sensitivity` ∈ `normal`、`sensitive`、`protected`；文字字段、线程 `kind`、原件 `role`（`original`、`preview`、`derived`）必须在登记的取值内；`sha256` 是 64 位小写十六进制。原件文件先放暂存目录，入库时由核心移入 `blobs/`。

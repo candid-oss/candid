@@ -132,8 +132,9 @@ v9、v10 升级后执行一次 `VACUUM`。旧 `ai.turn`、`ai_session` 与旧来
 | `store_text` | 是否保存正文；`false` 时只保存元数据 |
 | `store_media` | 是否保存原件（图片、音频、附件），默认 `false` |
 | `agent_visible` | 默认是否对 Agent 可见；具体还要看客户端范围 |
-| `retention_days` | 该来源的留存期，`null` 跟随全局设置（未验证：代码里没找到执行） |
 | `exclude` | `{apps, threads, patterns}` 三个列表 |
+
+旧的来源策略仍可读取。核心忽略其中原先未执行的 `retention_days`，新写入的策略省略该字段。
 
 规则：
 
@@ -219,7 +220,7 @@ v9、v10 升级后执行一次 `VACUUM`。旧 `ai.turn`、`ai_session` 与旧来
 | 表 | 职责与关键字段 |
 |---|---|
 | `blobs` | 以 `sha256`（实际存储字节的 hash）为键：`byte_count`、`mime_type`、`rel_path`（相对数据根目录，由服务生成，唯一）、`pixel_w`、`pixel_h`、`duration_ms`、`created_ms`、`verified_ms`（最近一次重新校验 hash 的时间） |
-| `event_blobs` | 主键 `(event_id, sha256, role)`；`role` 为 `original`/`preview`/`derived`；事件删除时级联删除 |
+| `event_blobs` | 主键 `(event_id, sha256, role)`，`role` 为 `original`、`preview` 或 `derived`。删除事件会级联删除引用。截图按年龄降级时，核心用 `preview` 替换 `original`，保留事件 ID 和重发去重，待所有引用解除后才移除原件文件。 |
 
 规则：
 
@@ -274,7 +275,7 @@ CREATE VIRTUAL TABLE meta_fts USING fts5(title, app_name, url, content='', token
 
 ### 11.2 变更流
 
-`changes(seq, at_ms, entity, entity_id, op)`：`seq` 自增，`op` 为 `insert`/`update`/`delete`；`entity` 取 `event`、`thread`、`episode`、`memory`、`digest`、`source`、`blob` 等。界面刷新、同步和订阅都读它。
+`changes(seq, at_ms, entity, entity_id, op)` 的序号自增，记录插入、更新与删除。核心清理已到 90 天的记录，新变化继续使用递增的序号。删除墓碑独立保留。
 
 ### 11.3 墓碑
 
@@ -352,7 +353,6 @@ Mac 桌面采集直接写入本库，原桌面账本只在切换时读一次。�
 
 | 项 | 状态 | 说明 |
 |---|---|---|
-| 来源 `retention_days` 的执行 | 未验证 | `policy_json` 保存该字段，没找到执行它的代码 |
 | 向量检索 `chunk_vectors` | 未实现 | 见第 10 节 |
 | `ai.prompt` 的 `origin: "screen"`（屏幕补位） | 未验证 | payload 约定里有该取值，产生逻辑未核对 |
 | `browser.visit` 导入 | 未实现 | kind 已登记，导入未开启（见[连接器](connectors.md)） |

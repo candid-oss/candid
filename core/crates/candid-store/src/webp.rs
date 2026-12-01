@@ -79,6 +79,13 @@ pub fn for_model(bytes: Vec<u8>, mime: &str, local: bool) -> (Vec<u8>, String) {
     (bytes, mime.to_string())
 }
 
+pub(crate) fn dimensions(webp: &[u8]) -> Option<(usize, usize)> {
+    let (mut w, mut h) = (0, 0);
+    // SAFETY: libwebp reads the input within its length and writes to the two owned integers.
+    (unsafe { sys::WebPGetInfo(webp.as_ptr(), webp.len(), &mut w, &mut h) } != 0)
+        .then_some((w as usize, h as usize))
+}
+
 /// (width, height, RGB bytes row by row) of a WebP image.
 pub fn decode_rgb(webp: &[u8]) -> Option<(usize, usize, Vec<u8>)> {
     let (mut w, mut h) = (0, 0);

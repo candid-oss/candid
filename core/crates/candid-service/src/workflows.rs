@@ -419,14 +419,23 @@ fn spawn_remote(store: &SharedStore, r: Value, on_start: &dyn Fn()) {
 }
 
 fn run_job(store: &SharedStore, r: Value, on_start: &dyn Fn()) {
-    on_start();
+    let retention = r["job"]["kind"] == candid_store::retention::RETENTION_JOB;
+    if !retention { on_start(); }
     let started = Instant::now();
     // The ledger: this thread's CPU while the job runs, plus what the voice service reports for itself.
     let cpu_started = crate::scheduling::thread_cpu_ms();
     VOICE_CPU_MS.with(|c| c.set(0));
     let power_state = lock(store).power_state_now().unwrap_or("unknown");
     let recording = r["recording"] == true;
-    let result = if recording {crate::voiceprints::recording_job(store,&r)} else {execute_workflow(store, &r)};
+    let result = if retention {
+        let counts = crate::retention::run(store);
+        on_start();
+        counts
+    } else if recording {
+        crate::voiceprints::recording_job(store, &r)
+    } else {
+        execute_workflow(store, &r)
+    };
     let unused_refs=result.as_ref().ok().map(|o|o["voice_refs"].clone());
     // CPU seconds the model service reported for this job's calls (`cpu_seconds`), passed on with the result.
     let model_cpu = result.as_ref().ok().and_then(|o| o["cpu_seconds"].as_f64());
@@ -435,7 +444,13 @@ fn run_job(store: &SharedStore, r: Value, on_start: &dyn Fn()) {
     let job = &r["job"];
     let _accounted = Accounting { store: &s, job: job["id"].as_str().unwrap_or(""), cpu_started, started, power_state };
     let error = match result {
-        Ok(output) => if recording{s.recording_complete(&r,&output)}else{s.media_command(&json!({"action":"result","format":"candid-workflow-result/1","request":r,"output":output}))}.err().map(|e|e.message()),
+        Ok(output) => if retention {
+            s.job_command(&json!({"action":"finish","id":job["id"],"owner":job["owner"],"attempt":job["attempt"],"output_ref":output.to_string()}))
+        } else if recording {
+            s.recording_complete(&r, &output)
+        } else {
+            s.media_command(&json!({"action":"result","format":"candid-workflow-result/1","request":r,"output":output}))
+        }.err().map(|e|e.message()),
         Err(e) => Some(e),
     };
     let kind = job["kind"].as_str().unwrap_or("?");
