@@ -192,7 +192,7 @@ struct OnboardingView: View {
         guard session.isRecording else { return }
         model.started = true
         close()
-        NotificationCenter.default.post(name: .candidOpenAIChat, object: "today")
+        FloatingAssistant.shared(session: session, media: media).openToday()
     }
 }
 
