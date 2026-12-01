@@ -186,7 +186,7 @@ OCR 和转写属于派生，不属于记录：它们由原件经模型生成，�
 
 ## 12. 从 v8 升级
 
-已公开发布的版本可能带着 v8 的库，所以沿用核心的事务升级链（v8 → v9 → …），每一步打开库时自动执行、失败回滚（`schema_upgrade.rs`，测试 `candid-store/tests/schema_upgrade.rs`）。当前版本为 12；v11、v12 属于整理层与条目表，不在本文范围。
+已公开发布的版本可能带着 v8 的库，所以沿用核心的事务升级链（v8 → v9 → …），每一步打开库时自动执行、失败回滚（`schema_upgrade.rs`，测试 `candid-store/tests/schema_upgrade.rs`）。当前版本为 14。
 
 | 版本 | 内容 | 状态 |
 |---|---|---|
@@ -196,6 +196,12 @@ OCR 和转写属于派生，不属于记录：它们由原件经模型生成，�
 | 旧桌面台账 | 逐字节核对无差异后移出资料库 | 已在作者本机执行；对应的迁移和对账代码仍待删除（未实现） |
 
 升级里的实测空间变化见[存储实测](../research/storage-measurements.md)。尚未做的步骤：`screen.text` 记录里内嵌的证据改为引用（属于记录本身，要先确认不影响记录指纹）；AI 会话条目的路径和哈希只存一次；分级、保真度、精简记录、用量统计的表和整理任务。这些列在下面的待定表里。
+
+<a id="schema-history"></a>
+
+### 表结构沿革
+
+版本沿革：v2 增加 `ai.prompt`、`ai.work` 与 `agent_event_revisions`；v3 持久队列与媒体表（`durable.rs`）；v4 邮件、浏览器历史来源种类、`quoted` 字段、`source_deleted` 墓碑原因、`browser.visit`；v5 派生层的 `digests`、`entities`、`entity_aliases`、`entity_mentions` 与 `jobs.feature`；v6 查询索引与 `background_revisions` 变更计数；v7 来源 `mac.system_audio`；v8 Agent 会话检查点两表与媒体投影变更计数；v9 删除只写不读的截屏片段修订、片段输入改存引用；v10 证据定位改为 `screen-selector/2`（读取时还原）；v11 整理层表（见[整理层](curation.md)）；v13 作业能耗账（`jobs.cpu_ms` 等四列）；v12 Agent 会话与条目表（见[整理层](curation.md)、[人物与条目](people-items.md)）。 v14 增加项目文件夹来源和文件变化事件。
 
 <a id="code"></a>
 

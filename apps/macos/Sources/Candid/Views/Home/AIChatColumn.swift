@@ -2,46 +2,31 @@ import AIProviders
 import CandidLocalization
 import SwiftUI
 
-/// The AI page's chat with Pi (agent-platform-v1 §4.2, mockup ④): your messages as bubbles on the right, Pi's answers
-/// unboxed on the left with a steps line (what it looked up, expandable to each call), Markdown with record chips,
-/// writes inside the store as done cards with 撤销, and anything outside the App as proposal cards that wait for 批准.
-struct AIChatColumn: View {
+/// Conversation messages, including proposals and linked evidence.
+struct AIChatTranscript: View {
     @Bindable var model: AIPageModel
-    @FocusState private var focused: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.s) {
-            if !model.context.isEmpty { contextRow }
-            ScrollViewReader { reader in
-                ScrollView {
-                    // A plain stack: a lazy one keeps the height a row had while streaming (or before Markdown was
-                    // laid out), which left blank blocks hundreds of points tall under the steps line.
-                    VStack(alignment: .leading, spacing: Space.m) {
-                        if model.conversation.messages.isEmpty { empty }
-                        ForEach(model.conversation.messages) { message in
-                            AIMessageView(model: model, message: message, live: model.turnRunning && message.id == model.conversation.messages.last?.id)
-                                .id(message.id)
-                        }
-                    }
-                    .padding(.vertical, Space.xs)
-                }
-                .scrollIndicators(.hidden)
-                .onChange(of: model.conversation.messages.last?.text) { _, _ in
-                    if let last = model.conversation.messages.last { reader.scrollTo(last.id, anchor: .bottom) }
-                }
-                .onChange(of: model.conversation.messages.count) { _, _ in
-                    if let last = model.conversation.messages.last { withAnimation(Motion.spring) { reader.scrollTo(last.id, anchor: .bottom) } }
-                }
+        VStack(alignment: .leading, spacing: Space.m) {
+            ForEach(model.conversation.messages) { message in
+                AIMessageView(model: model, message: message, live: model.turnRunning && message.id == model.conversation.messages.last?.id)
+                    .id(message.id)
             }
+        }
+    }
+}
+
+/// The input remains visible while the user reads the agenda or conversation.
+struct AIChatComposer: View {
+    @Bindable var model: AIPageModel
+    @FocusState.Binding var focused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.xs) {
+            if !model.context.isEmpty { contextRow }
             if let problem = model.agentProblem { InlineMessage(kind: .warning, text: problem) }
             composer
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .environment(\.openURL, OpenURLAction { url in
-            guard url.scheme == AIMarkdown.recordScheme, let id = url.host() else { return .systemAction }
-            Task { await model.openRecord(id) }
-            return .handled
-        })
     }
 
     private var contextRow: some View {
@@ -58,18 +43,6 @@ struct AIChatColumn: View {
             }
             Spacer(minLength: 0)
         }
-    }
-
-    private var empty: some View {
-        VStack(alignment: .leading, spacing: Space.xs) {
-            HStack(spacing: Space.xs) {
-                AIMark()
-                Text(L("问点什么，或者让它整理")).typography(.section)
-            }
-            Text(L("它能查你的时间线、改标题和备注、标资料；写进提醒事项或日历前会先给你批准。左边任何一条点「问 AI」可以带进来，输入 @ 可以引用一条记录。"))
-                .typography(.secondary).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(.top, Space.l)
     }
 
     private var composer: some View {
@@ -96,19 +69,19 @@ struct AIChatColumn: View {
             if let skill = model.pendingSkill {
                 HStack(spacing: Space.xxs) {
                     Tag(text: L("技能 · ") + skill.title, tint: Palette.accent)
-                    Text(L("写下") + (skill.input ?? L("要做什么")) + L("，或在左栏点「问 AI」带上一条，再发送")).typography(.caption).foregroundStyle(.secondary)
+                    if let input = skill.input { Text(input).typography(.caption).foregroundStyle(.secondary) }
                     Spacer(minLength: 0)
                     ChipButton(title: L("不用技能"), systemImage: "xmark") { model.pendingSkill = nil }
                 }
             }
-            TextField(L("问点什么，或者让它整理…　输入 @ 引用一条记录"), text: $model.draft, axis: .vertical)
-                .textFieldStyle(.plain).typography(.body).lineLimit(2...6)
+            TextField(L("问 Candid…"), text: $model.draft, axis: .vertical)
+                .textFieldStyle(.plain).typography(.body).lineLimit(1...4)
+                .accessibilityIdentifier("candid.today.composer")
+                .help(L("输入 @ 引用一条记录"))
                 .focused($focused)
                 .onSubmit { Task { await model.send() } }
                 .onChange(of: model.draft) { _, _ in model.draftChanged() }
             HStack(spacing: Space.xxs) {
-                chip("Pi · " + (AIPageModel.qaAgentDestination()?.label ?? L("未选模型")))
-                chip(L("范围：允许给 AI 的全部来源"))
                 Spacer(minLength: Space.xs)
                 if model.turnRunning {
                     RunButton(title: L("发送"), runningTitle: model.liveCall.map { PiToolResult.live($0.tool, arguments: $0.arguments) } ?? L("正在回答…"),
@@ -124,11 +97,6 @@ struct AIChatColumn: View {
         .selectionEdge(focused, radius: Radius.large, glow: true)
     }
 
-    private func chip(_ text: String) -> some View {
-        Text(text).typography(.caption, .medium).foregroundStyle(.secondary)
-            .padding(.horizontal, Space.xs).frame(height: ControlHeight.chip)
-            .background(Capsule().fill(Surface.fill.color))
-    }
 }
 
 /// The AI gradient mark beside Pi's answers.

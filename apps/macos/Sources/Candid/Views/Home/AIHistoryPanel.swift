@@ -125,7 +125,7 @@ struct AIHistoryRow: View {
     }
 
     private func open() {
-        Task { await model.open(conversation); model.show(.chat); close() }
+        Task { await model.open(conversation); close() }
     }
 
     private func save() {

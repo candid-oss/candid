@@ -337,8 +337,7 @@ fn model(core: &Core, request: &HttpRequest, token: &str) -> HttpResponse {
     let payload = serde_json::to_vec(&body).unwrap_or_default();
     let call = {
         let store = lock(&core.store);
-        let destination = run.provider["destination"].as_str().unwrap_or("");
-        match store.agent_call_start(run.automation.as_deref().unwrap_or("agent_chat"), &run.run_id, run.provider["provider_id"].as_str().unwrap_or(""), &run.model_id, destination, payload.len() as i64) {
+        match store.agent_call_start(run.automation.as_deref().unwrap_or("agent_chat"), &run.run_id, &run.provider, &body) {
             Ok(c) => c,
             Err(e) => return store_error(&e),
         }
@@ -347,6 +346,7 @@ fn model(core: &Core, request: &HttpRequest, token: &str) -> HttpResponse {
     let store = lock(&core.store);
     match result {
         Ok(mut answer) => {
+            let _ = store.workflow_route_recovered(&run.provider);
             if let Some(id)=&run.automation {if store.automation_run(id).and_then(|r|{store.automation_validate(&r)?;if r["state"]!="running"{return Err(candid_store::TimelineError::Denied("run_not_running".into()));}Ok(())}).is_err(){let _=store.agent_call_finish(&call,"cancelled",Some("source_or_configuration_changed"),&answer["usage"],None);return HttpResponse::error(409,"run_cancelled","运行已取消或来源权限已改变。");}}
             let usage = answer["usage"].clone();
             let out = usage["completion_tokens"].as_u64().unwrap_or(0);

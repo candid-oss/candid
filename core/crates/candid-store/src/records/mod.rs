@@ -95,6 +95,18 @@ pub struct Observation {
 }
 /// Existing event payload is an explicit, versioned compatibility boundary.
 pub fn validate_payload(event: &IngestEvent) -> Result<()> {
+    if event.kind == "project.file_change" {
+        let valid_path = event.payload["relative_path"].as_str().is_some_and(|path| {
+            path.len() <= 4096 && path.split('/').all(|p| !p.is_empty() && !matches!(p, "." | "..") && !p.chars().any(char::is_control))
+        });
+        let root = &event.payload["root_identity"];
+        if !valid_path || root["dev"].as_u64().is_none() || root["ino"].as_u64().is_none() || !matches!(event.payload["operation"].as_str(), Some("modified" | "appeared"))
+            || !event.text.is_empty() || !event.blobs.is_empty()
+        {
+            return Err(invalid("项目文件事件必须使用相对路径，只保存文件变化的元数据"));
+        }
+    }
+
     if let Some(links)=event.payload.get("source_links") {
         let refs=links["refs"].as_array().ok_or_else(||invalid("来源引用列表无效"))?;
         if event.kind!="note" || links["format"]!="candid-source-links/1" || refs.is_empty() || refs.len()>32 || refs.iter().any(|r|r["event_id"].as_str().is_none_or(str::is_empty)||r["source_id"].as_str().is_none_or(str::is_empty)) {return Err(invalid("来源引用版本或目标无效"));}

@@ -38,7 +38,7 @@ impl TimelineStore {
         )
     }
     pub fn workflow_invalidate(&self, id: &str, reason: &str) -> Result<()> {
-        self.db.execute("UPDATE jobs SET state='cancelled',lease_until_ms=NULL,error_code=? WHERE job_id=? AND state IN ('queued','running')",&[text(reason),text(id)])
+        self.db.execute("UPDATE jobs SET state='cancelled',lease_until_ms=NULL,error_code=?,updated_ms=? WHERE job_id=? AND state IN ('queued','running')",&[text(reason),int(self.clock.now_ms()),text(id)])
     }
     pub fn workflow_wait(&self, id: &str, reason: &str) -> Result<()> {
         self.db.execute(
@@ -46,6 +46,43 @@ impl TimelineStore {
             &[text(reason), text(id), text(reason)],
         )
     }
+    fn retry_route_key(provider: &Value) -> String {
+        format!("retry.route/1:{}", sha256_hex(provider.to_string().as_bytes()))
+    }
+
+    /// One deadline per route. After the deadline only the first job probes the route.
+    pub fn workflow_route_retry(&self, provider: &Value) -> Result<Value> {
+        self.wf_get(&Self::retry_route_key(provider))
+    }
+
+    pub fn workflow_probe_route(&self, provider: &Value, until: i64, mut retry: Value) -> Result<()> {
+        retry["until_ms"] = json!(until);
+        retry["probing"] = json!(true);
+        self.wf_put(&Self::retry_route_key(provider), &retry)
+    }
+
+    pub fn workflow_route_failed(&self, provider: &Value, reason: &str, probe: bool) -> Result<()> {
+        let retry = self.workflow_route_retry(provider)?;
+        let now = self.clock.now_ms();
+        // Other calls that were already in flight when the route failed share its deadline.
+        if !probe && retry["until_ms"].as_i64().is_some_and(|until| until > now) {
+            return Ok(());
+        }
+        let delays = [30_000, 120_000, 600_000];
+        let failures = retry["failures"].as_u64().unwrap_or(0).min(2) as usize;
+        self.wf_put(&Self::retry_route_key(provider), &json!({
+            "reason": reason, "until_ms": now + delays[failures], "failures": failures + 1,
+        }))
+    }
+
+    pub fn workflow_route_recovered(&self, provider: &Value) -> Result<()> {
+        self.db.execute("DELETE FROM store_meta WHERE key=?", &[text(Self::retry_route_key(provider))])
+    }
+
+    pub fn workflow_recheck_routes(&self) -> Result<()> {
+        self.db.execute("DELETE FROM store_meta WHERE key GLOB 'retry.route/1:*'", &[])
+    }
+
     pub(crate) fn workflow_budget(&self, c: &Value, a: &Value, input_bytes: usize) -> Result<()> {
         if let Some(max) = a["limits_json"]["max_input_tokens"].as_u64() {
             if input_bytes as u64 > max {
@@ -159,6 +196,8 @@ impl TimelineStore {
     pub fn model_command(&self, v: &Value) -> Result<Value> {
         match v["action"].as_str().unwrap_or("get") {
             "get" => self.model_config(),
+            "budget" => self.daily_budget_setting(None),
+            "set_budget" => self.daily_budget_setting(Some(&v["limit_usd"])),
             "import_usage" => self.import_usage(v),
             "save" => {
                 let c = &v["config"];
@@ -705,20 +744,15 @@ impl TimelineStore {
         Ok(())
     }
     pub fn workflow_call_start(&self, request: &Value) -> Result<String> {
-        let id = uuid_v4();
-        let p = &request["provider"];
-        let model = &request["assignment"]["model"]["model_id"];
-        self.db.execute("INSERT INTO ai_calls(call_id,started_ms,feature,client,run_id,provider_id,model_id,destination,status,error_code,cost_source) VALUES(?,?,?,?,?,?,?,?,'error','interrupted_unknown_charge','unknown')",&[text(&id),int(self.clock.now_ms()),text(request["step"].as_str().unwrap_or("model")),text(if request["client"]=="app"{"app"}else{"worker"}),text(request["job"]["id"].as_str().unwrap_or("")),text(p["provider_id"].as_str().unwrap_or("")),text(model.as_str().unwrap_or("")),text(p["destination"].as_str().unwrap_or(""))])?;
-        let config = self.model_config()?;
-        let snapshot = config["models"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .find(|m| m["provider_id"] == p["provider_id"] && m["model_id"] == *model)
-            .cloned()
-            .unwrap_or(Value::Null);
-        self.wf_put(&format!("models.call-prices/1:{id}"), &snapshot)?;
-        Ok(id)
+        self.db.transaction(|| {
+            let id = uuid_v4();
+            let p = &request["provider"];
+            let model = &request["assignment"]["model"]["model_id"];
+            let snapshot = self.workflow_call_prices(request)?;
+            self.db.execute("INSERT INTO ai_calls(call_id,started_ms,feature,client,run_id,provider_id,model_id,destination,status,error_code,cost_source) VALUES(?,?,?,?,?,?,?,?,'error','interrupted_unknown_charge','unknown')",&[text(&id),int(self.clock.now_ms()),text(request["step"].as_str().unwrap_or("model")),text(if request["client"]=="app"{"app"}else{"worker"}),text(request["job"]["id"].as_str().unwrap_or("")),text(p["provider_id"].as_str().unwrap_or("")),text(model.as_str().unwrap_or("")),text(p["destination"].as_str().unwrap_or(""))])?;
+            self.wf_put(&format!("models.call-prices/1:{id}"), &snapshot)?;
+            Ok(id)
+        })
     }
     pub fn workflow_call_finish(
         &self,
@@ -735,21 +769,32 @@ impl TimelineStore {
             prices["input"].as_f64(),
             prices["output"].as_f64(),
         ) {
-            (Some(i), Some(o), Some(pi), Some(po)) => Some((i * pi + o * po) / 1_000_000.0),
+            (Some(i), Some(o), Some(pi), Some(po)) => {
+                let read = usage["cache_read_tokens"].as_f64()
+                    .or_else(|| usage["prompt_tokens_details"]["cached_tokens"].as_f64()).unwrap_or(0.0);
+                let write = usage["cache_write_tokens"].as_f64().unwrap_or(0.0);
+                // Anthropic reports the uncached input separately. OpenAI includes it all in prompt_tokens.
+                let uncached = if model["api"] == "anthropic-messages" { i } else { (i - read - write).max(0.0) };
+                Some((uncached * pi + o * po
+                    + read * prices["cache_read"].as_f64().unwrap_or(pi)
+                    + write * prices["cache_write"].as_f64().unwrap_or(pi)) / 1_000_000.0)
+            }
             _ => None,
         };
-        let cost = usage["cost"]
-            .as_f64()
-            .or(estimate)
-            .filter(|n| n.is_finite() && *n >= 0.0);
-        let source = if usage["cost"].is_number() {
+        let provider_cost = usage["cost"].as_f64().filter(|n| n.is_finite() && *n >= 0.0);
+        let cost = provider_cost.or(estimate).filter(|n| n.is_finite() && *n >= 0.0);
+        let currency = cost.and_then(|_| {
+            if provider_cost.is_some() { usage["currency"].as_str() } else { None }
+                .or_else(|| model["cost_json"]["currency"].as_str())
+        });
+        let source = if provider_cost.is_some() {
             "provider"
         } else if estimate.is_some() {
             "estimated"
         } else {
             "unknown"
         };
-        self.db.execute("UPDATE ai_calls SET ended_ms=?,latency_ms=?-started_ms,status=?,error_code=?,input_tokens=?,output_tokens=?,cost=?,currency=?,cost_source=? WHERE call_id=?",&[int(self.clock.now_ms()),int(self.clock.now_ms()),text(status),crate::db::opt_text(error),crate::db::opt_int(usage["prompt_tokens"].as_i64()),crate::db::opt_int(usage["completion_tokens"].as_i64()),cost.map(crate::db::P::Real).unwrap_or(crate::db::P::Null),crate::db::opt_text(if cost.is_some(){model["cost_json"]["currency"].as_str()}else{None}),text(source),text(id)])
+        self.db.execute("UPDATE ai_calls SET ended_ms=?,latency_ms=?-started_ms,status=?,error_code=?,input_tokens=?,output_tokens=?,cost=?,currency=?,cost_source=? WHERE call_id=?",&[int(self.clock.now_ms()),int(self.clock.now_ms()),text(status),crate::db::opt_text(error),crate::db::opt_int(usage["prompt_tokens"].as_i64()),crate::db::opt_int(usage["completion_tokens"].as_i64()),cost.map(crate::db::P::Real).unwrap_or(crate::db::P::Null),crate::db::opt_text(currency),text(source),text(id)])
     }
     pub fn workflow_complete(&self, r: &Value, output: &Value) -> Result<Value> {
         if r["step"] == "screen-episodes" { return self.screen_complete(r, output); }

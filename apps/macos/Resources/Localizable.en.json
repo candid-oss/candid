@@ -2343,5 +2343,19 @@
  "等待接入电源": "Waiting for power",
  "等待时间线核心": "Waiting for the timeline core",
  "随时": "Anytime",
- "将日历与提醒事项存入时间线": "Save Calendar and Reminders to Timeline"
+ "将日历与提醒事项存入时间线": "Save Calendar and Reminders to Timeline",
+ "%@，正在录音": "%@, recording audio",
+ "关于我": "About Me",
+ "唤起悬浮球": "Open Floating Ball",
+ "回看": "Review",
+ "在今天继续": "Continue in Today",
+ "导入录音或图片（⌘O）": "Import audio or an image (⌘O)",
+ "悬浮球": "Floating Ball",
+ "按住悬浮球说话": "Hold the ball to speak",
+ "请先结束正在进行的资料操作": "Finish the media operation in progress first.",
+ "输入 @ 引用一条记录": "Type @ to reference a record",
+ "返回时间线": "Back to Timeline",
+ "还没有可查看的认识条目。": "No insights to show yet.",
+ "演示 · 项目回顾": "Demo · Project Review",
+ "演示 · 整理会议笔记": "Demo · Organize Meeting Notes"
 }

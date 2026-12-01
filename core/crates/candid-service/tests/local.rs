@@ -668,7 +668,9 @@ fn connectors_are_local_only_and_the_scheduler_imports_mail() {
     o.sync_interval = Duration::from_millis(20);
     let service = Service::start_checked(&o, |_| {}).unwrap();
     let (code, d) = call(&f.socket, "POST", "/local/connectors", json!({"action": "describe"}));
-    assert_eq!((code, d["connectors"].as_array().unwrap().len()), (200, 3));
+    assert_eq!(code, 200);
+    let kinds: Vec<_> = d["connectors"].as_array().unwrap().iter().map(|entry| entry["kind"].as_str().unwrap()).collect();
+    assert_eq!(kinds, ["mail.apple", "mail.imap", "browser.history", "project.folder"]);
     let root = synthetic_mail_root(&f.dir);
     let (code, r) = call(&f.socket, "POST", "/local/connectors", json!({"action": "authorize", "kind": "mail.apple", "config": {"version": 1, "mail_root": root, "rules": [{"when": {"from": "sender@example.test"}, "level": "normal"}]}}));
     assert_eq!((code, r["probe"]["ok"].as_bool()), (200, Some(true)), "{r}");
@@ -707,4 +709,22 @@ fn automation_and_screen_routes_are_app_only_versioned_and_retryable() {
     assert_eq!(call(&f.socket,"POST","/local/automation",json!({"action":"cancel","id":run["id"]})).1["state"],"cancelled");
     assert_eq!(call(&f.socket,"POST","/local/automation",json!({"action":"retry","id":run["id"]})).1["state"],"queued");
     service.stop();
+}
+
+#[test]
+fn local_model_budget_and_ledger_use_the_app_channel() {
+    let f = fixture("ledger");
+    let svc = Service::start(&options(&f), |_| {}).unwrap();
+    let (status, setting) = call(&f.socket, "POST", "/local/models", json!({"action":"budget"}));
+    assert_eq!((status, setting), (200, json!({"limit_usd":1.0})));
+    let (status, setting) = call(&f.socket, "POST", "/local/models", json!({"action":"set_budget","limit_usd":0.0}));
+    assert_eq!((status, setting), (200, json!({"limit_usd":0.0})));
+    assert_eq!(call(&f.socket, "POST", "/local/models", json!({"action":"set_budget","limit_usd":-1})).0, 400);
+    let (status, ledger) = call(&f.socket, "POST", "/v1/ledger", json!({"date":"today"}));
+    assert_eq!(status, 200, "{ledger}");
+    assert_eq!(ledger["steps"].as_array().unwrap().len(), 12);
+    assert_eq!(ledger["steps"][0]["jobs"], json!({}));
+    assert!(ledger["steps"][1]["jobs"].is_null());
+    assert_eq!(ledger["cleaned"], 0);
+    svc.stop();
 }

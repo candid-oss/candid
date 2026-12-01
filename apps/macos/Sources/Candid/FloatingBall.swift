@@ -171,7 +171,7 @@ struct FloatingPanelView: View {
                              active: voice.phase == .listening) {
                     if voice.phase == .listening { assistant.endVoice() } else { assistant.beginVoice() }
                 }
-                .disabled(voice.phase == .transcribing)
+                .disabled(assistant.session.isDemo || voice.phase == .transcribing)
             }
             if !assistant.draft.isEmpty, !voice.isActive {
                 ChromeButton(systemImage: "arrow.up.circle.fill", help: L("发送（回车）")) { Task { await assistant.ask() } }
@@ -218,7 +218,7 @@ struct FloatingPanelView: View {
             HStack(spacing: Space.xxs) {
                 if running || (reply == nil && ai.turnRunning) { QuietButton(title: L("停止")) { assistant.stopAnswer() } }
                 Spacer(minLength: 0)
-                QuietButton(title: L("在 AI 页继续"), emphasized: true) { assistant.continueInAI() }
+                QuietButton(title: L("在今天继续"), emphasized: true) { assistant.continueInAI() }
             }
         }
         .padding(Space.s)
@@ -260,12 +260,22 @@ struct FloatingPanelView: View {
         HStack(spacing: Space.xxs) {
             ChromeButton(systemImage: "square.and.pencil", help: L("快速记一笔")) { assistant.quick(.note) }
             ChromeButton(systemImage: "magnifyingglass", help: L("搜索")) { assistant.quick(.search) }
+            ChromeButton(systemImage: assistant.media.isRecording ? "stop.fill" : "mic",
+                         help: assistant.media.isRecording ? L("停止录音") : L("开始录音"),
+                         active: assistant.media.isRecording) {
+                Task {
+                    if assistant.media.isRecording { await assistant.media.stopRecording() }
+                    else { await assistant.media.startRecording() }
+                }
+            }
+            .disabled(assistant.session.isDemo || assistant.media.recordingFinishing
+                      || (!assistant.media.isRecording && !assistant.media.canCapture))
             ChromeButton(systemImage: "text.cursor", help: L("帮我写")) { assistant.compose() }
             Spacer(minLength: 0)
             if let notice = assistant.notice {
                 Text(notice).typography(.secondary).foregroundStyle(.secondary).transition(.opacity)
             } else if assistant.voiceEnabled {
-                Text(L("按住球或快捷键说话")).typography(.caption).foregroundStyle(.tertiary)
+                Text(L("按住悬浮球说话")).typography(.caption).foregroundStyle(.tertiary)
             }
         }
         .animation(Motion.snappy, value: assistant.notice)

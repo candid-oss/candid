@@ -6,7 +6,7 @@
 //! follows. A kind that appears in code without a line here fails the `every_job_kind_is_registered` test.
 //!
 //! P0 is the interactive lane (`complete()`, compose, Pi): it never queues here. Background lanes are P1..P3;
-//! within one priority the oldest job goes first.
+//! today's evidence goes first, then priority and age.
 
 /// How much power one run takes; the power gate decides from this alone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,6 +28,8 @@ pub enum Runner {
     Core,
     /// The macOS app (kinds start with `app.`); it asks the core's gate before running.
     App,
+    /// An event from a consented file connector.
+    Connector,
     /// Pi runs it after claiming it from the automation queue.
     Agent,
 }
@@ -42,8 +44,6 @@ pub struct JobClass {
     pub runner: Runner,
 }
 
-const DAY: i64 = 86_400_000;
-
 const fn core(kind: &'static str, priority: u8, max_age_ms: Option<i64>, cost: Cost) -> JobClass {
     JobClass { kind, priority, max_age_ms, cost, runner: Runner::Core }
 }
@@ -54,7 +54,7 @@ const fn app(kind: &'static str, cost: Cost) -> JobClass {
 
 pub const JOB_CLASSES: &[JobClass] = &[
     // P1: feeds everything downstream (conversations, items), so it goes first.
-    core("screen.excerpt", 1, Some(DAY), Cost::ByModel),
+    core("screen.excerpt", 1, None, Cost::ByModel),
     // Entry extraction is never dropped for age: over the daily limit it waits, and a later job covers more messages.
     core("items.extract", 1, None, Cost::ByModel),
     // P2: recordings. One job per stopped recording: transcript, speakers and voiceprints in one windowed pass.
@@ -76,6 +76,7 @@ pub const JOB_CLASSES: &[JobClass] = &[
     // Screenshot analysis or OCR through the 「图像理解」/「文字识别」 role's model.
     app("app.vision", Cost::ByModel),
     app("app.calendar_sync", Cost::Light),
+    JobClass { kind: "connector.project_scan", priority: 3, max_age_ms: None, cost: Cost::Light, runner: Runner::Connector },
 ];
 
 /// Priority used for a kind the table does not know. Such jobs are not picked up by the worker at all.

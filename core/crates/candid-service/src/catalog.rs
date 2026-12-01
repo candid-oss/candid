@@ -143,6 +143,12 @@ pub fn tools() -> Vec<Tool> {
             r#"{"type":"object","properties":{"kind":{"type":"string","description":"如 create_reminder、create_calendar_event、correct_episode、add_memory"},"payload":{"type":"object"},"evidence":{"type":"array","items":{"type":"string"}}},"required":["kind","payload"],"additionalProperties":false}"#,
             true,
         ),
+        t(
+            "ledger",
+            "某一个本地日期的链路账。按步骤返回获准来源的入库计数、可追到获准证据的作业和缺口。仅本机 App 可见缺少来源依据的作业总数和清理计数。".into(),
+            r#"{"type":"object","properties":{"date":{"type":"string","description":"YYYY-MM-DD、today 或 yesterday，默认今天"}},"additionalProperties":false}"#,
+            false,
+        ),
     ]
 }
 

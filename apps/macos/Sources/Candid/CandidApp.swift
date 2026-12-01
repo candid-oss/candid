@@ -65,14 +65,13 @@ struct CandidApp: App {
             CommandGroup(replacing: .newItem) { }
             CommandMenu(L("电脑采集")) {
                 Button(desktop.isRecording ? L("暂停电脑采集") : L("开始电脑采集")) { desktop.isRecording ? desktop.pauseRecording() : desktop.startRecording() }
-                Button(L("标记此刻"), action: desktop.addMarker).keyboardShortcut("m", modifiers: [.command, .shift])
-                Button(L("截取允许的窗口"), action: desktop.captureNow).disabled(!desktop.isRecording)
                 CalendarTimelineSyncToggle()
             }
             CommandMenu(L("快捷操作")) {
-                ForEach(QuickAction.allCases) { action in
-                    Button(action.title) { NotificationCenter.default.post(name: .candidQuickAction, object: action) }
-                }
+                Button(L("唤起悬浮球")) { FloatingControl.shared.toggleFromShortcut(session: desktop, media: media) }
+                    .disabled(desktop.isDemo)
+                Button(L("帮我写")) { ComposePanel.shared.show() }
+                    .disabled(desktop.isDemo)
                 Divider() // style-exempt: native command menu separator
                 Button(L("快捷键与悬浮控件设置")) {
                     UserDefaults.standard.set("shortcuts", forKey: "desktop.settings.tab")
@@ -140,9 +139,16 @@ private struct DesktopRootView: View {
     /// The menu bar icon and its panel: a transient popover, so a click anywhere else, another app or Esc closes it.
     func installStatusItem(openMainWindow: @escaping () -> Void) {
         reopenMainWindow = openMainWindow
+        FloatingControl.shared.reopenMainWindow = openMainWindow
         guard statusItem == nil, let session, let media else { return }
         statusItem = StatusItemController(session: session, media: media, openMainWindow: openMainWindow)
+        QASnapshot.statusItem = statusItem
         RecordingControl.shared.attach(session: session, media: media)
+        if !TimelineService.isolated(isDemo: session.isDemo) {
+            GlobalHotkeys.shared.start {
+                FloatingControl.shared.toggleFromShortcut(session: session, media: media)
+            }
+        }
         // A login launch stays in the menu bar; the window opens from the icon or the Dock.
         if launchedAtLogin { NSApp.windows.filter { $0.identifier?.rawValue.hasPrefix("desktop") == true }.forEach { $0.close() } }
         if !session.isDemo && !QASnapshot.isActive {
@@ -218,6 +224,19 @@ private struct DesktopRootView: View {
         if popover.isShown { popover.performClose(sender); return }
         popover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
         popover.contentViewController?.view.window?.makeKey()
+    }
+
+    func snapshot(to url: URL) {
+        let model = MenuBarPanel(session: session, media: media)
+        let host = NSHostingController(rootView: model.background(Color(nsColor: .windowBackgroundColor)))
+        let size = host.sizeThatFits(in: CGSize(width: 294, height: 300))
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless],
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        if ProcessInfo.processInfo.arguments.contains("--dark") { window.appearance = NSAppearance(named: .darkAqua) }
+        window.contentViewController = host
+        QASnapshot.write(view: host.view, to: url)
     }
 
     private func updateLabel() {

@@ -4,13 +4,6 @@ import CandidLocalization
 import Observation
 import SwiftUI
 
-extension Notification.Name {
-    /// The voice shortcut went down (`true`) or up (`false`).
-    static let candidVoiceHotkey = Notification.Name("Candid.voiceHotkey")
-    /// Open the AI page on the chat (from the floating ball's 「在 AI 页继续」).
-    static let candidOpenAIChat = Notification.Name("Candid.openAIChat")
-}
-
 // MARK: Status
 
 /// What the ball's color says.
@@ -156,7 +149,7 @@ enum FloatingBallState: Equatable {
 
 // MARK: The assistant behind the ball
 
-/// The floating ball's model: the shared AI conversation (the same `AIPageModel` the AI page shows), the input
+/// The floating ball's model: the shared AI conversation (the same `AIPageModel` Today shows), the input
 /// field, voice, and what the ball shows. One per app.
 @MainActor @Observable final class FloatingAssistant {
     private static var instance: FloatingAssistant?
@@ -165,6 +158,9 @@ enum FloatingBallState: Equatable {
     let ai: AIPageModel
     let voice = VoiceInputController()
     let note = QuickNote()
+
+    enum MainWindowTarget: Equatable { case today, conversation, quickAction(QuickAction) }
+    var mainWindowTarget: MainWindowTarget?
 
     var expanded = false
     var showingSettings = false
@@ -178,7 +174,7 @@ enum FloatingBallState: Equatable {
     private(set) var notice: String?
     private var noticeTask: Task<Void, Never>?
 
-    /// The one AI page model, shared with the AI page so both show the same conversation.
+    /// The one AI page model, shared with Today so both show the same conversation.
     static func shared(session: DesktopSession, media: MediaWorkspaceStore) -> FloatingAssistant {
         if let instance { return instance }
         let made = FloatingAssistant(session: session, media: media, ai: makeModel(session: session))
@@ -187,11 +183,12 @@ enum FloatingBallState: Equatable {
     }
     static var current: FloatingAssistant? { instance }
 
-    /// Same scratch folders the AI page uses for demo and isolated launches.
+    /// Same scratch folders Today uses for demo and isolated launches.
     static func makeModel(session: DesktopSession) -> AIPageModel {
         let isolated = TimelineService.isolated(isDemo: session.isDemo)
         let scratch = URL(fileURLWithPath: session.dataLocation, isDirectory: true).appendingPathComponent("AI", isDirectory: true)
-        return AIPageModel(agent: isolated ? PiAgent(directory: scratch.appendingPathComponent("pi", isDirectory: true)) : nil,
+        return AIPageModel(agenda: session.isDemo ? DemoAgenda() : EventKitAgenda(),
+                           agent: isolated ? PiAgent(directory: scratch.appendingPathComponent("pi", isDirectory: true)) : nil,
                            store: isolated ? AIConversationStore(directory: scratch.appendingPathComponent("conversations", isDirectory: true)) : .standard)
     }
 
@@ -223,7 +220,7 @@ enum FloatingBallState: Equatable {
         if session.isRecording { session.pauseRecording() } else { session.startRecording() }
     }
 
-    /// 问 Candid: through the AI page's conversation (Pi, `agent_chat`), saved and recorded like any other turn.
+    /// 问 Candid: through Today's conversation (Pi, `agent_chat`), saved and recorded like any other turn.
     func ask() async {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !ai.turnRunning else { return }
@@ -253,24 +250,20 @@ enum FloatingBallState: Equatable {
         ComposePanel.shared.show(instruction: text.isEmpty ? nil : text)
     }
 
-    func continueInAI() {
-        expanded = false
-        FloatingControl.shared.closePanel()
-        NotificationCenter.default.post(name: .candidOpenAIChat, object: "chat")
-    }
+    func continueInAI() { openMain(.conversation) }
 
-    /// 「全部」 under 待确认: the AI page's 「今天」.
-    func openToday() {
-        expanded = false
-        FloatingControl.shared.closePanel()
-        NotificationCenter.default.post(name: .candidOpenAIChat, object: "today")
-    }
+    /// 「全部」 under 待确认 opens the main window's Today page.
+    func openToday() { openMain(.today) }
 
     func requestFocus() { focusRequest += 1 }
 
-    func quick(_ action: QuickAction) {
+    func quick(_ action: QuickAction) { openMain(.quickAction(action)) }
+
+    private func openMain(_ target: MainWindowTarget) {
         FloatingControl.shared.closePanel()
-        NotificationCenter.default.post(name: .candidQuickAction, object: action)
+        mainWindowTarget = target
+        FloatingControl.shared.reopenMainWindow?()
+        NSApp.activate(ignoringOtherApps: true)
     }
 
     // MARK: Voice
@@ -278,7 +271,7 @@ enum FloatingBallState: Equatable {
     var voiceEnabled: Bool { FloatingPreferences.voiceEnabled() }
 
     func beginVoice() {
-        guard voiceEnabled else { return }
+        guard voiceEnabled, !session.isDemo else { return }
         FloatingControl.shared.openPanel()
         Task { await voice.begin() }
     }
