@@ -74,7 +74,7 @@ struct SettingsHomeView: View {
         .padding(.top, Space.s)
         .frame(width: 190)
         .frame(maxHeight: .infinity, alignment: .topLeading)
-        .sidebarSurface()
+        .sidebarDivider()
     }
 
     private func row(_ item: Item) -> some View {

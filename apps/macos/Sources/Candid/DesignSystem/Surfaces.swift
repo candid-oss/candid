@@ -37,8 +37,8 @@ extension View {
         }
     }
 
-    /// A secondary column with one fine edge in the solid style.
-    func sidebarSurface() -> some View { modifier(SidebarSurface()) }
+    /// Separates navigation from detail in the solid style while both share the window backdrop.
+    func sidebarDivider() -> some View { modifier(SidebarDivider()) }
 }
 
 extension View {
@@ -55,15 +55,17 @@ extension View {
     }
 }
 
-private struct SidebarSurface: ViewModifier {
+private struct SidebarDivider: ViewModifier {
     @Environment(\.visualStyle) private var style
 
     func body(content: Content) -> some View {
-        content.background(alignment: .trailing) {
+        content.overlay(alignment: .trailing) {
             if style == .flat {
-                Palette.side.overlay(alignment: .trailing) {
-                    Rectangle().fill(Surface.hairline).frame(width: Surface.hairlineWidth)
-                }
+                Rectangle()
+                    .fill(Surface.hairline)
+                    .frame(width: Surface.hairlineWidth)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
             }
         }
     }

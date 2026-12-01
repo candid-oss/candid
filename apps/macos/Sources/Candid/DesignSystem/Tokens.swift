@@ -130,7 +130,6 @@ enum Surface: CaseIterable {
 /// Colors with a meaning. Decoration comes from the ambient background and app tints, not from here.
 enum Palette {
     static let canvas = neutral(light: 1, dark: 0.122)
-    static let side = neutral(light: 0.955, dark: 0.16)
     static let floating = neutral(light: 0.99, dark: 0.177)
     /// Neutral controls in either appearance. Filled buttons use the inverse text color.
     static let accent = neutral(light: 0.18, dark: 0.86)
