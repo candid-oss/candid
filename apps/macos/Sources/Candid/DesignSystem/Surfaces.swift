@@ -163,10 +163,11 @@ struct FoldRow<Content: View>: View {
     /// What is inside while folded (「已选 2 / 4」); optional.
     var detail: String? = nil
     @ViewBuilder let content: Content
-    @ViewState private var open = false
+    @ViewState private var open: Bool
 
-    init(title: String, detail: String? = nil, @ViewBuilder content: () -> Content) {
+    init(title: String, detail: String? = nil, initiallyOpen: Bool = false, @ViewBuilder content: () -> Content) {
         self.title = title; self.detail = detail; self.content = content()
+        _open = ViewState(initialValue: initiallyOpen)
     }
 
     var body: some View {

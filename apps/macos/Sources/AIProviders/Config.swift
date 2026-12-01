@@ -83,7 +83,10 @@ public struct ProviderConfig: Codable, Sendable, Equatable {
         let old = Dictionary(uniqueKeysWithValues: models(of: providerID).map { ($0.modelID, $0) })
         var merged: [AIModel] = probed.map { m in
             var m = m
-            if let prev = old[m.modelID], let manual = prev.cost, manual.source == .manual { m.cost = manual }
+            if let prev = old[m.modelID], let manual = prev.cost, manual.source == .manual {
+                m.cost = manual
+                m.contextWindow = prev.contextWindow ?? m.contextWindow
+            }
             return m
         }
         // Models still referenced by a role must not vanish from under it.

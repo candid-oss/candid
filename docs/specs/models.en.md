@@ -245,11 +245,16 @@ Never switch to a remote model silently. Retries use the configured route. If th
 
 ### 7.1 Where settings are
 
-| Place | What it manages |
+| Location | Controls |
 |---|---|
-| Settings → Models | Providers, models, role assignment, fallback, budget, network proxy |
-| Settings → AI features | One row per catalog feature: switch, which sources it reads, whether it may use a remote model, daily call limit, last run and result |
-| Each source on the connections page | Whether this source can be read by AI, and whether it can be sent to a remote model |
+| Settings → AI | Connect a provider, adjust background processing, and see today's known costs and background CPU time |
+| Settings → Advanced | Additional providers, models by task, and workflows with per-feature source, remote access, and call limits |
+| Settings → Privacy & Access | Authorize content for remote models and connect external AI tools |
+| Settings → Diagnostics | Model usage and energy, manual processing, screen episodes, and skill runs |
+
+Quick setup uses the available model list to fill empty assignments for supported tasks. Existing assignments remain in place.
+
+AI settings save the daily remote-model limit in USD through the core. When an assigned remote model is missing pricing or media context, or a queued call is waiting for a cost estimate, the page links to Advanced model pricing. Input and output rates are in USD per million tokens. Media requests also need the model’s context length. Calls already recorded with unknown cost can block spending until the next budget day.
 
 The save format of "AI features" (`features.settings/1`, validated by the core): each feature has exactly four fields, `enabled`, `sources`, `allow_remote` and `daily_calls`. `sources` takes `import`, `mac_microphone`, `mac_system_audio`, `mac_region`. Screenshot excerpts, item extraction, person judgment and activity block summaries can also take `*` or a specific source id. Turning a feature off cancels its queued and running jobs (`feature_disabled`).
 

@@ -219,7 +219,11 @@ Only Open Floating Ball (⌥Space) and Help Me Write (⇧⌘J) have global short
 
 ## 13. List-plus-detail pages
 
-The connections page and the settings page have the same structure: on the left a list grouped by category (icon, name, status dot), on the right a detail panel for the selected item (one sentence of description, key numbers, authorization, the item's own settings). Planned items are folded at the bottom of the list. Adding a source adds only one row in the list, not a new card block.
+The Settings sidebar lists Recording, AI, Privacy & Access, and Data, followed by Advanced, Diagnostics, and About. The selected page appears on the right. Recording lists each source with its status and action in a single row. Manage expands the controls below that row. Advanced holds detailed controls. Diagnostics holds health, usage, and processing records. The guide has three steps: what to record, connect a model, and let Candid get to know you. Standard is selected by default, users request each permission separately, and recording starts when they choose Start Recording.
+
+Data settings preview and confirm deletion of desktop records and their descendants before the selected date. Startup no longer sends an automatic desktop retention command.
+
+Recording uses the same timeline-sync switch for Calendar and Reminders as the guide. The project-folder source shares its preview and confirmation with the guide. Diagnostics reads the pipeline ledger by local date and shows source counts, job states, waiting reasons, and gaps.
 
 <a id="code"></a>
 

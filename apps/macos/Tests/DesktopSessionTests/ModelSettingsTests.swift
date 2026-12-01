@@ -89,15 +89,14 @@ import Testing
         let controls = WorkflowControlModel(channel: { core.channel })
         await controls.refresh(includeActivity: false)
         #expect(controls.error == nil)
-        let recognition = DesktopRecognitionSession()
         for dark in [false, true] {
             let contents: [(String, AnyView)] = [
-                ("sources", AnyView(AIFunctionSettingsView(model: controls, models: model, initialTab: .sources, refreshOnAppear: false))),
+                ("sources", AnyView(SettingsPage(title: "Models") { ModelSourcesView(model: model, addingSource: .constant(false)) })),
                 ("model-editor", AnyView(AIWorkspaceSheet(title: "图像理解") {
                     ModelRoleEditor(model: model, info: ModelRoleInfo.info("vision")!, promptOpen: true)
                 })),
                 ("chooser", AnyView(RoleModelChooser(model: model, info: ModelRoleInfo.info("vision")!, close: {}).padding(24))),
-                ("ai-functions", AnyView(AIFunctionSettingsView(model: controls, models: model, recognition: recognition, refreshOnAppear: false)))
+                ("ai-functions", AnyView(AIFunctionSettingsView(models: model, refreshOnAppear: false, isDemo: true)))
             ]
             for (name, content) in contents {
                 let view = NSHostingView(rootView: content

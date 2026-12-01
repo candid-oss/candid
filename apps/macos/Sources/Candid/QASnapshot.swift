@@ -8,6 +8,7 @@ import Foundation
     static let command = Notification.Name("Candid.qaCommand")
     /// A QA instance renders while hidden; it must not pause timeline loading.
     static var isActive: Bool { timer != nil }
+    private(set) static var settingsRoute: String?
     private static var timer: Timer?
     private static var handlingRequest = false
     static weak var statusItem: StatusItemController?
@@ -40,6 +41,7 @@ import Foundation
                     default: write(output)
                     }
                 } else {
+                    if line.hasPrefix("settings ") { settingsRoute = String(line.dropFirst(9)) }
                     NotificationCenter.default.post(name: command, object: line)
                     // Let SwiftUI commit the navigation before a following screenshot in the same request.
                     try? await Task.sleep(for: .milliseconds(400))
