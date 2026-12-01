@@ -48,7 +48,7 @@ public final class EventKitDataSource: CalendarDataSource, @unchecked Sendable {
             for e in store.events(matching: p) {
                 let recurring = e.hasRecurrenceRules || e.occurrenceDate != nil && e.recurrenceRules?.isEmpty == false
                 out.append(CalendarEventRecord(
-                    itemId: e.calendarItemExternalIdentifier ?? e.eventIdentifier ?? UUID().uuidString,
+                    itemId: e.calendarItemExternalIdentifier ?? e.eventIdentifier ?? e.calendarItemIdentifier,
                     occurrenceStart: recurring ? e.occurrenceDate : nil,
                     calendarId: cal.calendarIdentifier, calendarName: cal.title, title: e.title ?? "",
                     location: e.location, notes: e.notes, start: e.startDate, end: e.endDate, isAllDay: e.isAllDay,

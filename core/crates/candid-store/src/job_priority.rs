@@ -75,6 +75,7 @@ pub const JOB_CLASSES: &[JobClass] = &[
     app("app.ocr", Cost::Light),
     // Screenshot analysis or OCR through the 「图像理解」/「文字识别」 role's model.
     app("app.vision", Cost::ByModel),
+    app("app.calendar_sync", Cost::Light),
 ];
 
 /// Priority used for a kind the table does not know. Such jobs are not picked up by the worker at all.

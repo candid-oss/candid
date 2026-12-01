@@ -192,7 +192,7 @@ OCR → 关键帧 → 截图摘录
 
 - **一个开关「后台处理」**（AI 功能设置页顶部，`store_meta` 的 `power.pace/1`）：随时（`anytime`，过热时仍等待，低电量模式下按省电）、省电（`saver`，默认：用电池时不跑本机模型，接电源后自动继续）、手动（`manual`：自动作业照常登记但一律等待，点「现在处理」才跑）。没有电量百分比、插电时长、批次，也没有每个功能各自的电源选项。
 - **电源状态平台层报、核心存**：App 在启动、每次变化（电源、热状态、低电量模式、唤醒）和重新连上核心时经 `POST /local/power` 报一次；一次报告一直有效到下一次，不靠时钟过期。从未收到报告时视为未知，未知按电池处理。时间线里的电源事件仍是证据，闸门不读。
-- **一处决定**：每个后台作业种类在 `job_priority.rs` 的 `JOB_CLASSES` 登记成本：重（`Heavy`，本机模型）、轻（`Light`，远端模型或不调模型）、按模型（`ByModel`，由角色的提供方决定）。`feature_check` 以 `power_allows` 作为第五个条件；闸门关着时队列直接不取被拦的重作业。App 自己的后台工作（`app.ocr`、`app.vision`）也登记在同一张表，每次自动运行前问核心。代码里出现未登记的种类，`every_job_kind_is_registered` 测试失败。
+- **一处决定**：每个后台作业种类在 `job_priority.rs` 的 `JOB_CLASSES` 登记成本：重（`Heavy`，本机模型）、轻（`Light`，远端模型或不调模型）、按模型（`ByModel`，由角色的提供方决定）。`feature_check` 以 `power_allows` 作为第五个条件；闸门关着时队列直接不取被拦的重作业。App 自己的后台工作（`app.ocr`、`app.vision`、`app.calendar_sync`）也登记在同一张表，每次自动运行前问核心。代码里出现未登记的种类，`every_job_kind_is_registered` 测试失败。
 - **等待原因**：`waiting_power`（等待接入电源）、`waiting_thermal`（等待 Mac 降温）、`waiting_manual`（等待手动处理），沿用 6.4 的等待展示。
 - **「现在处理」**：给等待中的作业打手动标记后排队，只放行电源条件，不跳过授权、来源和每日上限。用户主动要的转写也算手动。
 - **记账**：作业记 CPU 毫秒（核心线程时间加语音服务自报的 `cpu_seconds`）、墙钟毫秒和运行时的电源状态（`jobs.cpu_ms`、`wall_ms`、`power_state`）；工具 `energy_summary` 按天和作业种类给出次数、CPU 秒、墙钟秒、电池上的 CPU 秒和等待中的数量与原因。设置页一行「今天后台计算 X 分钟，等待 N 项」与 `core.log` 每小时一行摘要都从它来，只写计数。
