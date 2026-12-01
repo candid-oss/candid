@@ -184,6 +184,7 @@ final class BackgroundPower {
 
 /// The 「后台处理」 card at the top of the AI settings: the pace and one line of the day's ledger.
 struct BackgroundPaceSettings: View {
+    var showsEnergy = true
     @ViewState private var power = BackgroundPower.shared
 
     private func choose(_ pace: BackgroundPace) {
@@ -196,9 +197,7 @@ struct BackgroundPaceSettings: View {
                 CapsuleChoice(options: BackgroundPace.allCases.map { ($0, $0.title) },
                               selection: Binding(get: { power.pace }, set: { pace in choose(pace) }))
             }
-            Text(L("今天后台计算 %@ 分钟，等待 %@ 项", Int((power.todayCPUSeconds / 60).rounded(.up)), power.waiting))
-                .typography(.secondary).foregroundStyle(.secondary)
-                .accessibilityIdentifier("background-energy-line")
+            if showsEnergy { BackgroundEnergyLine() }
             if let reason = power.reason, reason != "waiting_manual" {
                 InlineMessage(kind: .note, text: L("本机模型作业：%@", BackgroundPower.label(reason))).padding(.top, Space.xs)
             }

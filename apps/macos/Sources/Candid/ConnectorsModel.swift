@@ -89,7 +89,7 @@ import CandidClient
     var mailStatus: (state: StatusDot.State, text: String) {
         let live = mailSources
         if live.isEmpty { return (.off, loaded || isDemo ? L("未连接") : L("检查中…")) }
-        if live.contains(where: { $0.needs != nil }) { return (.attention, "需要处理") }
+        if live.contains(where: { $0.needs != nil }) { return (.attention, L("需要处理")) }
         return (.on, live.count == 1 ? L("已连接") : L("%@ 个来源", live.count))
     }
 

@@ -9,7 +9,9 @@ import Foundation
     static let command = Notification.Name("Candid.qaCommand")
     /// A QA instance renders while hidden; it must not pause timeline loading.
     static var isActive: Bool { timer != nil }
+    private(set) static var settingsRoute: String?
     private static var timer: Timer?
+    private static var pending: [String] = []
 
     static func startIfRequested(arguments: [String] = ProcessInfo.processInfo.arguments) {
         // `--qa-floating-dir` drives the floating ball the same way, keeping the real model settings.
@@ -23,18 +25,24 @@ import Foundation
 
     private static func poll(_ directory: URL) {
         let request = directory.appendingPathComponent("request")
-        guard let text = try? String(contentsOf: request, encoding: .utf8) else { return }
-        try? FileManager.default.removeItem(at: request)
-        for line in text.split(separator: "\n").map({ $0.trimmingCharacters(in: .whitespaces) }) where !line.isEmpty {
-            if line.hasPrefix("shot ") {
-                let name = String(line.dropFirst(5)).replacingOccurrences(of: "/", with: "_")
-                write(directory.appendingPathComponent(name + ".png"))
-            } else if line.hasPrefix("ballshot ") {
-                let name = String(line.dropFirst(9)).replacingOccurrences(of: "/", with: "_")
-                FloatingControl.shared.snapshot(to: directory.appendingPathComponent(name + ".png"))
-            } else {
-                NotificationCenter.default.post(name: command, object: line)
-            }
+        if let text = try? String(contentsOf: request, encoding: .utf8) {
+            try? FileManager.default.removeItem(at: request)
+            pending.append(contentsOf: text.split(separator: "\n").map {
+                $0.trimmingCharacters(in: .whitespaces)
+            }.filter { !$0.isEmpty })
+        }
+        // Give SwiftUI a turn to install the destination before applying its disclosure or taking a screenshot.
+        guard !pending.isEmpty else { return }
+        let line = pending.removeFirst()
+        if line.hasPrefix("shot ") {
+            let name = String(line.dropFirst(5)).replacingOccurrences(of: "/", with: "_")
+            write(directory.appendingPathComponent(name + ".png"))
+        } else if line.hasPrefix("ballshot ") {
+            let name = String(line.dropFirst(9)).replacingOccurrences(of: "/", with: "_")
+            FloatingControl.shared.snapshot(to: directory.appendingPathComponent(name + ".png"))
+        } else {
+            if line.hasPrefix("settings ") { settingsRoute = String(line.dropFirst(9)) }
+            NotificationCenter.default.post(name: command, object: line)
         }
     }
 

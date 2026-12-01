@@ -9,8 +9,10 @@ public enum DesktopCommand: Codable, Sendable, Equatable {
     case ingest([IngestEvent])
     /// Delete a whole activity by its anchor's record ID.
     case deleteActivity(String)
-    /// Delete desktop records before a time (retention).
+    /// Legacy automatic retention queued at launch. Kept decodable for upgrades.
     case retention(beforeMs: Int64)
+    /// Delete desktop records before the date the user confirmed in Settings.
+    case deleteBefore(beforeMs: Int64)
 }
 
 /// The capture's durable, bounded queue in front of the core (ADR-024: the core is a separate process and may be

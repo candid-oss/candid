@@ -215,7 +215,9 @@ Clicking the menu bar icon opens and closes the panel. Clicking outside the pane
 
 ## 13. List-plus-detail pages
 
-The connections page and the settings page have the same structure: on the left a list grouped by category (icon, name, status dot), on the right a detail panel for the selected item (one sentence of description, key numbers, authorization, the item's own settings). Planned items are folded at the bottom of the list. Adding a source adds only one row in the list, not a new card block. The AI page is organized in two columns: "Automatic processing / Workflows / People and voiceprints" (「自动处理 / 流程 / 人物与声纹」) and "Manual generation / Recent tasks" (「手动生成 / 最近任务」). Planned abilities shrink into one row at the bottom.
+The Settings sidebar lists Recording, AI, Privacy & Access, and Data, followed by Advanced, Diagnostics, and About. The selected page appears on the right. Recording lists each source with its status and action in a single row. Manage expands the controls below that row. Advanced holds detailed controls. Diagnostics holds health, usage, and processing records. The guide has three steps: what to record, connect a model, and let Candid get to know you. Standard is selected by default, users request each permission separately, and recording starts when they choose Start Recording.
+
+Data settings preview and confirm deletion of desktop records and their descendants before the selected date. Startup no longer sends an automatic desktop retention command.
 
 <a id="code"></a>
 

@@ -4,26 +4,6 @@ import AppKit
 import DesktopCore
 import UniformTypeIdentifiers
 
-/// Routes one settings section to its page. The home settings page owns the section list.
-struct DesktopSettingsView: View {
-    @Bindable var session: DesktopSession
-    var deviceSettings: AnyView?
-    let section: String
-
-    var body: some View {
-        switch section {
-        case "appearance": AppearanceSettings()
-        case "scope": AppScopeSettings(session: session)
-        case "storage": StorageSettings(session: session)
-        case "diagnostics": DesktopSystemView(session: session)
-        case "access": TimelineAccessView()
-        case "console":
-            if let deviceSettings { deviceSettings } else { CaptureSettings(session: session) }
-        default: CaptureSettings(session: session)
-        }
-    }
-}
-
 /// A setting that is on or off.
 struct SwitchRow: View {
     let title: String
@@ -39,23 +19,13 @@ struct SwitchRow: View {
 
 // MARK: - 记录
 
-private struct CaptureSettings: View {
+struct CaptureDetailSettings: View {
     @Bindable var session: DesktopSession
     @AppStorage("desktop.settings.tab") private var selectedTab = "capture"
 
     var body: some View {
-        SettingsPage(title: L("记录")) {
+        VStack(alignment: .leading, spacing: Space.m) {
             SettingsGroup(title: L("电脑采集")) {
-                SettingRow(title: L("状态")) {
-                    StatusDot(state: session.isRecording ? .on : .off, text: session.statusText)
-                    if session.isRecording {
-                        QuietButton(title: L("暂停")) { session.pauseRecording() }
-                    } else {
-                        PrimaryButton(title: L("开始记录")) { session.startRecording() }
-                    }
-                }
-                .disabled(session.isDemo)
-                HairlineDivider()
                 SettingRow(title: L("采集密度"), detail: L("文字停稳后保存；连续变化时按最长等待间隔保留中途内容。")) {
                     CapsuleChoice(options: [(DesktopSamplingMode.balanced, L("平衡")), (.detailed, L("较完整"))],
                                   selection: Binding(get: { session.samplingMode }, set: { session.setSamplingMode($0) }))
@@ -73,14 +43,7 @@ private struct CaptureSettings: View {
             }.disabled(session.isDemo)
             SettingsGroup(title: L("其他触发")) { triggerRows }.disabled(session.isDemo)
             FoldRow(title: L("频率与省电")) { frequencyRows }.disabled(session.isDemo)
-            SettingsGroup(title: L("权限")) {
-                permissionRow(L("屏幕录制"), detail: L("获取允许应用的窗口画面。"), granted: session.screenPermission, action: session.requestScreenPermission)
-                HairlineDivider()
-                permissionRow(L("辅助功能"), detail: L("确认当前窗口，并读取你允许的文字和焦点信息。"), granted: session.accessibilityPermission,
-                              action: session.requestAccessibilityPermission)
-            } accessory: {
-                QuietButton(title: L("重新检查"), action: session.refresh)
-            }
+
         }
     }
 
@@ -189,17 +152,6 @@ private struct CaptureSettings: View {
         .padding(.top, Space.xs).offset(x: -9)
     }
 
-    private func permissionRow(_ title: String, detail: String, granted: Bool, action: @escaping () -> Void) -> some View {
-        SettingRow(title: title, detail: detail) {
-            if granted {
-                StatusDot(state: .on, text: L("已授权"))
-            } else {
-                QuietButton(title: L("授权"), emphasized: true, action: action).disabled(session.isDemo)
-                    .accessibilityLabel(L("申请%@权限", title))
-            }
-        }
-    }
-
     private func interactionRow(_ title: String, detail: String, trigger: String, selected: Bool) -> some View {
         SwitchRow(title: title, detail: detail, isOn: Binding(get: { session.interactionTriggersEnabled && selected },
                                                               set: { session.setInteractionTrigger(trigger, enabled: $0) }))
@@ -233,16 +185,17 @@ private struct CaptureSettings: View {
 
 // MARK: - 应用
 
-private struct AppScopeSettings: View {
+struct AppScopeSettings: View {
     @Bindable var session: DesktopSession
     @ViewState private var search = ""
 
     private var apps: [DesktopApplication] {
-        session.applications.filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) || $0.bundleID.localizedCaseInsensitiveContains(search) }
+        let catalog = session.isDemo ? OnboardingApps.samples : session.applications
+        return catalog.filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) || $0.bundleID.localizedCaseInsensitiveContains(search) }
     }
 
     var body: some View {
-        SettingsPage(title: L("应用")) {
+        VStack(alignment: .leading, spacing: Space.m) {
             VStack(alignment: .leading, spacing: Space.s) {
                 HStack(spacing: Space.xs) {
                     SearchField(prompt: L("搜索应用"), text: $search).frame(maxWidth: 280)
@@ -253,7 +206,7 @@ private struct AppScopeSettings: View {
                         Button(L("停止列表中的截图和文字")) { session.setContentAllowedForApps(Set(apps.map(\.bundleID)), allowed: false) }
                     }
                     .disabled(session.isDemo || apps.isEmpty)
-                    QuietButton(title: L("添加应用…"), action: addApplication)
+                    QuietButton(title: L("添加应用…"), action: addApplication).disabled(session.isDemo)
                     QuietButton(title: L("刷新"), action: session.refresh)
                 }
                 Text(L("「兼容」用于缺少控件焦点的应用（如 Notion）：仍只截该应用的窗口，但系统未报告的敏感内容可能入图。"))
@@ -332,10 +285,18 @@ private struct AppScopeRow: View {
 
 // MARK: - 数据
 
-private struct StorageSettings: View {
+struct StorageSettings: View {
     @Bindable var session: DesktopSession
-    @ViewState private var proposal: Int?
-    @ViewState private var affected = 0
+    @ViewState private var cutoff = Calendar.current.startOfDay(for: Date())
+    @ViewState private var proposal: DeletionPreview?
+    @ViewState private var deleting = false
+    @ViewState private var deletionNotice: String?
+    @ViewState private var deletionError: String?
+
+    private struct DeletionPreview {
+        let cutoff: Date
+        let records: Int
+    }
 
     var body: some View {
         SettingsPage(title: L("数据")) {
@@ -349,26 +310,7 @@ private struct StorageSettings: View {
                 }
             }
             SettingsGroup(title: L("清理")) {
-                SettingRow(title: L("保存天数"), detail: L("下次启动时清理超期记录和不再被引用的截图。")) {
-                    MenuChoice(options: Array(Set([1, 3, 7, 14, 30, 90, 365, session.retentionDays])).sorted().map { ($0, L("%@ 天", $0)) },
-                               selection: Binding(get: { proposal ?? session.retentionDays }, set: { propose($0) }))
-                }
-                if let proposal {
-                    InlinePanel {
-                        VStack(alignment: .leading, spacing: Space.s) {
-                            InlineMessage(kind: .warning, text: L("改为 %@ 天后，按当前记录有 %@ 条已超过期限，下次启动将被清理，应用内无法恢复；已导出的副本不受影响。", proposal, affected))
-                            HStack(spacing: Space.xxs) {
-                                Spacer()
-                                QuietButton(title: L("取消")) { withAnimation(Motion.spring) { self.proposal = nil } }
-                                QuietButton(title: L("确认修改"), role: .destructive) {
-                                    session.setRetentionDays(proposal)
-                                    withAnimation(Motion.spring) { self.proposal = nil }
-                                }
-                            }
-                        }
-                    }
-                    .padding(.bottom, Space.s)
-                }
+                deletionRows
                 HairlineDivider()
                 SettingRow(title: L("截图空间上限"), detail: L("超过上限时，7 天前最早的截图只留文字（事件、OCR 和辅助功能文字都在），直到用量回到上限的 90% 以下；仍不够时才停止新增截图。")) {
                     MenuChoice(options: DesktopStorageBudget.limitOptions.map { ($0, "\($0 / (1024 * 1024 * 1024)) GiB") },
@@ -399,14 +341,56 @@ private struct StorageSettings: View {
             }
             .disabled(session.isDemo)
         }
-        .animation(Motion.spring, value: proposal)
+        .animation(Motion.spring, value: proposal?.records)
     }
 
-    private func propose(_ days: Int) {
-        guard days < session.retentionDays else { session.setRetentionDays(days); proposal = nil; return }
-        Task {
-            guard let count = await session.retentionImpact(days: days) else { return }
-            affected = count; proposal = days
+    @ViewBuilder private var deletionRows: some View {
+        SettingRow(title: L("删除此日期之前的电脑记录"),
+                   detail: L("会删除桌面活动、截图和关联结果，其他来源保留。")) {
+            DatePicker(L("截止日期"), selection: $cutoff, in: ...Date(), displayedComponents: .date)
+                .labelsHidden()
+            QuietButton(title: L("预览删除")) { Task { await previewDeletion() } }
         }
+        .disabled(deleting)
+        .onChange(of: cutoff) { _, _ in proposal = nil; deletionNotice = nil; deletionError = nil }
+        if let proposal {
+            InlinePanel {
+                VStack(alignment: .leading, spacing: Space.s) {
+                    InlineMessage(kind: .warning,
+                                  text: L("库内有 %@ 条电脑记录早于 %@，并可能有对应的派生结果。删除后无法恢复。",
+                                          proposal.records, proposal.cutoff.formatted(date: .abbreviated, time: .omitted)))
+                    HStack(spacing: Space.xxs) {
+                        Spacer()
+                        QuietButton(title: L("取消")) { self.proposal = nil }
+                        QuietButton(title: L("确认删除"), role: .destructive) { Task { await delete(proposal) } }
+                    }
+                }
+            }
+            .disabled(deleting)
+            .padding(.bottom, Space.s)
+        }
+        if let deletionNotice { InlineMessage(kind: .note, text: deletionNotice) }
+        if let deletionError { InlineMessage(kind: .error, text: deletionError) }
+    }
+
+    private func previewDeletion() async {
+        let selection = Calendar.current.startOfDay(for: cutoff)
+        deleting = true; deletionError = nil; deletionNotice = nil; proposal = nil
+        defer { deleting = false }
+        do {
+            let count = try await session.desktopDeletionPreview(before: selection)
+            if count > 0 { proposal = DeletionPreview(cutoff: selection, records: count) }
+            else { deletionNotice = L("这个日期之前没有电脑记录") }
+        } catch { deletionError = error.localizedDescription }
+    }
+
+    private func delete(_ proposal: DeletionPreview) async {
+        deleting = true; deletionError = nil
+        defer { deleting = false }
+        do {
+            try await session.requestDesktopDeletion(before: proposal.cutoff)
+            self.proposal = nil
+            deletionNotice = L("删除请求已排队")
+        } catch { deletionError = error.localizedDescription }
     }
 }

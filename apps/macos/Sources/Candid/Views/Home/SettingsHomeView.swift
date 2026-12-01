@@ -4,30 +4,36 @@ import CandidLocalization
 struct SettingsHomeView: View {
     @Bindable var session: DesktopSession
     var deviceSettings: AnyView?
+    var media: MediaWorkspaceStore?
+    var initialRoute: String?
     @AppStorage("desktop.settings.tab") private var selection = "capture"
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ViewState private var qaRoute: String?
+    @ViewState private var entryRoute: String?
 
     private typealias Item = (id: String, title: String, symbol: String)
 
-    private var groups: [(title: String, items: [Item])] {
-        var system: [Item] = [
-            ("storage", L("数据"), "internaldrive"), ("components", L("组件"), "shippingbox"),
-            ("access", L("外部访问"), "key.horizontal")
-        ]
-        if deviceSettings != nil { system.append(("console", L("设备"), "waveform")) }
-        system += [("diagnostics", L("诊断"), "stethoscope"), ("about", L("关于"), "info.circle")]
-        return [
-            (L("常规"), [("appearance", L("外观"), "paintpalette"), ("shortcuts", L("快捷操作"), "keyboard")]),
-            (L("采集"), [("capture", L("记录"), "record.circle"), ("scope", L("应用"), "square.grid.2x2")]),
-            (L("智能处理"), [("ai-functions", L("AI 功能"), "sparkles"), ("people", L("人物"), "person.2")]),
-            (L("系统"), system)
-        ]
+    private var main: [Item] {
+        [("capture", L("记录"), "record.circle"), ("ai", "AI", "sparkles"),
+         ("privacy", L("隐私与访问"), "lock.shield"), ("data", L("数据"), "internaldrive")]
     }
 
+    private var other: [Item] {
+        [("advanced", L("高级"), "slider.horizontal.3"), ("diagnostics", L("诊断"), "stethoscope"),
+         ("about", L("关于"), "info.circle")]
+    }
+
+    private var route: String { qaRoute ?? entryRoute ?? selection }
+
     private var current: String {
-        switch selection {
-        case "models", "recognition": "ai-functions"
-        default: groups.contains { $0.items.contains { $0.id == selection } } ? selection : "capture"
+        switch route {
+        case "scope", "record", "connections", "screen", "audio", "agents", "mail", "calendar": "capture"
+        case "ai-functions": "ai"
+        case "access", "permissions": "privacy"
+        case "storage": "data"
+        case "appearance", "shortcuts", "models", "recognition", "people", "skills", "sampling", "windows", "mail-rules": "advanced"
+        case "components", "console", "health", "manual", "screen-processing", "runs", "usage": "diagnostics"
+        default: (main + other).contains { $0.id == route } ? route : "capture"
         }
     }
 
@@ -35,15 +41,19 @@ struct SettingsHomeView: View {
         HStack(alignment: .top, spacing: Space.xs) {
             sidebar
             detail
-                .id(selection == "models" ? "models" : current)
+                .id(route)
                 .scrollContentBackground(.hidden)
                 .frame(maxWidth: 760)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.top, 58)
+        .onAppear { qaRoute = QASnapshot.settingsRoute; entryRoute = initialRoute }
         .onReceive(NotificationCenter.default.publisher(for: QASnapshot.command)) { note in
-            if let line = note.object as? String, line.hasPrefix("settings ") { selection = String(line.dropFirst(9)) }
+            if let line = note.object as? String, line.hasPrefix("settings ") {
+                qaRoute = String(line.dropFirst(9))
+            }
         }
+        .onChange(of: selection) { _, _ in qaRoute = nil }
     }
 
     private var sidebar: some View {
@@ -51,32 +61,10 @@ struct SettingsHomeView: View {
             Text(L("设置")).typography(.section).accessibilityAddTraits(.isHeader)
                 .padding(.horizontal, Space.s)
             ScrollView {
-                VStack(alignment: .leading, spacing: Space.m) {
-                    ForEach(groups, id: \.title) { group in
-                        VStack(alignment: .leading, spacing: Space.xxs) {
-                            Text(group.title).typography(.caption, .semibold).foregroundStyle(.secondary)
-                                .accessibilityAddTraits(.isHeader).padding(.horizontal, Space.s)
-                            ForEach(group.items, id: \.id) { item in
-                                let selected = item.id == current
-                                Button {
-                                    withAnimation(reduceMotion ? nil : Motion.snappy) { selection = item.id }
-                                } label: {
-                                    HStack(spacing: Space.xs) {
-                                        Image(systemName: item.symbol).frame(width: 18).accessibilityHidden(true)
-                                        Text(item.title)
-                                        Spacer(minLength: 0)
-                                    }
-                                    .typography(.body, selected ? .semibold : .regular)
-                                    .foregroundStyle(selected ? Color.primary : Color.secondary)
-                                    .padding(.horizontal, Space.s).frame(height: ControlHeight.button + 4)
-                                    .background(selected ? Surface.selected.color : .clear, in: RoundedRectangle(cornerRadius: Radius.medium))
-                                    .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityAddTraits(selected ? .isSelected : [])
-                            }
-                        }
-                    }
+                VStack(alignment: .leading, spacing: Space.xxs) {
+                    ForEach(main, id: \.id, content: row)
+                    HairlineDivider().padding(.vertical, Space.xs)
+                    ForEach(other, id: \.id, content: row)
                 }
                 .padding(.bottom, Space.m)
             }
@@ -86,15 +74,39 @@ struct SettingsHomeView: View {
         .padding(.leading, Space.page)
     }
 
+    private func row(_ item: Item) -> some View {
+        let selected = item.id == current
+        return Button {
+            withAnimation(reduceMotion ? nil : Motion.snappy) {
+                qaRoute = nil
+                entryRoute = nil
+                selection = item.id
+            }
+        } label: {
+            HStack(spacing: Space.xs) {
+                Image(systemName: item.symbol).frame(width: 18).accessibilityHidden(true)
+                Text(item.title)
+                Spacer(minLength: 0)
+            }
+            .typography(.body, selected ? .semibold : .regular)
+            .foregroundStyle(selected ? Color.primary : Color.secondary)
+            .padding(.horizontal, Space.s).frame(height: ControlHeight.button + 4)
+            .background(selected ? Surface.selected.color : .clear, in: RoundedRectangle(cornerRadius: Radius.medium))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
     @ViewBuilder private var detail: some View {
         switch current {
-        case "shortcuts": HotkeySettingsView()
-        case "ai-functions":
-            AIFunctionSettingsView(recognition: session.recognition, initialTab: selection == "models" ? .sources : .features)
-        case "components": ComponentsSettingsView()
+        case "ai": AIFunctionSettingsView(isDemo: session.isDemo)
+        case "privacy": PrivacySettingsPage(isDemo: session.isDemo, route: route)
+        case "data": StorageSettings(session: session)
+        case "advanced": AdvancedSettingsPage(session: session, route: route)
+        case "diagnostics": DiagnosticsSettingsPage(session: session, deviceSettings: deviceSettings, route: route)
         case "about": AboutSettingsView()
-        case "people": SettingsPage(title: L("人物")) { VoiceLibraryView() }
-        default: DesktopSettingsView(session: session, deviceSettings: deviceSettings, section: current)
+        default: RecordSettingsPage(session: session, media: media, route: route)
         }
     }
 }
@@ -118,7 +130,7 @@ struct AppearanceSettings: View {
     }
 
     var body: some View {
-        SettingsPage(title: L("外观")) {
+        VStack(alignment: .leading, spacing: Space.m) {
             SettingRow(title: L("明暗")) {
                 CapsuleChoice(options: [("system", L("跟随系统")), ("light", L("浅色")), ("dark", L("深色"))], selection: $appearance)
             }

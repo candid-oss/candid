@@ -13,6 +13,7 @@ extension Notification.Name {
 /// One switch-level choice for what to record. Applied through the existing capture setters, never a parallel config.
 enum CapturePreset: String, CaseIterable, Identifiable {
     case light, standard, full
+    static let preferenceKey = "desktop.capture.preset"
     var id: String { rawValue }
 
     var title: String {
@@ -21,8 +22,8 @@ enum CapturePreset: String, CaseIterable, Identifiable {
     var detail: String {
         switch self {
         case .light: L("只记录用过哪些应用和窗口标题。不截图、不读正文。")
-        case .standard: L("再读取你允许的应用里的文字，并自动截图和本机 OCR 识别。")
-        case .full: L("在标准之外，通话时提醒录音，并读取日历和提醒事项。")
+        case .standard: L("再读取你允许的应用里的文字，并自动截图。")
+        case .full: L("在标准之外，通话时提醒录音。")
         }
     }
     var symbol: String {
@@ -33,7 +34,7 @@ enum CapturePreset: String, CaseIterable, Identifiable {
         switch self {
         case .light: [.accessibility]
         case .standard: [.screen, .accessibility]
-        case .full: [.screen, .accessibility, .microphone, .calendar, .reminders]
+        case .full: [.screen, .accessibility, .microphone]
         }
     }
     var needsApps: Bool { self != .light }
@@ -114,58 +115,75 @@ enum SystemPermission: String, CaseIterable, Identifiable {
 @MainActor @Observable final class OnboardingModel {
     static let doneKey = "candid.onboarding.v1.done"
 
-    enum Step: Int, CaseIterable { case welcome, capture, permissions, ai, done }
+    enum Step: Int, CaseIterable {
+        case capture, ai, history
 
-    var step: Step = .welcome
-    var preset: CapturePreset = .standard
+        static func qa(_ value: String) -> Self? {
+            switch value {
+            case "capture", "0": .capture
+            case "ai", "1": .ai
+            case "history", "2": .history
+            default: nil
+            }
+        }
+    }
+
+    var step: Step = .capture
+    var preset: CapturePreset
+    var useAIHistory = true
+    var excludedApps: Set<String> = []
+    var allowedApps: Set<String>?
+    var started = false
+
+    init(preset: CapturePreset = .standard) { self.preset = preset }
     private(set) var states: [SystemPermission: SystemPermission.State] = [:]
     /// What applying the level could not switch on (missing permission or apps), shown on the last step.
     private(set) var skipped: [String] = []
     private(set) var servers: [LocalServer] = LocalServer.known
     private(set) var detecting = false
-    private(set) var agentResult: [AgentTarget: AgentOutcome] = [:]
-    @ObservationIgnored private var setups: [AgentTarget: TimelineService.ClientSetup] = [:]
 
     func refreshPermissions() {
-        for permission in SystemPermission.allCases { states[permission] = permission.state }
+        for permission in preset.permissions { states[permission] = permission.state }
     }
 
-    func state(_ permission: SystemPermission) -> SystemPermission.State { states[permission] ?? permission.state }
+    func state(_ permission: SystemPermission) -> SystemPermission.State { states[permission] ?? .notDetermined }
 
     // MARK: Applying the level
 
     /// Writes the chosen level into the existing capture settings. Items whose permission is still missing stay off
     /// and are listed in `skipped`; the settings page can switch them on later.
-    func apply(session: DesktopSession, media: MediaWorkspaceStore) {
+    func apply(session: DesktopSession, media: MediaWorkspaceStore?) async {
         skipped = []
-        guard !session.isDemo else { return }
+        guard !session.isDemo, session.isReady else { return }
         refreshPermissions()
-        let ax = state(.accessibility) == .granted, screen = state(.screen) == .granted
+        for bundle in excludedApps { session.setExcludedApp(bundle, true) }
+        if preset.needsApps, let allowedApps {
+            let selected = allowedApps.subtracting(excludedApps)
+            let visible = Set(session.applications.filter { $0.pid > 0 && $0.bundleID != Bundle.main.bundleIdentifier }.prefix(18).map(\.bundleID))
+            let previous = session.allowedBundleIDs.union(session.textAllowedBundleIDs)
+            session.setContentAllowedForApps(previous.intersection(visible).subtracting(selected), allowed: false)
+            session.setContentAllowedForApps(selected.subtracting(previous), allowed: true)
+        }
+        await session.waitForCapturePreferences()
+        let ax = state(.accessibility) == .granted
+        let screen = state(.screen) == .granted
+        let text = ax && preset.needsApps && !session.textAllowedBundleIDs.isEmpty
+        let screenshots = ax && screen && preset.needsApps && !session.allowedBundleIDs.isEmpty
         session.updateContentOption(\.windowTitleEnabled, value: true)
-        if preset == .light {
-            if session.screenshotsEnabled { session.setScreenshotsEnabled(false) }
-            if session.textEnabled { session.setTextEnabled(false) }
-            if !ax { skipped.append(L("窗口标题需要辅助功能授权")) }
-        } else {
-            let hasApps = !session.textAllowedBundleIDs.isEmpty || !session.allowedBundleIDs.isEmpty
-            if !hasApps { skipped.append(L("还没有选择应用，文字和截图暂不开启")) }
-            if ax, hasApps, !session.textEnabled { session.setTextEnabled(true) }
-            if !ax { skipped.append(L("读取文字需要辅助功能授权")) }
-            if ax, screen, hasApps {
-                if !session.screenshotsEnabled { session.setScreenshotsEnabled(true) }
-                if session.screenshotsEnabled, !session.automaticCaptureAvailable { session.setAutomaticCaptureEnabled(true) }
-                var ocr = session.recognition.policy(.ocr)
-                if ocr.mode == .manual { ocr.mode = .immediate; session.recognition.setPolicy(ocr, for: .ocr) }
-            } else if !screen {
-                skipped.append(L("截图需要屏幕录制授权"))
-            }
+        if session.textEnabled != text { session.setTextEnabled(text) }
+        if session.screenshotsEnabled != screenshots { session.setScreenshotsEnabled(screenshots) }
+        await session.waitForCapturePreferences()
+        if screenshots, session.screenshotsEnabled, !session.automaticCaptureAvailable {
+            session.setAutomaticCaptureEnabled(true)
+            await session.waitForCapturePreferences()
         }
-        if preset == .full {
-            media.callRecordingReminders = true
-            if state(.microphone) != .granted { skipped.append(L("录音需要麦克风授权")) }
+        if !ax { skipped.append(L("窗口标题需要辅助功能授权")) }
+        if preset.needsApps, !screen { skipped.append(L("截图需要屏幕录制授权")) }
+        if preset.needsApps, session.textAllowedBundleIDs.isEmpty, session.allowedBundleIDs.isEmpty {
+            skipped.append(L("还没有选择应用，文字和截图暂不开启"))
         }
-        // The setters report refusals through the session's notice line; the guide lists them instead.
-        if session.error != nil { session.dismissError() }
+        if preset == .full, state(.microphone) != .granted { skipped.append(L("录音需要麦克风授权")) }
+        if let media { media.callRecordingReminders = preset == .full && state(.microphone) == .granted }
     }
 
     // MARK: Local model servers
@@ -206,6 +224,12 @@ enum SystemPermission: String, CaseIterable, Identifiable {
         let list = (object?["data"] ?? object?["models"]) as? [Any]
         return (true, list?.count)
     }
+
+}
+
+@MainActor @Observable final class ExternalAgentSetup {
+    private(set) var agentResult: [AgentTarget: AgentOutcome] = [:]
+    @ObservationIgnored private var setups: [AgentTarget: TimelineService.ClientSetup] = [:]
 
     // MARK: Claude Code and Codex
 

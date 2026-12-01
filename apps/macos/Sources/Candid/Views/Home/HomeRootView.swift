@@ -169,7 +169,7 @@ struct HomeRootView: View {
                 .padding(.top, 52)
                 .transition(pageTransition)
             case .settings:
-                SettingsHomeView(session: session, deviceSettings: deviceStore.map { AnyView(ConsoleConnectionSettings(store: $0)) })
+                SettingsHomeView(session: session, deviceSettings: deviceStore.map { AnyView(ConsoleConnectionSettings(store: $0)) }, media: media)
                     .transition(pageTransition)
             case .specimen:
                 DesignSpecimenView()

@@ -91,7 +91,7 @@ struct CandidApp: App {
             // ⌘, opens the same settings page as the main window, on the same backdrop.
             ZStack {
                 WindowBackdrop(tint: .accentColor)
-                SettingsHomeView(session: desktop, deviceSettings: store.map { AnyView(ConsoleConnectionSettings(store: $0)) })
+                SettingsHomeView(session: desktop, deviceSettings: store.map { AnyView(ConsoleConnectionSettings(store: $0)) }, media: media)
             }
             .visualStyleFromSettings()
             .frame(minWidth: 860, minHeight: 600)
