@@ -440,8 +440,8 @@ C 阶段（并行实现）
 | D3 AI 任务设计 | `codex/ai-tasks-design` | [设计稿](ai-tasks-design.md)已合并，待审稿 |
 | E1 链路稳健性 | `codex/pipeline-robust` | 已合并，Rust 与契约检查通过，设置接线由 E3 完成 |
 | E2 云端基线 | `codex/cloud-baseline` | 进行中，E7 合并后再做缓存重放 |
-| E3 设置与引导 | `codex/settings-onboarding` | 进行中，项目文件夹入口等 E5 合并 |
-| E4 主窗口与入口 | `codex/home-entries` | 已合并，复验中 |
+| E3 设置与引导 | `codex/settings-onboarding` | 已合并。项目文件夹、金额上限、链路账和日历接线已复验，完整回填等 C 阶段 |
+| E4 主窗口与入口 | `codex/home-entries` | 已合并，构建、Swift 与中文浅色和英文深色演示通过 |
 | E5 项目文件夹 | `codex/project-folders` | 已合并至表结构 v14，主分支复验通过，设置接线由 E3 完成 |
 | E6 AI 对话存储 | `codex/ai-chats-core` | E5 已合并，开始正式迁移 |
 | E7 数据准确性 | `codex/data-accuracy` | 进行中 |
