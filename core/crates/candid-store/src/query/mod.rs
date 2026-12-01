@@ -10,6 +10,7 @@ pub mod day;
 pub(crate) mod core;
 pub mod dispatch;
 mod energy;
+mod ledger;
 mod search;
 mod tools;
 pub mod types;

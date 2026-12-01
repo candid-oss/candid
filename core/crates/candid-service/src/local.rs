@@ -648,7 +648,7 @@ impl Core {
             if method != "POST" {return HttpResponse::error(405,"method","请用 POST。");}
             if !bearer(request).is_empty(){return HttpResponse::error(403,"internal_only","此操作只供 App 使用。");}
             let v:Value=match decode(request,"固定流程"){Ok(v)=>v,Err(e)=>return e};
-            if path=="/local/models/authorize" {crate::workflows::authorize(&v);self.wake_background();return ok_json(&json!({"authorized":true}));}
+            if path=="/local/models/authorize" {crate::workflows::authorize(&v);let _=lock(&self.store).workflow_recheck_routes();self.wake_background();return ok_json(&json!({"authorized":true}));}
             if path=="/local/compose" {
                 // Draft from the user's history (plan M3): the store builds the request, the call runs unlocked.
                 let prepared=match lock(&self.store).compose_prepare(&v){Ok(p)=>p,Err(e)=>return store_error(&e)};
@@ -659,7 +659,13 @@ impl Core {
             }
             if path=="/local/models/complete" {return match crate::workflows::complete(&self.store,&v){Ok(v)=>ok_json(&v),Err(e)=>HttpResponse::error(409,"model_call_failed",&e)};}
             let result=if path=="/local/models"{lock(&self.store).model_command(&v)}else{lock(&self.store).workflow_command(&v)};
-            return match result {Ok(v)=>{self.feed.publish("data");ok_json(&v)},Err(e)=>store_error(&e)};
+            return match result {
+                Ok(out) => {
+                    if v["action"] != "budget" { self.feed.publish("data"); }
+                    ok_json(&out)
+                }
+                Err(e) => store_error(&e),
+            };
         }
         if ["/local/media", "/local/jobs", "/local/records"].contains(&path.as_str()) {
             if method != "POST" {return HttpResponse::error(405,"method","请用 POST。");}

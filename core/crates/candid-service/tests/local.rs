@@ -708,3 +708,21 @@ fn automation_and_screen_routes_are_app_only_versioned_and_retryable() {
     assert_eq!(call(&f.socket,"POST","/local/automation",json!({"action":"retry","id":run["id"]})).1["state"],"queued");
     service.stop();
 }
+
+#[test]
+fn local_model_budget_and_ledger_use_the_app_channel() {
+    let f = fixture("ledger");
+    let svc = Service::start(&options(&f), |_| {}).unwrap();
+    let (status, setting) = call(&f.socket, "POST", "/local/models", json!({"action":"budget"}));
+    assert_eq!((status, setting), (200, json!({"limit_usd":1.0})));
+    let (status, setting) = call(&f.socket, "POST", "/local/models", json!({"action":"set_budget","limit_usd":0.0}));
+    assert_eq!((status, setting), (200, json!({"limit_usd":0.0})));
+    assert_eq!(call(&f.socket, "POST", "/local/models", json!({"action":"set_budget","limit_usd":-1})).0, 400);
+    let (status, ledger) = call(&f.socket, "POST", "/v1/ledger", json!({"date":"today"}));
+    assert_eq!(status, 200, "{ledger}");
+    assert_eq!(ledger["steps"].as_array().unwrap().len(), 12);
+    assert_eq!(ledger["steps"][0]["jobs"], json!({}));
+    assert!(ledger["steps"][1]["jobs"].is_null());
+    assert_eq!(ledger["cleaned"], 0);
+    svc.stop();
+}

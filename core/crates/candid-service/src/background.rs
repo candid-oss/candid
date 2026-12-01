@@ -77,7 +77,7 @@ impl Wake {
 /// Model, feature, source and voice settings, and media evidence (the trigger-maintained `workflows` revision).
 const SETTINGS: &str = "background_revisions:workflows";
 /// The job queue: job rows, settings that decide whether a job may run, and the power state.
-pub const JOB_QUEUE: Trigger = Trigger { name: "job_queue", reads: &["jobs", "job_checkpoints", SETTINGS, "sources", "store_meta:power."] };
+pub const JOB_QUEUE: Trigger = Trigger { name: "job_queue", reads: &["jobs", "job_checkpoints", SETTINGS, "sources", "store_meta:power.", "store_meta:budget.", "store_meta:retry.route/", "ai_calls"] };
 /// Removing speaker vectors of deleted recordings from the voice service.
 pub const VOICE_CLEANUP: Trigger = Trigger { name: "voice_cleanup", reads: &["store_meta:voice"] };
 /// Re-encoding recording parts once imports and jobs have been quiet for the grace period.
@@ -137,8 +137,16 @@ impl Background {
             let s = lock(store);
             let mut due = s.next_workflow_deadline().ok().flatten();
             if outcome.budget_blocked {
+                let now = s.clock.now_ms();
+                let midnight = now - now.rem_euclid(86_400_000) + 86_400_000;
+                due = Some(due.map_or(midnight, |d| d.min(midnight)));
+            }
+            if outcome.global_budget_blocked {
                 let midnight = s.next_local_midnight();
                 due = Some(due.map_or(midnight, |d| d.min(midnight)));
+            }
+            if let Some(retry) = outcome.next_retry_ms {
+                due = Some(due.map_or(retry, |d| d.min(retry)));
             }
             self.gate.ran(&JOB_QUEUE, stamp, due);
             again |= outcome.ran;
