@@ -21,6 +21,7 @@
 - 与 macOS 打通：快捷指令、专注模式过滤、`candid://` 链接、登录时启动。（未验证）
 - `candid backup`、`restore`、`move-root`：整体备份、恢复和搬移资料库，App 运行中也能做一致性快照。（[数据位置与迁移](data-migration.md)）
 - `candid-lab` 实验工具：在真实数据的副本上复跑后台流程、缓存模型回复、对比不同读法与模型。（[数据层实验](plans/data-layer-lab.md)）
+- 可自行开启系统日历与提醒事项入库。日历会同步过去和未来各 90 天，已入库记录可以回看。（[连接器](specs/connectors.md#calendar-sync)）
 
 ### 改变
 - 用云端模型的后台作业最多 4 个同时跑，积压时追得更快；本机模型照旧一次一个，同一个聊天窗口的截图仍按顺序处理。（[模型](specs/models.md#lanes)）

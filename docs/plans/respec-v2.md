@@ -436,9 +436,14 @@ C 阶段（并行实现）
 | E5 项目文件夹 | `codex/project-folders` | 进行中，第一张表结构卡 |
 | E6 AI 对话存储 | `codex/ai-chats-core` | 准备中，E5 合并后改表 |
 | E7 数据准确性 | `codex/data-accuracy` | 进行中 |
-| E8 日历接通 | `codex/calendar` | 进行中 |
+| E8 日历接通 | `codex/calendar` | 已合并，Rust、Swift 与合成入库通过，演示验收中 |
 | E9 保留与清理 | `codex/retention` | 进行中 |
 | C1 设计交叉核对 | `codex/design-review` | [报告](design-review.md)已合并，接缝 v2 已定 |
+| I1a 跨来源块 | `codex/context-blocks` | 纯规则与合成测试先行，等 E6 后改表 |
+| I1b 事、观察、认识与发布 | `codex/memory-publication` | 发布和恢复的合成验证先行，等 I1a 后改表 |
+| I2 AI 任务与运行时 | `codex/memory-runtime` | 准备提示词、技能和模拟运行 |
+| I3 新界面 | `codex/context-ui` | 准备合成界面状态，等 E3/E4 后接入 |
+| I4 对外接口 | `codex/context-tools` | 准备兼容和权限夹具，等 E1 后接共享路由 |
 
 <a id="decisions"></a>
 
