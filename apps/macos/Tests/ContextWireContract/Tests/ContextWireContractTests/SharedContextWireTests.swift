@@ -36,6 +36,9 @@ import Testing
         let history = try read(.today("2026-12-01"), "history")
         #expect(history.waitingOnYou == nil && history.waitingOnYouTotal == nil)
         #expect(history.review == "Synthetic day review")
+        let block = try #require(history.activityBlocks?.items.first)
+        #expect(block.id == "block:synthetic-unread" && block.main == nil)
+        #expect(history.reviewRefs == block.refs)
     }
 
     @Test func threadAndLoopKeepEvidenceAndUnknownTimes() throws {

@@ -72,6 +72,10 @@ struct Today {
     changes: Vec<Value>,
     gaps: Vec<ContextGap>,
     review: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    review_refs: Option<Vec<Reference>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    activity_blocks: Option<Page<Block>>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -99,7 +103,7 @@ struct Block {
     id: String,
     start: i64,
     end: i64,
-    main: String,
+    main: Option<String>,
     refs: Vec<Reference>,
 }
 
