@@ -305,3 +305,42 @@ fn a_locked_secondary_database_is_skipped_not_fatal() {
     ok(&candid(&["restore", dest.to_str().unwrap(), "--json"], &target));
     drop(holder);
 }
+
+#[test]
+fn memory_backup_copies_only_committed_versions_and_recovers_projections() {
+    use candid_store::memory_publication::publish;
+    let source = dir("memory-src");
+    let root = source.join("timeline");
+    let store = TimelineStore::open(&root, "SYNTHETIC v17 backup", true, fixtures::test_clock()).unwrap();
+    let (version, orphan) = publish(&root, &store.raw_db().conn, |tx, files| {
+        let committed = files.stage("SYNTHETIC committed entry from v17\n")?;
+        let orphan = files.stage("SYNTHETIC private uncommitted entry\n")?;
+        tx.execute("INSERT INTO memory_heads(kind,id,revision) VALUES('entry','A2',1)", [])?;
+        tx.execute("INSERT INTO memory_revisions(kind,id,revision,at_ms,body,file_hash,audience)
+            VALUES('entry','A2',1,7,'{}',?,'self')", [committed.digest()])?;
+        Ok((committed, orphan))
+    }).unwrap();
+    let archive = dir("memory-archive");
+    ok(&candid(&["backup",archive.to_str().unwrap(),"--no-media","--json"], &source));
+    let timeline = archive.join("timeline");
+    assert!(timeline.join(version.relative_path()).is_file());
+    assert!(!timeline.join(orphan.relative_path()).exists());
+    assert!(!timeline.join("memory/entries/A2.md").exists());
+    let target = dir("memory-target");
+    ok(&candid(&["restore",archive.to_str().unwrap(),"--json"],&target));
+    assert_eq!(fs::read_to_string(target.join("timeline/memory/entries/A2.md")).unwrap(),
+        "SYNTHETIC committed entry from v17\n");
+
+    let manifest_path=archive.join("manifest.json");
+    let mut manifest:Value=serde_json::from_slice(&fs::read(&manifest_path).unwrap()).unwrap();
+    let path=format!("timeline/{}",version.relative_path().display());
+    manifest["files"].as_array_mut().unwrap().retain(|file|file["path"]!=path);
+    fs::write(&manifest_path,serde_json::to_vec(&manifest).unwrap()).unwrap();
+    let invalid=dir("memory-invalid");
+    let result=candid(&["restore",archive.to_str().unwrap(),"--json"],&invalid);
+    assert!(!result.status.success());
+    assert!(!invalid.join("timeline").exists());
+
+    drop(store);
+    for path in [source,archive,target,invalid] { fs::remove_dir_all(path).unwrap(); }
+}

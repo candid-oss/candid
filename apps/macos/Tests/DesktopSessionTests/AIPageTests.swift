@@ -593,11 +593,11 @@ final class FakeAgenda: SystemAgenda, @unchecked Sendable {
         let pi = PiAgent(channel: { channel }, install: PiInstall(node: node, home: PiAgentTests.extensionDir),
                          directory: root.appendingPathComponent("pi", isDirectory: true), prepare: nil)
         let agenda = FakeAgenda()
-        let model = AIPageModel(agenda: agenda, channel: { channel }, agent: pi, store: AIConversationStore(directory: root.appendingPathComponent("chats")),
+        let model = AIPageModel(agenda: agenda, channel: { channel }, agent: pi,
                                 remoteAllowed: { false }, skills: AISkill.load(from: [Self.skillsFolder]), mediaList: { [] })
-        func turn(_ text: String) async throws {
+        func turn(_ text: String, in context: ConversationContext? = nil) async throws {
             model.draft = text
-            await model.send()
+            await model.send(in: context)
             let deadline = ContinuousClock.now.advanced(by: .seconds(60))
             while model.turnRunning {
                 guard ContinuousClock.now < deadline else { Issue.record("没有等到这一轮结束"); return }
@@ -606,7 +606,8 @@ final class FakeAgenda: SystemAgenda, @unchecked Sendable {
         }
 
         // A proposal: a card that waits for 批准, then the system write and its receipt.
-        try await turn("[提醒] 记一下交报销")
+        let selectedDay = try #require(Calendar.current.date(byAdding: .day, value: -2, to: Date()))
+        try await turn("[提醒] 记一下交报销", in: .day(selectedDay))
         let answer = try #require(model.conversation.messages.last)
         #expect(answer.text == "已提出提醒，等你批准。")
         let card = try #require(answer.actions.first)
@@ -671,8 +672,13 @@ final class FakeAgenda: SystemAgenda, @unchecked Sendable {
         while model.turnRunning { guard ContinuousClock.now - started < .seconds(4) else { Issue.record("取消没有停下"); break }; try await Task.sleep(for: .milliseconds(20)) }
         #expect(model.conversation.messages.last?.stopped == true || model.conversation.messages.last?.role == .user)
 
-        #expect(AIConversationStore(directory: root.appendingPathComponent("chats")).list().first?.messages.count ?? 0 >= 10)
-        await model.newConversation()
+        let conversationID = model.conversation.id
+        #expect(await model.newConversation())
+        let saved = try await AIConversationClient(channel: channel).read(conversationID)
+        #expect(saved.messages.count >= 10)
+        #expect(saved.messages.first?.context.last?.title == ContextDates.key(selectedDay))
+        #expect(saved.messages.contains { $0.text.contains("[[\(eventID)]]") })
+        #expect(saved.messages.contains { $0.stopped == true } || saved.messages.last?.role == .user)
     }
 }
 

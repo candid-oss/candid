@@ -99,7 +99,7 @@
 
 ## 4. 数据结构总则与来源
 
-运行表结构以 `core/crates/candid-store/src/schema.rs`（主体）及 `durable.rs`、`performance.rs`、`agents/checkpoints.rs`、`curated.rs` 里的 DDL 为准；`core/fixtures/schema-v*.sql` 是升级测试用的旧版快照。当前表结构版本 `SCHEMA_VERSION = 14`，记在 `PRAGMA user_version` 和 `store.json`。
+运行表结构以 `core/crates/candid-store/src/schema.rs`（主体）及 `durable.rs`、`performance.rs`、`agents/checkpoints.rs`、`curated.rs` 里的 DDL 为准；`core/fixtures/schema-v*.sql` 是升级测试用的旧版快照。当前表结构版本 `SCHEMA_VERSION = 17`，记在 `PRAGMA user_version` 和 `store.json`。
 
 ### 4.0 表结构升级
 

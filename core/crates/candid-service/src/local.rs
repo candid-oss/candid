@@ -595,6 +595,9 @@ impl Core {
         if let Some(response) = crate::pi_memory::route(self, request) {
             return response;
         }
+        if path == "/local/context" {
+            return crate::context::handle(self, request);
+        }
         if let Some(response) = crate::pi::route(self, request) {
             return response;
         }

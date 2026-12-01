@@ -1,0 +1,400 @@
+import CandidClient
+import CandidLocalization
+import SwiftUI
+
+struct ContextTodayView: View {
+    let channel: ContextChannel
+    let evidence: ContextEvidenceAccess
+    @Binding var day: Date
+    let todayKey: String
+    let modelConfigured: Bool
+    let recordingStarted: Bool
+    var revision = 0
+    var openModel: (() -> Void)?
+    var openSources: (() -> Void)?
+    var startRecording: (() -> Void)?
+    var openReview: ((ContextEvidenceRecord) -> Void)?
+    var openAbout: ((String) -> Void)?
+    var requestedThread: String?
+    var embedded = false
+    var headerAccessory: AnyView?
+
+    @ViewState private var result = ContextLoad<ContextToday>()
+    @ViewState private var progress = ContextLoad<ContextColdStart>()
+    @ViewState private var otherLoops = ContextLoad<ContextPage<ContextLoop>>()
+    @ViewState private var threadID: String?
+    @ViewState private var retry = 0
+    @ViewState private var mutation = ContextMutation()
+
+    private var dateKey: String { ContextDates.key(day) }
+
+    var body: some View {
+        Group {
+            if embedded { readingSurface }
+            else {
+                ScrollView {
+                    readingSurface
+                        .padding(.horizontal, Space.page).padding(.bottom, Space.xl)
+                }
+            }
+        }
+        .environment(\.locale, Locale(identifier: Localization.language.rawValue))
+        .task(id: dateKey) {
+            async let main: Void = reload()
+            async let others: Void = reloadOtherLoops()
+            _ = await (main, others)
+        }
+        .onChange(of: dateKey) { threadID = nil }
+        .task(id: revision) { await progress.load { try await channel.read(.coldStart) } }
+        .onChange(of: retry) { Task { await reload() } }
+        .onChange(of: revision) {
+            Task {
+                async let main: Void = reload()
+                async let others: Void = reloadOtherLoops()
+                _ = await (main, others)
+            }
+        }
+        .onChange(of: requestedThread, initial: true) { _, id in
+            if let id { threadID = id }
+        }
+    }
+
+    private var readingSurface: some View {
+        VStack(alignment: .leading, spacing: Space.l) {
+            header
+            if !recordingStarted, let startRecording {
+                ContextFeedback(text: L("未开始记录"), actionTitle: L("开始记录"), action: startRecording)
+            }
+            if !modelConfigured, let openModel {
+                ContextFeedback(text: L("尚未配置模型"), actionTitle: L("设置模型"), action: openModel)
+            }
+            if let progress = progress.value, dateKey == todayKey {
+                ContextHistoryProgress(progress: progress, openSources: openSources)
+            }
+            if let threadID {
+                ContextThreadDetail(id: threadID, channel: channel, evidence: evidence,
+                                    openReview: openReview, revision: revision) { self.threadID = nil }
+                    .id(threadID)
+            } else {
+                dayContent
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var header: some View {
+        HStack(spacing: Space.xs) {
+            Text(dateKey == todayKey ? L("今天") : L("当天")).typography(.title).accessibilityAddTraits(.isHeader)
+            Spacer()
+            ChromeButton(systemImage: "chevron.left", help: L("前一天")) { step(-1) }
+            DatePicker(L("日期"), selection: $day, displayedComponents: .date)
+                .labelsHidden().accessibilityLabel(L("日期"))
+            ChromeButton(systemImage: "chevron.right", help: L("后一天")) { step(1) }
+                .disabled(dateKey >= todayKey)
+            headerAccessory
+        }
+    }
+
+    @ViewBuilder private var dayContent: some View {
+        switch result.phase {
+        case .loading:
+            ProgressView().controlSize(.small).accessibilityLabel(L("正在加载今天"))
+        case .failed:
+            ContextFeedback(text: L("加载当天内容失败"), actionTitle: L("重试")) { retry += 1 }
+        case .loaded(let response) where response.date != dateKey:
+            ProgressView().controlSize(.small).accessibilityLabel(L("正在加载今天"))
+        case .loaded(let response):
+            let day = ContextDaySections(response, today: todayKey)
+            if day.current == nil, day.waitingTotal == 0, day.meetings.isEmpty, day.schedule.isEmpty,
+               response.threads.isEmpty, response.changes.isEmpty, day.gaps.isEmpty, response.review == nil,
+               !(day.isToday && otherLoops.value?.items.isEmpty == false) {
+                ContextFeedback(text: L("这天暂无整理结果"))
+            }
+            if day.isToday {
+                glance(day)
+            }
+            if !response.threads.isEmpty {
+                VStack(alignment: .leading, spacing: Space.xs) {
+                    SectionHeader(title: L("当天的事"))
+                    ForEach(response.threads) { thread in threadButton(thread) }
+                }
+            }
+            if let review = response.review {
+                VStack(alignment: .leading, spacing: Space.xs) {
+                    SectionHeader(title: L("当天回顾"))
+                    Text(review).typography(.body).textSelection(.enabled)
+                }
+            }
+            if !response.changes.isEmpty { changes(response.changes) }
+            if !day.schedule.isEmpty {
+                DisclosureRow(L("日程")) { ForEach(day.schedule) { meetingRow($0) } }
+            }
+            if day.isToday {
+                waitingOnOthers
+            }
+            if day.isToday, !response.threads.isEmpty || day.current != nil {
+                DisclosureRow(L("全部进行中的事")) {
+                    ContextActiveThreads(channel: channel) { threadID = $0 }
+                }
+            }
+            if !day.gaps.isEmpty {
+                DisclosureRow(L("缺口详情")) {
+                    ForEach(day.gaps) { gap in
+                        ContextGapRow(gap: gap, openSources: openSources)
+                    }
+                }
+            }
+        }
+    }
+
+    private func glance(_ day: ContextDaySections) -> some View {
+        HStack(alignment: .top, spacing: Space.l) {
+            if let current = day.current {
+                VStack(alignment: .leading, spacing: Space.xs) {
+                    SectionHeader(title: L("此刻"))
+                    threadButton(current)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if day.waitingTotal > 0 {
+                VStack(alignment: .leading, spacing: Space.xs) {
+                    SectionHeader(title: L("等你"))
+                    ForEach(day.waiting) { loop in
+                        ContextLoopRow(loop: loop, channel: channel, evidence: evidence,
+                                       openReview: openReview, drivesTodayQA: true) {
+                            await reload(preservingCurrent: true)
+                        }
+                    }
+                    if day.waitingTotal > day.waiting.count {
+                        DisclosureRow(L("查看全部 %@ 项", day.waitingTotal)) {
+                            ContextLoopList(owner: .me, channel: channel, evidence: evidence, openReview: openReview) {
+                                await reload(preservingCurrent: true)
+                            }
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if !day.meetings.isEmpty {
+                VStack(alignment: .leading, spacing: Space.xs) {
+                    SectionHeader(title: L("临近的会"))
+                    ForEach(day.meetings) { meetingRow($0) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+
+    @ViewBuilder private var waitingOnOthers: some View {
+        switch otherLoops.phase {
+        case .loaded(let page) where !page.items.isEmpty:
+            DisclosureRow(L("等别人")) {
+                ContextLoopList(owner: .other, channel: channel, evidence: evidence, openReview: openReview) {
+                    await reloadOtherLoops(preservingCurrent: true)
+                }
+            }
+        case .failed:
+            ContextFeedback(text: L("加载承诺失败"), actionTitle: L("重试")) { Task { await reloadOtherLoops() } }
+        default:
+            EmptyView()
+        }
+    }
+
+    private func changes(_ rows: [ContextChange]) -> some View {
+        VStack(alignment: .leading, spacing: Space.xs) {
+            SectionHeader(title: L("新看出的"))
+            ForEach(rows) { change in
+                HStack(alignment: .firstTextBaseline) {
+                    Text(change.summary).typography(.body)
+                    Spacer()
+                    if let id = change.entries.first, let openAbout {
+                        QuietButton(title: L("查看认识")) { openAbout(id) }
+                    }
+                    if change.canUndo {
+                        QuietButton(title: L("撤销")) {
+                            Task {
+                                await mutation.submit(.undo(changeNote: change.id), via: channel) {
+                                    await reload(preservingCurrent: true)
+                                }
+                            }
+                        }
+                        .disabled(mutation.saving)
+                    }
+                }
+            }
+            if mutation.failed { ContextFeedback(text: L("保存失败，请重试。")) }
+        }
+    }
+
+    private func meetingRow(_ meeting: ContextSchedule) -> some View {
+        VStack(alignment: .leading, spacing: Space.xxs) {
+            HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
+                Text(ContextDates.timestamp(meeting.start), format: .dateTime.hour().minute())
+                    .typography(.secondary, digits: true).foregroundStyle(.secondary)
+                Text(meeting.title).typography(.body)
+            }
+            if let briefing = meeting.briefing {
+                DisclosureRow(L("会前要点")) { Text(briefing).typography(.body).textSelection(.enabled) }
+            }
+        }
+    }
+
+    private func threadButton(_ thread: ContextThread) -> some View {
+        Button { threadID = thread.id } label: {
+            HStack(alignment: .top, spacing: Space.xs) {
+                VStack(alignment: .leading, spacing: Space.xxs) {
+                    Text(thread.title).typography(.headline)
+                    if !thread.summary.isEmpty {
+                        Text(thread.summary).typography(.secondary).foregroundStyle(.secondary)
+                    }
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").typography(.caption).foregroundStyle(.secondary)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func step(_ amount: Int) {
+        if let next = Calendar.current.date(byAdding: .day, value: amount, to: day) { day = next }
+    }
+
+    private func reloadOtherLoops(preservingCurrent: Bool = false) async {
+        guard dateKey == todayKey else { otherLoops.clear(); return }
+        await otherLoops.load(preservingCurrent: preservingCurrent) { try await channel.read(.loops(owner: .other)) }
+    }
+
+    private func reload(preservingCurrent: Bool = false) async {
+        let key = dateKey
+        await result.load(preservingCurrent: preservingCurrent) { try await channel.read(.today(key)) }
+    }
+}
+
+struct ContextGapRow: View {
+    let gap: ContextGap
+    var openSources: (() -> Void)?
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
+            if let source = gap.source { Text(contextSourceTitle(source)).typography(.headline) }
+            Text(ContextDates.timestamp(gap.start), format: .dateTime.hour().minute()).typography(.secondary, digits: true)
+            if let end = gap.end {
+                Text("–").accessibilityHidden(true)
+                Text(ContextDates.timestamp(end), format: .dateTime.hour().minute()).typography(.secondary, digits: true)
+            }
+            Text(contextGapReason(gap.reasonCode)).typography(.secondary).foregroundStyle(.secondary)
+            if gap.needsUserAction == true, let openSources {
+                QuietButton(title: L("查看记录设置"), emphasized: true, action: openSources)
+            }
+        }
+    }
+}
+
+private struct ContextThreadDetail: View {
+    let id: String
+    let channel: ContextChannel
+    let evidence: ContextEvidenceAccess
+    var openReview: ((ContextEvidenceRecord) -> Void)?
+    let revision: Int
+    let dismiss: () -> Void
+    @ViewState private var result = ContextLoad<ContextThread>()
+    @ViewState private var retry = 0
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.xs) {
+            QuietButton(title: L("返回当天"), action: dismiss)
+            switch result.phase {
+            case .loading: ProgressView().controlSize(.small)
+            case .failed: ContextFeedback(text: L("加载这件事失败"), actionTitle: L("重试")) { retry += 1 }
+            case .loaded(let thread):
+                SectionHeader(title: thread.title)
+                Text(thread.detail ?? thread.summary).typography(.body).textSelection(.enabled)
+                if !thread.refs.isEmpty {
+                    DisclosureRow(L("查看依据")) {
+                        ContextEvidenceList(refs: thread.refs, access: evidence, openReview: openReview)
+                    }
+                }
+                ForEach(thread.blocks ?? []) { block in
+                    HairlineDivider()
+                    Text(ContextDates.timestamp(block.start), format: .dateTime.month().day().hour().minute())
+                        .typography(.secondary, digits: true).foregroundStyle(.secondary)
+                    Text(block.main).typography(.headline)
+                    if !block.refs.isEmpty {
+                        DisclosureRow(L("查看依据")) {
+                            ContextEvidenceList(refs: block.refs, access: evidence, openReview: openReview)
+                        }
+                    }
+                }
+            }
+        }
+        .task(id: retry) { await result.load { try await channel.read(.workThread(id)) } }
+        .onChange(of: revision) { retry += 1 }
+    }
+}
+
+private struct ContextLoopList: View {
+    let owner: ContextOwner
+    let channel: ContextChannel
+    let evidence: ContextEvidenceAccess
+    var openReview: ((ContextEvidenceRecord) -> Void)?
+    var refresh: () async -> Void = {}
+    @ViewState private var result = ContextLoad<ContextPage<ContextLoop>>()
+    @ViewState private var cursor: String?
+    @ViewState private var retry = 0
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.s) {
+            switch result.phase {
+            case .loading: ProgressView().controlSize(.small)
+            case .failed: ContextFeedback(text: L("加载承诺失败"), actionTitle: L("重试")) { retry += 1 }
+            case .loaded(let page):
+                if page.items.isEmpty { ContextFeedback(text: L("暂无未完成的承诺")) }
+                ForEach(page.items) { loop in
+                    ContextLoopRow(loop: loop, channel: channel, evidence: evidence, openReview: openReview) {
+                        await read(preservingCurrent: true)
+                        await refresh()
+                    }
+                }
+                HStack {
+                    if cursor != nil { QuietButton(title: L("回到第一页")) { cursor = nil; retry += 1 } }
+                    if let next = page.nextCursor { QuietButton(title: L("下一页")) { cursor = next; retry += 1 } }
+                }
+            }
+        }
+        .task(id: retry) { await read() }
+    }
+
+    private func read(preservingCurrent: Bool = false) async {
+        await result.load(preservingCurrent: preservingCurrent) {
+            try await channel.read(.loops(owner: owner, cursor: cursor))
+        }
+    }
+}
+
+private struct ContextActiveThreads: View {
+    let channel: ContextChannel
+    let select: (String) -> Void
+    @ViewState private var result = ContextLoad<ContextPage<ContextThread>>()
+    @ViewState private var cursor: String?
+    @ViewState private var retry = 0
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.xs) {
+            switch result.phase {
+            case .loading: ProgressView().controlSize(.small)
+            case .failed: ContextFeedback(text: L("加载进行中的事失败"), actionTitle: L("重试")) { retry += 1 }
+            case .loaded(let page):
+                if page.items.isEmpty { ContextFeedback(text: L("暂无进行中的事")) }
+                ForEach(page.items) { thread in
+                    QuietButton(title: thread.title, emphasized: true) { select(thread.id) }
+                }
+                HStack {
+                    if cursor != nil { QuietButton(title: L("回到第一页")) { cursor = nil; retry += 1 } }
+                    if let next = page.nextCursor { QuietButton(title: L("下一页")) { cursor = next; retry += 1 } }
+                }
+            }
+        }
+        .task(id: retry) { await result.load { try await channel.read(.workThreads(cursor: cursor)) } }
+    }
+}

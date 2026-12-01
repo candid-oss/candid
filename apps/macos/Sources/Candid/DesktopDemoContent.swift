@@ -153,6 +153,14 @@ enum DesktopDemoContent {
             }
             cursor = cursor.addingTimeInterval(segment.minutes * 60)
         }
+        let referenced = DesktopRecord(
+            id: ContextSamples.rawRecordID, timestamp: ContextSamples.evidenceTime(on: now), kind: .application,
+            appName: L("邮件"), bundleID: "com.apple.mail", windowTitle: ContextSamples.demoTitle,
+            detail: L("合成样例"), runID: run, trigger: "application",
+            context: DesktopContextSnapshot(readableText: ContextSamples.demoExcerpt, textStatus: "partial"),
+            activityID: ContextSamples.rawRecordID
+        )
+        items.append(Item(record: referenced, image: nil))
         return items
     }
 

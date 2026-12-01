@@ -203,6 +203,13 @@ fn day_lists_blocks_in_time_order_with_related_ids_and_the_daily_summary() {
     assert_eq!(blocks[0]["conversations"], json!(["chat:t"]));
     assert_eq!(blocks[0]["excerpts"], json!(["ex:1"]));
     assert!(blocks[0]["summary"].as_str().unwrap().contains("分钟"));
+    let episode_id = blocks[0]["episode_id"].as_str().unwrap();
+    assert!(episode_id.starts_with("screen:"));
+    let detail = fx.store.call_tool("episode", json!({"episode_id": episode_id}).to_string().as_bytes(), &fx.client).unwrap();
+    assert_eq!(detail["episode"]["episode_id"], episode_id);
+    let date = fx.store.call_tool("day", br#"{"date":"today","limit":1}"#, &fx.client).unwrap();
+    assert_eq!(date["blocks"][0]["episode_id"], episode_id);
+    assert!(date["daily"].as_array().unwrap().is_empty());
     let all = fx.store.call_tool("day", br#"{"start":"1999-12-31","end":"2100-01-01"}"#, &fx.client).unwrap();
     assert_eq!(all["daily"][0]["text"], "当天回顾");
     assert!(candid_store::TOOL_NAMES.contains(&"day"));

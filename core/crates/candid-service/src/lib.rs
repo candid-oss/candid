@@ -6,6 +6,7 @@ pub mod ai_conversations;
 pub mod background;
 pub mod catalog;
 pub mod client;
+mod context;
 pub mod endpoint;
 pub mod http;
 pub mod local;

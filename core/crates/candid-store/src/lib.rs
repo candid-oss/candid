@@ -54,6 +54,7 @@ pub use merge::{TextMergeConfig, META_TEXT_MERGE};
 pub use migration::{KindCount, LedgerCheck, MigrationReport, MigrationVerification, META_CAPTURE_MODE, META_CUTOVER};
 pub use query::agent_tools::{AnnotateRequest, CommitmentRequest, MarkReferenceRequest, MemoriesRequest, RunTag, SaveDraftRequest, UndoRequest, AGENT_TOOL_NAMES};
 pub use query::agenda::AGENDA_EXECUTABLE_KINDS;
+pub use query::context_tools;
 pub use query::app::*;
 pub use query::people::PersonRequest;
 pub use query::day::DayRequest;
@@ -127,6 +128,10 @@ pub mod agents;
 pub mod records;
 
 pub mod durable;
+pub mod memory_coldstart;
+pub mod memory_publication;
+pub mod memory_rules;
+pub mod memory_store;
 pub mod media;
 pub mod webp;
 pub mod media_compaction;

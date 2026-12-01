@@ -8,6 +8,10 @@ TESTING_PLUGIN="$TOOLCHAIN_DIR/../lib/swift/host/plugins/testing/libTestingMacro
 if [[ "$(/usr/bin/xcode-select -p)" == "/Library/Developer/CommandLineTools" && -f "$TESTING_PLUGIN" ]]; then
   FLAGS=(-Xswiftc -load-plugin-library -Xswiftc "$TESTING_PLUGIN")
 fi
+if [[ ${1:-} == "--context-wire" ]]; then
+  shift
+  exec swift test --package-path "$ROOT_DIR/Tests/ContextWireContract" ${FLAGS[@]+"${FLAGS[@]}"} "$@"
+fi
 "$ROOT_DIR/script/check_style.sh"
 python3 "$ROOT_DIR/script/localize_sources.py" --check
 python3 "$ROOT_DIR/script/test_recording_recovery.py"

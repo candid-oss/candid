@@ -1,0 +1,42 @@
+{
+  "data": "SYNTHETIC. Request examples use the frozen seam names. Result rows are private to this test.",
+  "reads": [
+    {"action": "today", "date": "today"},
+    {"action": "now"},
+    {"action": "loops", "owner": "self", "state": "open"},
+    {"action": "work_threads", "state": "active"},
+    {"action": "work_thread", "id": "thread:synthetic"},
+    {"action": "person", "person_id": "synthetic-person"},
+    {"action": "day_blocks", "date": "2027-01-15"},
+    {"action": "about_me", "entries": ["A2"], "level": "line"},
+    {"action": "collaboration_profile"},
+    {"action": "context_search", "q": "synthetic"},
+    {"action": "attention"},
+    {"action": "ledger", "date": "today"},
+    {"action": "coldstart"}
+  ],
+  "writes": [
+    {"action": "note", "kind": "statement", "content": "SYNTHETIC user note", "target": "A2"},
+    {"action": "deny", "target": "A2"},
+    {"action": "correct", "target": "A2", "text": "SYNTHETIC user correction"},
+    {"action": "undo", "change_note": "change:synthetic"},
+    {"action": "mute", "kind": "synthetic"},
+    {"action": "answer", "question": "synthetic-question", "version": 2, "choice": "synthetic-choice"},
+    {"action": "loop_state", "id": "synthetic-item", "state": "done"},
+    {"action": "audience", "target": "A2", "level": "self"}
+  ],
+  "rows": [
+    {"id": "A1", "audience": "self", "refs": ["shared"], "position": 1, "revision": 1},
+    {"id": "A2", "audience": "local_ai", "refs": ["shared"], "position": 2, "revision": 1},
+    {"id": "A3", "audience": "external", "refs": ["alternate"], "position": 3, "revision": 1},
+    {"id": "A4", "audience": "external", "refs": ["shared", "alternate"], "position": 4, "revision": 1},
+    {"id": "A5", "audience": "external", "refs": ["shared"], "position": 4, "revision": 1},
+    {"id": "B1", "audience": "external", "refs": ["shared"], "position": 5, "revision": 2},
+    {"id": "C1", "audience": "external", "framework_ceiling": "local_ai", "refs": ["shared"], "position": 6, "revision": 1}
+  ],
+  "expected_ids": {
+    "owner": ["A1", "A2", "A3", "A4", "A5", "C1"],
+    "local_ai": ["A2", "A3", "A4", "A5", "C1"],
+    "external": ["A3", "A4", "A5"]
+  }
+}

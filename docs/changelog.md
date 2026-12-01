@@ -59,6 +59,8 @@
 - App 和核心可用私有票据启动一次 Pi 记忆运行。合成批次验证临时权限、用量结算和停止。生产发布接线待完成。（[Pi 记忆运行](specs/memory-runtime.md)）
 - 核心提供「让 Candid 整理」本地设置。暂停保留自动作业和细项设置，重新开启后续跑，手动入口继续沿用现有护栏。（[工作流](specs/workflows.md#organization-setting)）
 - 表结构版本 14 登记项目文件夹来源与文件变化事件。项目目录可先预览再授权，增量写入文件变化证据，并按事件回读原文件。（[项目文件夹](specs/connectors.md#project-folders)）
+- App 可通过 `POST /local/context` 读取链路账，新入口沿用原查询结果与审计。（[本地通道](specs/query.md#local-channel)）
+- App、Pi、MCP 和 CLI 可按日期读取获准的跨来源块，翻页时重新检查出处授权；块引用保留来源的修订指纹。（[跨来源活动块](specs/query.md#day-blocks)）
 - 表结构版本 8 → 13（v13 作业能耗账）：v9 屏幕片段输入只存一份；v10 屏幕输入与证据选择器压缩；v11 整理层派生表（对话、消息、摘录及全文索引）；v12 条目表、AI 会话类对话、说话人标签、AX 摘录。升级均带测试。（[数据模型](specs/data-model.md)）
 - MCP 契约变化：新增 `find`、`conversations`、`conversation`、`evidence`、`day`、`person`、`items`，默认暴露整理层，旧工具保留；契约快照（`core/fixtures/contract/`）与全流程测试（`lifecycle`）在 2026-11-25 建立，之后工具清单或提示词变化必须重新生成快照。（[契约清单](contracts/README.md)）
 - 新增全流程测试：固定三天假数据加回环模型桩，覆盖入库、整理、摘录、活动块、人物、条目到 MCP 查询。
@@ -67,6 +69,9 @@
 - `candid-lab score`：对照标准日的标准答案出固定六行的成绩单；实验工具转发模型请求时遵守系统代理设置。（[产品定位](product.md#measure)）
 - 核心版本号仍为 0.1.0（`core/Cargo.toml`），下次发布时再升。
 - 核心可按天读取跨来源块，删源或撤权后立即撤下受影响的修订；旧 `day` 继续读取活动块。表结构升级到 v16。（[整理层](specs/curation.md#context-block-rules)）
+- 记忆发布的版本文件、提交、恢复和冷启动阶段规则已可在独立合成库中验证。（[记忆发布与恢复](specs/memory-publication.md)）
+- 记忆候选、观察失效、自述约束和批次校验可以用读块结果单独验证。运行时和读接口共享核心类型。（[记忆规格](specs/memory-publication.md#rules)）
+- 记忆核心可从获准的块发布整批事、观察和认识，保留更正与出处。表结构升到 v17，备份恢复携带同一代已提交的 Markdown。（[记忆规格](specs/memory-publication.md)）
 
 ## 0.1.0 · 2026-11-18
 

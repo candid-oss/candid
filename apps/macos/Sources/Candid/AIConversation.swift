@@ -1,8 +1,7 @@
 import Foundation
 import CandidLocalization
 
-// Conversations with Pi on the AI page (agent-platform-v1 §4.2): kept only on this Mac, one JSON file each, listed
-// under 「历史对话」. They are working notes of the interaction, not facts of the timeline (CONTRIBUTING.md: agents).
+// Local Pi conversations shown in 「历史对话」. On the App paths the core owns persistence.
 
 /// Something from the 「今天」 column brought into the chat with 「问 AI」.
 struct AIContextItem: Codable, Identifiable, Equatable, Hashable, Sendable {
@@ -176,7 +175,7 @@ struct AIHistoryGroups: Equatable {
     }
 }
 
-/// One file per conversation under the App's data folder (tests pass their own folder).
+/// The legacy one-file-per-conversation format, used for migration and isolated tests.
 struct AIConversationStore: Sendable {
     let directory: URL
 

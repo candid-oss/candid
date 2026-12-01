@@ -4,6 +4,8 @@
 //! lock (the same `flock` on `.lock` the core holds) and refuse while a core is running.
 
 use candid_store::{Clock, TimelineStore, SCHEMA_VERSION};
+use candid_store::memory_publication::MemorySnapshot;
+use candid_store::memory_store::{archive_epoch, archive_manifest, prepare_archive_snapshot, verify_archive};
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -319,20 +321,39 @@ pub fn backup(o: &Options, report: &mut Report) -> Res<Value> {
         return Err(format!("{} 已存在", if partial.exists() { &partial } else { &out }.display()));
     }
     mkdirs(&partial)?;
-    let result = write_backup(o, &root, &partial, report);
+    let result = (|| {
+        let _memory_pin = if root.join("memory").try_exists().map_err(|e|e.to_string())? {
+            Some(MemorySnapshot::open(&root).map_err(|e|e.message())?)
+        } else { None };
+        let (mut summary, epoch) = write_backup(o, &root, &partial, report)?;
+        // Hold SQLite's writer reservation only around final authorization and rename.
+        // A deletion or source withdrawal during the copy invalidates the whole archive.
+        let live = if epoch.is_some() {
+            let db=Connection::open(root.join("timeline.sqlite")).map_err(|e|e.to_string())?;
+            db.busy_timeout(Duration::from_secs(15)).map_err(|e|e.to_string())?;
+            Some(db)
+        } else { None };
+        let gate = live.as_ref().map(|db| rusqlite::Transaction::new_unchecked(db,rusqlite::TransactionBehavior::Immediate))
+            .transpose().map_err(|e|e.to_string())?;
+        if let Some(gate)=&gate {
+            if archive_epoch(gate).map_err(|e|e.message())? != epoch {
+                return Err("备份期间记忆的资料授权发生变化，请重试".into());
+            }
+        }
+        if out.exists() {
+            fs::remove_dir(&out).map_err(|e| format!("无法替换空目录 {}：{e}", out.display()))?;
+        }
+        fs::rename(&partial, &out).map_err(|e| format!("无法完成备份：{e}"))?;
+        summary["path"] = json!(out.display().to_string());
+        Ok(summary)
+    })();
     if result.is_err() {
         let _ = fs::remove_dir_all(&partial);
     }
-    let mut summary = result?;
-    if out.exists() {
-        fs::remove_dir(&out).map_err(|e| format!("无法替换空目录 {}：{e}", out.display()))?;
-    }
-    fs::rename(&partial, &out).map_err(|e| format!("无法完成备份：{e}"))?;
-    summary["path"] = json!(out.display().to_string());
-    Ok(summary)
+    result
 }
 
-fn write_backup(o: &Options, root: &Path, partial: &Path, report: &mut Report) -> Res<Value> {
+fn write_backup(o: &Options, root: &Path, partial: &Path, report: &mut Report) -> Res<(Value, Option<i64>)> {
     let started = Instant::now();
     let now = chrono::Utc::now().timestamp_millis();
     let mut files = vec![];
@@ -371,6 +392,7 @@ fn write_backup(o: &Options, root: &Path, partial: &Path, report: &mut Report) -
     {
         let writable = Connection::open(partial.join(snap_rel)).map_err(|e|e.to_string())?;
         candid_store::ai_conversations::compact_chat_snapshot(&writable,now).map_err(|e|e.to_string())?;
+        prepare_archive_snapshot(&writable).map_err(|e|e.message())?;
     }
     let snap = Connection::open_with_flags(partial.join(snap_rel), OpenFlags::SQLITE_OPEN_READ_ONLY)
         .map_err(|e| format!("无法读取快照：{e}"))?;
@@ -393,6 +415,15 @@ fn write_backup(o: &Options, root: &Path, partial: &Path, report: &mut Report) -
             }
         }
     }
+    let memory = archive_manifest(&snap).map_err(|e|e.message())?;
+    let epoch = archive_epoch(&snap).map_err(|e|e.message())?;
+    let mut memory_hashes = std::collections::BTreeMap::new();
+    for version in memory.versions() {
+        let rel = version.relative_path();
+        let name = format!("timeline/{}",rel.display());
+        memory_hashes.insert(name.clone(),version.digest());
+        items.push((root.join(rel),name));
+    }
     drop(snap);
     for entry in APP_ENTRIES.iter().filter(|entry| !matches!(**entry,"conversations"|"pi/sessions")) {
         walk(&o.support.join(entry), &format!("app/{entry}"), &skipped, &mut items);
@@ -403,6 +434,7 @@ fn write_backup(o: &Options, root: &Path, partial: &Path, report: &mut Report) -
     report.phase("copy", total);
     for (src, rel) in &items {
         if !src.is_file() {
+            if memory_hashes.contains_key(rel) { return Err(format!("缺少已提交的记忆文件：{rel}")); }
             missing.push(rel.clone());
             continue;
         }
@@ -420,6 +452,9 @@ fn write_backup(o: &Options, root: &Path, partial: &Path, report: &mut Report) -
         } else {
             copy_hashed(src, &dst, report)?
         };
+        if memory_hashes.get(rel).is_some_and(|expected| *expected != sha) {
+            return Err(format!("记忆版本校验不一致：{rel}"));
+        }
         files.push(json!({"path": rel, "bytes": bytes, "sha256": sha}));
     }
     files.insert(0, json!({"path": snap_rel, "bytes": fs::metadata(partial.join(snap_rel)).map(|m| m.len()).unwrap_or(0), "sha256": sha256_file(&partial.join(snap_rel))?}));
@@ -450,7 +485,7 @@ fn write_backup(o: &Options, root: &Path, partial: &Path, report: &mut Report) -
     fs::write(partial.join(MANIFEST), candid_store::json::pretty(&manifest)).map_err(|e| format!("无法写入清单：{e}"))?;
     // SAFETY: sync(2) has no preconditions; one flush for the whole tree instead of an fsync per file.
     unsafe { libc::sync() };
-    Ok(json!({
+    Ok((json!({
         "files": manifest["files"].as_array().map(|a| a.len()).unwrap_or(0),
         "bytes": bytes,
         "events": events,
@@ -458,7 +493,7 @@ fn write_backup(o: &Options, root: &Path, partial: &Path, report: &mut Report) -
         "missing": missing.len(),
         "skipped": locked_dbs,
         "seconds": started.elapsed().as_secs_f64(),
-    }))
+    }), epoch))
 }
 
 fn safe_rel(rel: &str) -> bool {
@@ -501,6 +536,20 @@ pub fn restore(o: &Options, report: &mut Report) -> Res<Value> {
             return Err(format!("备份已损坏：{rel} 的哈希不符"));
         }
         report.add(*bytes);
+    }
+
+    {
+        let root=archive.join("timeline");
+        let db=Connection::open_with_flags(root.join("timeline.sqlite"),OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .map_err(|e|e.to_string())?;
+        let memory=archive_manifest(&db).map_err(|e|e.message())?;
+        for version in memory.versions() {
+            let rel=format!("timeline/{}",version.relative_path().display());
+            if !files.iter().any(|(path,_,_)|path==&rel) {
+                return Err(format!("备份清单缺少记忆文件：{rel}"));
+            }
+        }
+        verify_archive(&db,&root).map_err(|e|e.message())?;
     }
 
     let support = &o.support;
