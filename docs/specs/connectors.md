@@ -2,7 +2,7 @@
 
 **中文** · [English](connectors.en.md)
 
-**状态**：部分实现。入库协议、邮件（本机「邮件」App 与 IMAP）、浏览器历史（导入关闭）、AI agent 会话已实现；日历与提醒未接进 App；无统一接口。
+**状态**：部分实现。入库协议、邮件（本机「邮件」App 与 IMAP）、浏览器历史（导入关闭）、AI agent 会话、系统日历与提醒事项已接入；无统一接口。
 
 本文规定数据怎么进入时间线库：入库协议（`IngestBatch`）、两类连接器的归属与行为、连接器清单、邮件连接器与来源筛选。它是写一个新来源（含将来的 Windows 端、手机端）所依据的接口。不规定入库之后的整理，见[整理层](curation.md)；不规定事件种类与 payload 的字段，见[存储](storage.md)；不规定外部怎么查询，见[查询接口](query.md)。
 
@@ -139,7 +139,7 @@ AI agent 连接器是引用型，但打开「纳入活动」后按采集型协�
 |---|---|---|---|---|---|
 | 1 | Mac 桌面（`mac.desktop`） | 桌面采集直写（经 `POST /local/ingest`）；旧账本的镜像与切换见[数据位置与迁移](../data-migration.md) | 屏幕、应用、窗口等桌面事件 | 沿用当前按应用的授权 | 已实现 |
 | 2 | 资料库（`media.import`） | 旧 Hub `media_timeline` 和识别结果（只读镜像，`livesync.rs`） | `audio.recording`、`image.capture`、`speech.segment`、`image.text` | 保存原件 | 已实现 |
-| 3 | 系统日历与提醒事项（`calendar.system`、`reminders.system`） | EventKit，只读 | `calendar.event`、`reminder.item`；重复日程用 `calendar_series` 线程 | 保存标题和时间；备注默认不存 | 部分实现：Swift 连接器与测试有，App 里没有调用它的同步（未验证），所以没有数据入库 |
+| 3 | 系统日历与提醒事项（`calendar.system`、`reminders.system`） | EventKit，只读 | `calendar.event`、`reminder.item`；重复日程用 `calendar_series` 线程 | 保存标题、时间和元数据，省略备注和参加者邮箱。外部访问方默认不可读 | 已实现（合成样例验证） |
 | 4 | 邮件：本机「邮件」App（`mail.apple`） | `~/Library/Mail/V10` 的 Envelope Index 与 `.emlx`，只读；需要完全磁盘访问 | `mail.message`，线程 `mail_thread`；附件只记名称、类型、大小 | 正文经打码入库；外部访问方默认看不到，须按来源 ID 单独授予 | 已实现（合成样例验证）；真实只读试运行（未验证） |
 | 5 | 邮件：自己登录 IMAP（`mail.imap`） | email-lib（himalaya 背后的 pimalaya 库）；每个账户一个来源，密码只经 `secret_ref` | 同上 | 同上；Gmail 先走应用专用密码 | 已实现（本机假 IMAP 服务验证）；真实账户（未验证）；OAuth 未实现 |
 | 6 | 浏览器历史（`browser.history`） | Safari、Chrome 本机历史库，复制到私有临时目录后只读 | `browser.visit`：网址（去凭据/查询串/片段）、标题、访问时间、次数 | 授权、撤销与试算（只报计数）可用；**不导入**（`import_enabled` 不能设为真，同步恒为跳过） | 部分实现：导入关闭 |
@@ -147,8 +147,42 @@ AI agent 连接器是引用型，但打开「纳入活动」后按采集型协�
 | 8 | 即时消息 | iMessage（本机库，需完全磁盘访问）、飞书或 Slack（开放接口）；微信本机数据加密，暂不考虑 | 会话、发送人、时间、文字；按会话组成线程 | 群聊和单聊分开授权 | 设计中 |
 | 9 | 笔记与选定文件夹 | 备忘录、Obsidian 等本地笔记目录；你选定的文档目录 | 笔记正文入库，其他文件只记元数据并按引用读取 | 只读选定目录，不扫描整个磁盘 | 设计中 |
 | 10 | 工作服务 | GitHub、Notion、飞书文档等的开放接口或远端 MCP | 只把「你参与了什么」作为事件入库，内容按引用 | 每次查询单独计入审计 | 设计中 |
+| 11 | [项目文件夹](#project-folders) | 已授权目录 | `project.file_change` | 按目录预览和授权 | 核心和监听已实现；设置入口未实现 |
 
-AI agent 会话（引用型）见 [AI 会话连接器](agent-transcripts.md)，不在本表。来源种类的完整登记在 `candid-store/src/schema.rs` 的 `SOURCE_KINDS`。日历条目在源头会被修改：同一 `source_key` 的新内容按修订处理还是进入冲突区，接入前要定规则（待定）。
+AI agent 会话（引用型）见 [AI 会话连接器](agent-transcripts.md)，不在本表。来源种类的完整登记在 `candid-store/src/schema.rs` 的 `SOURCE_KINDS`。
+
+<a id="calendar-sync"></a>
+
+### 系统日历与提醒事项
+
+在 Mac App 的「电脑采集」菜单开启「将日历与提醒事项存入时间线」后，分别按 macOS 授权同步日历和提醒。开关默认关闭，原有系统权限仍可用于 AI 页的实时议程。关闭开关会停止同步，已经入库的记录保留。
+
+日历同步覆盖滚动的过去 90 天与未来 90 天。提醒事项包含未完成的提醒，以及到期、完成或创建日期（按该顺序取第一个可用日期）落在窗口内的已完成提醒。AI 页排除的日历 ID 与列表 ID 也用于同步。日历保存参加者显示名、地点等元数据。同步启动于开启开关、核心连接、EventKit 变更、跨日及回到 App 时检测到授权变化；轻量后台处理受核心功耗闸门约束。「立即同步」可手动触发。
+
+同一个来源键的内容有变化时，核心按通用入库规则记录冲突并保留原记录。只有窗口内缺失的信号时，入库批次不请求删除。每个批次的游标和数据同事务提交，App 在本次运行中复用已成功提交的游标。App 重启会重扫当前窗口，核心按来源键去重。
+
+<a id="project-folders"></a>
+
+### 项目文件夹
+
+`project.folder` 每个来源授权一个目录。Rust 核心读文件和入库，macOS 用 FSEvents 监听已授权目录。Git、项目配置和所选目录下直接子目录的 README 用于识别项目。
+
+- **目录基线**保存相对文件名和修改时间。默认跳过隐藏文件、系统与缓存目录、依赖及构建产物、环境变量、密钥、密码库、照片库、符号链接、硬链接和子挂载点。通过 `exclude` 添加相对排除路径。
+- **项目名片**每个项目最多选 24 个文件，提取标题、短开头或白名单内的配置字段。Git 只读目录内的 HEAD reflog，保留最多 12 条匹配邮箱的本地提交。邮箱取 `git_email` 或仓库本地 `[user].email`。二进制文档只计名与时间，外置 Git 目录和关联 worktree 的历史跳过。
+- **文件变化**。首次扫描只建基线，后续修改和新出现的文件经入库协议记为 `project.file_change`。名片和基线放在来源游标，全文留在原位置，不进库或模型。文件变化只表示观察到写入信号，作者记为 `unknown`。
+- **按需读取**。App 传时间线事件 ID，按当前授权读取原位置的 UTF-8 文件，单文件上限 1 MiB。当前权限、根目录身份和相对路径均会复核。撤销后停止读取，可以同时删除已存事件和游标。
+- 授权变化、核心重连及 FSEvents 丢失触发补扫。正常变化按通知的路径读取。自动扫描走轻量后台作业闸门并记 CPU 时间。
+
+这些动作都走私有 Unix 套接字上的 `POST /local/connectors`。监听随 App 启动和核心重连，无须设置页另启。
+
+| 动作 | 请求字段 | 结果 |
+|---|---|---|
+| `dry_run` | `kind: "project.folder"`，`config: {path, exclude?, git_email?}` | `result` 返回 `projects`、`documents`、`files` 和 `confirmation`。不登记来源 |
+| `authorize` | 同一 `kind` 和 `config`，加 `confirmation`；可加 `display_name` | `source_id`。确认码在当前核心进程内有效，使用一次 |
+| `update` | `source_id`、新 `config` 及对应的 `confirmation` | 更新排除或 Git 邮箱。换根目录时重新授权 |
+| `list` / `revoke` | 列表无额外字段；撤销带 `source_id`，可加 `delete_stored: true` | 列表可按 `kind` 筛选，展示 `status`、`last_error` 和 `events` |
+| `project_sync` | `source_id`；用户主动同步加 `manual: true`；监听可传绝对 `paths` | `state` 为 `synced` 或 `waiting`；返回计数或等待原因 |
+| `project_catalog` / `project_read` | 前者带 `source_id`、后者带 `event_id` | 目录基线状态和名片，或当前原文 |
 
 <a id="mail"></a>
 
@@ -243,8 +277,9 @@ AI agent 会话（引用型）见 [AI 会话连接器](agent-transcripts.md)，�
 | 桌面账本、资料库镜像 | `candid-store/src/desktop.rs`、`livesync.rs`、`migration.rs` | `candid-store/tests/migration.rs`、`desktop_mapping.rs` |
 | AI agent 会话 | 见 [AI 会话连接器](agent-transcripts.md#code) | |
 | 本地通道 | `candid-service/src/local.rs` | `candid-service/tests/lifecycle.rs`、`local.rs` |
-| 日历、提醒事项（Swift） | `apps/macos/Sources/TimelineConnectors/` | `apps/macos/Tests/TimelineConnectorsTests/` |
+| 日历、提醒事项（Swift） | `apps/macos/Sources/TimelineConnectors/`、`Candid/System/CalendarTimelineImporter.swift`、`CalendarTimelineSync.swift` | `apps/macos/Tests/TimelineConnectorsTests/`、`DesktopSessionTests/CalendarTimelineSyncTests.swift` |
 | 桌面采集投递与连接页（Swift） | `apps/macos/Sources/DesktopCore/DesktopDelivery.swift`、`CandidClient/IngestTypes.swift`、`Candid/ConnectorsModel.swift` | `apps/macos/Tests/DesktopCoreTests/`、`ConnectorsModelTests.swift` |
+| 项目文件夹 | `core/crates/candid-connectors/src/project/`、`apps/macos/Sources/Candid/System/ProjectFolderWatcher.swift` | `core/crates/candid-service/tests/lifecycle.rs` |
 
 <a id="open"></a>
 
@@ -255,7 +290,8 @@ AI agent 会话（引用型）见 [AI 会话连接器](agent-transcripts.md)，�
 | 统一的连接器接口 | 未实现 | 规格是每个连接器五个能力；代码里 Rust 是按 `kind` 分发的函数，Swift 日历连接器有 `Connector` 协议，agent 会话与桌面采集各走各的（见[代码里的实际形态](#shape)）。第三方连接器要写之前需要补齐 |
 | 入库协议与本地通道的契约快照 | 未实现 | `IngestBatch` 与 `/local/ingest`、`/local/connectors` 没有快照，见[契约清单](../contracts/README.md) |
 | `backfill(range)` 可中断续跑 | 未实现 | Rust 侧只有 `backfill_days` 限定首次范围 |
-| 日历与提醒事项接入 App | 未验证 | Swift 连接器与测试齐全，但 App 源码里没找到调用同步的地方；源头被改的日程按修订还是冲突处理未定 |
+| 日历与提醒事项实机验收 | 未验证 | 入库已通过合成端到端测试；已授权的 EventKit 只读验收见[待办](../roadmap.md#calendar-acceptance) |
+| 系统日历与提醒事项的修改和删除 | 待定 | 目前同一来源键的改动进冲突区；暂未同步删除，见[待办](../roadmap.md#calendar-mutations) |
 | 浏览器历史导入 | 设计中 | 授权、撤销、试算已实现，导入被关闭；何时打开未定 |
 | 邮件：真实邮箱只读试运行 | 未验证 | 只用合成样例和本机假 IMAP 服务验证；Mail.app 版本只认 `V10` |
 | 邮件：Thunderbird 适配器、MailKit 扩展、OAuth 登录；IMAP 与附件现读 | 未实现 | 见适配器表；`mail_body`、`relevel` 仅 `mail.apple` |
@@ -267,6 +303,7 @@ AI agent 会话（引用型）见 [AI 会话连接器](agent-transcripts.md)，�
 | 连续打字合并：阈值调优；查询与界面层折叠；旧账本数据未合并 | 设计中 | 阈值由评估集调整 |
 | 手机、即时消息、笔记、工作服务连接器 | 未实现 | 清单第 7 至 10 行 |
 | `SOURCE_KINDS` 里无连接器代码的种类（`mail.gmail`、`mcp.remote`、`manual` 等） | 未验证 | |
+| 项目文件夹设置入口 | 未实现 | 由设置改造接线 |
 
 <a id="provenance"></a>
 

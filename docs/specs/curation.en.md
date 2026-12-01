@@ -102,7 +102,7 @@ Goal: get a clean excerpt for each window out of many screenshots, with senders 
 | Has OCR, chat app (「微信」 WeChat, WeChat, QQ) | There are new lines, or the thumbnail changed by at least 4% |
 | No OCR | At least 1.5% of thumbnail cells changed |
 
-A "meaningful line" has at least 2 characters after extra whitespace is removed, and is not made up only of digits, colons, slashes, dashes and dots (a time or a bare number has no content). For WeChat, only the message area is compared (its left edge and the top of the input box are derived from the OCR coordinates). Apps already covered by accessibility excerpts (section 3) have their screenshots skipped. Unchanged UI text, a one-line scroll, and repeated identical screens do not trigger. Jobs over the daily call limit stay in the queue and expire after one day. Frames are not dropped here.
+A "meaningful line" has at least 2 characters after extra whitespace is removed, and is not made up only of digits, colons, slashes, dashes and dots (a time or a bare number has no content). For WeChat, only the message area is compared (its left edge and the top of the input box are derived from the OCR coordinates). Apps already covered by accessibility excerpts (section 3) have their screenshots skipped. Unchanged UI text, a one-line scroll, and repeated identical screens do not trigger. Jobs over the daily call limit stay queued and resume when the allowance renews.
 
 ### 4.2 Model calls
 

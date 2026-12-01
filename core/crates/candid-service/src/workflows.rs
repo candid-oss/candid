@@ -127,8 +127,7 @@ fn execute_http(r: &Value) -> Result<(Value, Value), String> {
         let mut messages=r.get("messages").filter(|v|!v.is_null()).cloned().unwrap_or(json!([{"role":"system","content":r["prompt"]},{"role":"user","content":r["content"]}]));
         // Each step states what its answer needs (`max_tokens`); a role limit only lowers it. A fixed 1024 default
         // cut multi-frame chat JSON short, and a thinking model spends part of the budget before it answers.
-        let step_cap = r["max_tokens"].as_u64().unwrap_or(1024).min(4096);
-        let cap = r["assignment"]["limits_json"]["max_output_tokens"].as_u64().map_or(step_cap, |n| n.min(step_cap));
+        let cap = candid_store::TimelineStore::workflow_output_cap(r);
         let mut body = json!({"model":r["assignment"]["model"]["model_id"],"messages":messages,"max_tokens":cap,"temperature":r["temperature"].as_f64().unwrap_or(0.0)});
         if anthropic {
             let mut systems = Vec::new();
@@ -175,7 +174,12 @@ fn execute_http(r: &Value) -> Result<(Value, Value), String> {
     }
     let response = req
         .send()
-        .map_err(|e| if e.is_timeout() { "timeout" } else { "offline" })?;
+        .map_err(|e| {
+            if e.is_connect() && !e.is_timeout() { "offline" }
+            else if e.is_timeout() { "timeout" }
+            else if e.is_builder() { "invalid_model_request" }
+            else { "transport" }
+        })?;
     if !response.status().is_success() {
         return Err(format!("http_{}", response.status().as_u16()));
     }
@@ -208,7 +212,6 @@ fn execute_http(r: &Value) -> Result<(Value, Value), String> {
         Ok((json!(text), v["usage"].clone()))
     }
 }
-/// A timeout or interrupted attempt is never automatically sent again: charging may already have occurred.
 /// One full pass without any gating: voice cleanup, every scan, then at most one job. Tests drive the worker with it;
 /// the service runs [`crate::background::Background`], which only runs what changed or came due.
 pub fn tick(store: &SharedStore, on_start: &dyn Fn()) {
@@ -232,8 +235,11 @@ pub fn tick(store: &SharedStore, on_start: &dyn Fn()) {
 pub(crate) struct QueueOutcome {
     /// A job was claimed and run (its result is stored).
     pub ran: bool,
-    /// Some kind hit its daily limit or budget: it waits for the next local day.
+    /// Some kind hit its daily limit or budget: it waits for the next UTC day.
     pub budget_blocked: bool,
+    /// The global amount limit uses the library's local day.
+    pub global_budget_blocked: bool,
+    pub next_retry_ms: Option<i64>,
 }
 
 /// Prepares due jobs in priority order and runs the first runnable one. The caller holds the background lane.
@@ -255,15 +261,14 @@ pub(crate) fn run_queue(store: &SharedStore, on_start: &dyn Fn()) -> QueueOutcom
         for (id, kind, _) in queue {
             let kind = kind.as_str();
             if blocked.contains(kind) {
+                let _ = s.workflow_wait(&id, "waiting_feature_budget");
                 continue;
             }
             let Ok(j) = s.job_command(&json!({"action":"get","id":id})) else { continue };
             let j = &j;
             if j["state"] == "running" {
-                if j["lease_until_ms"].as_i64().unwrap_or(i64::MAX)
-                    <= chrono::Utc::now().timestamp_millis()
-                {
-                    let _ = s.job_command(&json!({"action":"cancel","id":j["id"]}));
+                if j["lease_until_ms"].as_i64().unwrap_or(i64::MAX) <= s.clock.now_ms() {
+                    let _ = s.workflow_invalidate(&id, "interrupted_unknown_charge");
                 }
                 continue;
             }
@@ -271,7 +276,10 @@ pub(crate) fn run_queue(store: &SharedStore, on_start: &dyn Fn()) -> QueueOutcom
                 continue;
             }
             // Check route/permissions before claiming. Waiting remains explicitly queued with a reason.
-            match s.workflow_prepare(j) {
+            match s.workflow_prepare(j).and_then(|r| {
+                s.workflow_spending_check(&r)?;
+                Ok(r)
+            }) {
                 Ok(r) => {
                     // Results that append in order (a chat window's frames, a conversation's items) wait while a job
                     // for the same window or conversation is still running elsewhere.
@@ -292,6 +300,12 @@ pub(crate) fn run_queue(store: &SharedStore, on_start: &dyn Fn()) -> QueueOutcom
                             continue;
                         }
                     }
+                    let retry = s.workflow_route_retry(&r["provider"]).unwrap_or_default();
+                    if let Some(until) = retry["until_ms"].as_i64().filter(|until| *until > s.clock.now_ms()) {
+                        let _ = s.workflow_wait(&id, retry["reason"].as_str().unwrap_or("waiting_model_offline"));
+                        outcome.next_retry_ms = Some(outcome.next_retry_ms.map_or(until, |other| other.min(until)));
+                        continue;
+                    }
                     let claimed=match s.job_command(&json!({"action":"claim","id":j["id"],"kind":kind,"owner":"fixed-workflow/1","lease_ms":180000})){Ok(v)if !v.is_null()=>v,_=>continue};
                     let mut r = if claimed["id"] == j["id"] {
                         r
@@ -301,13 +315,19 @@ pub(crate) fn run_queue(store: &SharedStore, on_start: &dyn Fn()) -> QueueOutcom
                             Err(_) => continue,
                         }
                     };
+                    if retry.is_object() {
+                        let _ = s.workflow_probe_route(&r["provider"], claimed["lease_until_ms"].as_i64().unwrap(), retry);
+                        r["retry_probe"] = json!(true);
+                    }
                     r["job"] = claimed;
                     prepared = Some(r);
                     break;
                 }
                 Err(e) => {
                     let reason = e.message();
-                    if reason.contains("budget") {
+                    if reason.contains("waiting_global_budget") {
+                        outcome.global_budget_blocked = true;
+                    } else if reason.contains("waiting_budget") || reason.contains("waiting_feature_budget") {
                         outcome.budget_blocked = true;
                     }
                     if reason.contains("waiting_feature_budget") {
@@ -319,9 +339,14 @@ pub(crate) fn run_queue(store: &SharedStore, on_start: &dyn Fn()) -> QueueOutcom
                             j["id"].as_str().unwrap_or(""),
                             reason.split('：').next_back().unwrap_or(&reason),
                         );
+                    } else if matches!(e, candid_store::TimelineError::Database(_) | candid_store::TimelineError::Io(_)) {
+                        log_waiting(kind, "waiting_store");
+                        let _ = s.workflow_wait(&id, "waiting_store");
+                        let deadline = s.clock.now_ms() + candid_store::background::RETRY_FAILED_MS;
+                        outcome.next_retry_ms = Some(outcome.next_retry_ms.map_or(deadline, |other| other.min(deadline)));
                     } else {
                         eprintln!("任务：{kind} 作废 {}", code_only(&reason));
-                        let _ = s.workflow_invalidate(j["id"].as_str().unwrap_or(""), &reason);
+                        let _ = s.workflow_invalidate(&id, &reason);
                     }
                 }
             }
@@ -333,7 +358,7 @@ pub(crate) fn run_queue(store: &SharedStore, on_start: &dyn Fn()) -> QueueOutcom
     if runs_remote(&r) {
         spawn_remote(store, r, on_start);
     } else {
-        run_job(store, r, on_start);
+        run_job(store, r, on_start, || {});
     }
     outcome
 }
@@ -408,17 +433,16 @@ fn spawn_remote(store: &SharedStore, r: Value, on_start: &dyn Fn()) {
     let slot = Slot(key);
     let (thread_store, job) = (store.clone(), r.clone());
     let spawned = std::thread::Builder::new().name("candid-remote-job".into()).spawn(move || {
-        let _slot = slot;
         crate::scheduling::background();
-        run_job(&thread_store, job, &|| {});
+        run_job(&thread_store, job, &|| {}, || drop(slot));
     });
     if spawned.is_err() {
         // No thread: run it here, like a local job (the slot was released with the closure).
-        run_job(store, r, &|| {});
+        run_job(store, r, &|| {}, || {});
     }
 }
 
-fn run_job(store: &SharedStore, r: Value, on_start: &dyn Fn()) {
+fn run_job(store: &SharedStore, r: Value, on_start: &dyn Fn(), release_slot: impl FnOnce()) {
     on_start();
     let started = Instant::now();
     // The ledger: this thread's CPU while the job runs, plus what the voice service reports for itself.
@@ -449,14 +473,31 @@ fn run_job(store: &SharedStore, r: Value, on_start: &dyn Fn()) {
     if let Some(code) = error {
         if recording {if let Some(refs)=unused_refs {let _=s.discard_recording_speaker_refs(&refs);}}
         let _ = s.screen_request_rejected(&r, &code);
-        let attempt = job["attempt"].as_u64().unwrap_or(0);
-        // Speaker reconciliation reports "voice service busy/offline" in words rather than the shared codes.
-        let transient = if recording && (code.contains("离线")||code.contains("正在处理")||code.contains("声纹服务未完成")) { "offline" } else { code.as_str() };
-        match crate::retry::retry_delay_ms(attempt, transient) {
-            Some(delay) => {eprintln!("任务：{kind} 失败 {}（第 {} 次，{}s 后重试）{ms}ms", code_only(&code), attempt + 1, delay / 1000);let _=s.job_command(&json!({"action":"retry","id":job["id"],"owner":job["owner"],"attempt":job["attempt"],"delay_ms":delay,"error_code":transient}));}
-            None => {eprintln!("任务：{kind} 失败 {}（第 {} 次，不再重试）{ms}ms", code_only(&code), attempt + 1);let _=s.job_command(&json!({"action":"finish","id":job["id"],"owner":job["owner"],"attempt":job["attempt"],"error_code":code}));}
+        // Speaker reconciliation reports the service's state in words.
+        let code_value = code.split('：').next_back().unwrap_or(&code);
+        let transport = if recording && (code.contains("离线") || code.contains("正在处理") || code.contains("声纹服务未完成")) {
+            "offline"
+        } else {
+            code_value
+        };
+        let route_wait = crate::retry::waiting_reason(transport);
+        if let Some(reason) = route_wait {
+            let _ = s.workflow_route_failed(&r["provider"], reason, r["retry_probe"] == true);
+        } else if r["retry_probe"] == true {
+            let _ = s.workflow_route_recovered(&r["provider"]);
         }
+        if let Some(reason) = route_wait.or_else(|| code_value.starts_with("waiting_").then_some(code_value)) {
+            log_waiting(kind, reason);
+            let _ = s.job_command(&json!({"action":"retry","id":job["id"],"owner":job["owner"],"attempt":job["attempt"],"error_code":reason}));
+        } else {
+            eprintln!("任务：{kind} 失败 {} {ms}ms", code_only(&code));
+            let _ = s.job_command(&json!({"action":"finish","id":job["id"],"owner":job["owner"],"attempt":job["attempt"],"error_code":code}));
+        }
+    } else if r["retry_probe"] == true {
+        let _ = s.workflow_route_recovered(&r["provider"]);
     }
+    // The job writes wake the queue. Make the remote slot available before it can reacquire the store.
+    release_slot();
 }
 
 thread_local! {
@@ -534,8 +575,9 @@ pub fn complete(store: &SharedStore, v: &Value) -> Result<Value, String> {
     };
     match execute(&r) {
         Ok((output, usage)) => {
-            lock(store)
-                .workflow_call_finish(&call, "ok", None, &usage)
+            let s = lock(store);
+            let _ = s.workflow_route_recovered(&r["provider"]);
+            s.workflow_call_finish(&call, "ok", None, &usage)
                 .map_err(|e| e.message())?;
             Ok(json!({"text":output,"usage":usage,"call_id":call}))
         }
@@ -560,6 +602,7 @@ fn call_once(store: &SharedStore, r: &Value) -> Result<Value, String> {
         Ok((output, usage)) => {
             if r["speech"] == true { note_voice_cpu(&output); note_voice_cpu(&usage); }
             let s = lock(store);
+            let _ = s.workflow_route_recovered(&r["provider"]);
             let allowed = s.workflow_reply_allowed(r).is_ok();
             s.workflow_call_finish(
                 &call,

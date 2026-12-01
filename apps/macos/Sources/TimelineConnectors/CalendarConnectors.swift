@@ -2,15 +2,15 @@ import Foundation
 import CryptoKit
 
 public struct CalendarConnectorOptions: Sendable {
-    /// Secret salt for attendee e-mail hashes. Required: an unsalted hash of an address is reversible by guessing.
-    public var emailSalt: Data
+    /// Secret salt for attendee e-mail hashes. With no salt, omit addresses entirely.
+    public var emailSalt: Data?
     public var policy: ConnectorPolicy
     public var storeNotes = false
     public var pastWindowDays = 30
     public var futureWindowDays = 90
     public var timeZone: TimeZone = .current
     public var now: @Sendable () -> Date = { Date() }
-    public init(emailSalt: Data, policy: ConnectorPolicy = CalendarConnector.defaultPolicy) {
+    public init(emailSalt: Data? = nil, policy: ConnectorPolicy = CalendarConnector.defaultPolicy) {
         self.emailSalt = emailSalt; self.policy = policy
     }
 }
@@ -169,7 +169,9 @@ public final class CalendarConnector: EventKitBackedConnector, @unchecked Sendab
         let attendees: [JSONValue] = r.attendees.map { a in
             var o: [String: JSONValue] = [:]
             if let n = a.name, !n.isEmpty { o["name"] = .string(n) }
-            if let m = a.email, !m.isEmpty { o["email_hash"] = .string(emailHash(m, salt: options.emailSalt)) }
+            if let salt = options.emailSalt, !salt.isEmpty, let m = a.email, !m.isEmpty {
+                o["email_hash"] = .string(emailHash(m, salt: salt))
+            }
             return .object(o)
         }
         var p: [String: JSONValue] = [

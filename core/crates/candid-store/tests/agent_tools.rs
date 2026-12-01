@@ -167,7 +167,7 @@ fn the_agent_client_rotates_its_token_and_respects_revocation() {
     w.store.revoke_client("agent-x").unwrap();
     assert_eq!(w.store.attach_agent_client("agent-x", "Agent", &scope).unwrap_err().code(), "client_revoked");
     // Model calls are logged as the agent's.
-    let call = w.store.agent_call_start("agent_chat", "run-1", "mock", "m", "on_device", 10).unwrap();
+    let call = w.store.agent_call_start("agent_chat", "run-1", &json!({"provider_id":"mock","destination":"on_device"}), &json!({"model":"m"})).unwrap();
     w.store.agent_call_finish(&call, "ok", None, &json!({"prompt_tokens": 7, "completion_tokens": 3}), Some(20)).unwrap();
     assert_eq!(w.n("SELECT COUNT(*) FROM ai_calls WHERE client='pi' AND status='ok' AND input_tokens=7 AND output_tokens=3 AND run_id='run-1'"), 1);
 }

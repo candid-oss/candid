@@ -19,6 +19,7 @@
 |---|---|---|
 | [决定流水](log.md) | 从四份旧规格和两份旧计划整理出的全部决定，以及 2026-11-26 工程整理做出的决定 | 中文 |
 | ADR-024：跨平台 Rust 核心 | 核心用 Rust 写，作为辅助进程运行；Swift 只管界面和平台能力 | [中文](024-rust-core.md) · [English](024-rust-core.en.md) |
+| ADR-025：用一份提交清单发布记忆 | SQLite 提交清单让 Markdown、派生对象与处理进度同时发布 | [中文](025-memory-publication.md) · [English](025-memory-publication.en.md) |
 
 ## 编号
 

@@ -2,7 +2,7 @@
 
 [中文](connectors.md) · **English**
 
-**Status**: Partly implemented. The ingest protocol, mail (the local 「邮件」 (Mail) app and IMAP), browser history (import turned off) and AI agent sessions are implemented. Calendar and reminders are not connected to the app. There is no unified interface.
+**Status**: Partly implemented. The ingest protocol, mail (the local 「邮件」 (Mail) app and IMAP), browser history (import turned off), AI agent sessions, system Calendar and Reminders are connected. There is no unified interface.
 
 This spec defines how data enters the timeline library: the ingest protocol (`IngestBatch`), where the two kinds of connectors belong and how they behave, the connector list, the mail connector, and source filtering. It is the interface to follow when writing a new source (including a future Windows app or phone app). It does not define curation after ingest (see [Curation](curation.en.md)), the fields of event kinds and payloads (see [Storage](storage.en.md)), or how outsiders query (see [Query interface](query.en.md)).
 
@@ -139,7 +139,7 @@ This table is the only place where the connector list is maintained. The order i
 |---|---|---|---|---|---|
 | 1 | Mac desktop (`mac.desktop`) | Desktop capture written directly (through `POST /local/ingest`); for the mirror and switch of the old ledger see [Data location and migration](../data-migration.md) | Desktop events such as screen, app and window | Keep the current per-app authorization | Implemented |
 | 2 | Library (`media.import`) | The old Hub `media_timeline` and recognition results (read-only mirror, `livesync.rs`) | `audio.recording`, `image.capture`, `speech.segment`, `image.text` | Keep blobs | Implemented |
-| 3 | System calendar and reminders (`calendar.system`, `reminders.system`) | EventKit, read-only | `calendar.event`, `reminder.item`; recurring events use a `calendar_series` thread | Keep title and time; notes are not kept by default | Partly implemented: the Swift connector and tests exist, but the app has no sync that calls it (unverified), so no data is ingested |
+| 3 | System calendar and reminders (`calendar.system`, `reminders.system`) | EventKit, read-only | `calendar.event`, `reminder.item`; recurring events use a `calendar_series` thread | Stores title, time and metadata. Omits notes and attendee email addresses. Hidden from external clients by default | Implemented (verified with synthetic samples) |
 | 4 | Mail: the local 「邮件」 (Mail) app (`mail.apple`) | The Envelope Index and `.emlx` under `~/Library/Mail/V10`, read-only; needs Full Disk Access (「完全磁盘访问」) | `mail.message`, thread `mail_thread`; for attachments only name, type and size are recorded | Body text is ingested after redaction; external clients cannot see it by default and must be granted by source ID | Implemented (verified with synthetic samples); real read-only trial run (unverified) |
 | 5 | Mail: own IMAP login (`mail.imap`) | email-lib (the pimalaya library behind himalaya); one source per account, passwords only through `secret_ref` | Same as above | Same as above; Gmail goes through app-specific passwords first | Implemented (verified with a local fake IMAP server); real accounts (unverified); OAuth not implemented |
 | 6 | Browser history (`browser.history`) | The local history databases of Safari and Chrome, copied to a private temporary directory and then read-only | `browser.visit`: URL (credentials, query string and fragment removed), title, visit time, count | Authorization, revoke and dry run (counts only) work; **no import** (`import_enabled` cannot be set to true, and sync is always skipped) | Partly implemented: import off |
@@ -147,8 +147,42 @@ This table is the only place where the connector list is maintained. The order i
 | 8 | Instant messaging | iMessage (local database, needs Full Disk Access), Feishu or Slack (open APIs); WeChat local data is encrypted, so it is not considered for now | Conversations, sender, time, text; threads formed by conversation | Group chats and direct chats authorized separately | In design |
 | 9 | Notes and selected folders | Local note directories such as Notes and Obsidian; document directories you choose | Note body text is ingested; other files record metadata only and are read by reference | Read only the chosen directories, never scan the whole disk | In design |
 | 10 | Work services | Open APIs or remote MCP of GitHub, Notion, Feishu docs and so on | Only "what you took part in" is ingested as events, and content is by reference | Each query is counted separately in audit | In design |
+| 11 | [Project folders](#project-folders) | Consented folders | `project.file_change` | Preview and consent per root | Core and watcher implemented; settings pending |
 
-AI agent sessions (reference connector) are described in [AI session connectors](agent-transcripts.en.md) and are not in this table. The full registry of source kinds is `SOURCE_KINDS` in `candid-store/src/schema.rs`. Calendar entries get changed at the source. Whether new content under the same `source_key` is handled as a revision or goes into the conflict area needs a rule before connecting (to be decided).
+AI agent sessions (reference connector) are described in [AI session connectors](agent-transcripts.en.md) and are not in this table. The full registry of source kinds is `SOURCE_KINDS` in `candid-store/src/schema.rs`.
+
+<a id="calendar-sync"></a>
+
+### System Calendar and Reminders
+
+In the Mac app, turn on “Save Calendar and Reminders to Timeline” in the Desktop Capture menu. Calendar and Reminders each require their own macOS permission. The switch starts off, and the AI page uses existing system permissions for its live agenda. Turning off sync keeps the records already imported.
+
+Calendar sync covers a rolling window from 90 days ago through the next 90 days. Reminders sync includes open reminders and completed reminders whose first available date (due, completion, or creation, in that order) falls in the window. The sync honors the calendar and list IDs excluded on the AI page. Calendar metadata includes attendee display names and location. Enabling sync, connecting to the core, EventKit changes, a new calendar day and permission changes detected on app activation trigger sync. The core's power gate applies to this light background work. “Sync Now” triggers a manual run.
+
+When content changes under the same source key, the core records a conflict and keeps the original entry under the general ingest rules. An item missing from the window alone does not cause a deletion. The batch commits the cursor and data in the same transaction, and the app reuses committed cursors during the current session. After the app restarts, it scans the window and the core deduplicates by source key.
+
+<a id="project-folders"></a>
+
+### Project folders
+
+Each `project.folder` source authorizes one directory. The Rust core reads and ingests, and macOS watches the authorized roots with FSEvents. Git, project manifests and README files in direct children of the selected directory identify project roots.
+
+- **Inventory** stores relative names and modification times. Hidden files, system and cache folders, dependencies and build outputs, environment files, keys, password vaults, photo libraries, symbolic links, hard links and nested mounts are skipped. Use `exclude` to add relative paths.
+- **Project cards** use up to 24 files per project, keeping a title, brief opening or allowlisted config fields. Git reads the in-scope HEAD reflog and keeps up to 12 local commit entries matching the email from `git_email` or repository-local `[user].email`. Binary documents contribute names and times. External Git directories and linked-worktree histories are skipped.
+- **File changes**. The first scan establishes a baseline. The ingest protocol records subsequent changes and newly seen files as `project.file_change`. Cards and inventory live in the source cursor. Full text stays at its original location, outside the library and models. The event signals an observed change with `unknown` authorship.
+- **Live reads** take a timeline event ID and open the current UTF-8 file, up to 1 MiB. Reads recheck current consent, root identity and the relative path. Revoking stops reads and can erase the source's events and cursor.
+- Consent changes, reconnections and dropped FSEvents trigger catch-up. Ordinary changes scan the reported paths. Automatic scans run under the light-work power gate and record CPU time.
+
+These actions use the private Unix socket's `POST /local/connectors` endpoint. The app lifecycle starts the watcher and restores it on reconnect.
+
+| Action | Request fields | Result |
+|---|---|---|
+| `dry_run` | `kind: "project.folder"`, `config: {path, exclude?, git_email?}` | `result` has `projects`, `documents`, `files` and `confirmation`. Registers nothing |
+| `authorize` | Same `kind` and `config`, plus `confirmation` and optional `display_name` | `source_id`. The receipt is valid once in the current core process |
+| `update` | `source_id`, new `config` and corresponding `confirmation` | Updates exclusions or Git email. A different root requires separate authorization |
+| `list` / `revoke` | List takes no extra fields. Revoke takes `source_id` and optional `delete_stored: true` | Filter by `kind` and display `status`, `last_error` and `events` |
+| `project_sync` | `source_id`; `manual: true` for a user action; absolute `paths` from the watcher | `state` is `synced` or `waiting`, with counts or a waiting reason |
+| `project_catalog` / `project_read` | `source_id` for catalog, `event_id` for read | Inventory readiness and project cards, or current file contents |
 
 <a id="mail"></a>
 
@@ -243,8 +277,9 @@ The level and the matched rule are recorded in the event payload: `level`, `leve
 | Desktop ledger, library mirror | `candid-store/src/desktop.rs`, `livesync.rs`, `migration.rs` | `candid-store/tests/migration.rs`, `desktop_mapping.rs` |
 | AI agent sessions | See [AI session connectors](agent-transcripts.en.md#code) | |
 | Local channel | `candid-service/src/local.rs` | `candid-service/tests/lifecycle.rs`, `local.rs` |
-| Calendar, reminders (Swift) | `apps/macos/Sources/TimelineConnectors/` | `apps/macos/Tests/TimelineConnectorsTests/` |
+| Calendar and Reminders (Swift) | `apps/macos/Sources/TimelineConnectors/`, `Candid/System/CalendarTimelineImporter.swift`, `CalendarTimelineSync.swift` | `apps/macos/Tests/TimelineConnectorsTests/`, `DesktopSessionTests/CalendarTimelineSyncTests.swift` |
 | Desktop capture delivery and connection page (Swift) | `apps/macos/Sources/DesktopCore/DesktopDelivery.swift`, `CandidClient/IngestTypes.swift`, `Candid/ConnectorsModel.swift` | `apps/macos/Tests/DesktopCoreTests/`, `ConnectorsModelTests.swift` |
+| Project folders | `core/crates/candid-connectors/src/project/`, `apps/macos/Sources/Candid/System/ProjectFolderWatcher.swift` | `core/crates/candid-service/tests/lifecycle.rs` |
 
 <a id="open"></a>
 
@@ -255,7 +290,8 @@ The level and the matched rule are recorded in the event payload: `level`, `leve
 | Unified connector interface | Not implemented | The spec has five abilities per connector. In code, Rust uses functions dispatched by `kind`, the Swift calendar connector has a `Connector` protocol, and agent sessions and desktop capture each go their own way (see [How it looks in code](#shape)). It needs to be completed before any third-party connector is written |
 | Contract snapshots for the ingest protocol and the local channel | Not implemented | `IngestBatch`, `/local/ingest` and `/local/connectors` have no snapshots, see the [contract index](../contracts/README.md) |
 | Interruptible and resumable `backfill(range)` | Not implemented | On the Rust side only `backfill_days` limits the first range |
-| Calendar and reminders connected to the app | Unverified | The Swift connector and tests are complete, but no place in the app source that calls sync was found. Whether a schedule changed at the source is handled as a revision or a conflict is undecided |
+| Calendar and Reminders on-device acceptance | Unverified | Ingest is covered by a synthetic end-to-end test. See [Roadmap](../roadmap.md#calendar-acceptance) for an authorized, read-only EventKit trial |
+| Edits and deletions in Calendar and Reminders | Undecided | Edits under the same source key are recorded as conflicts. Deletions do not sync yet. See [Roadmap](../roadmap.md#calendar-mutations) |
 | Browser history import | In design | Authorization, revoke and dry run are implemented, and import is turned off. When to turn it on is undecided |
 | Mail: real mailbox read-only trial run | Unverified | Verified only with synthetic samples and a local fake IMAP server. Mail.app is accepted only as `V10` |
 | Mail: Thunderbird adapter, MailKit extension, OAuth login; live read for IMAP and attachments | Not implemented | See the adapter table. `mail_body` and `relevel` are only for `mail.apple` |
@@ -267,6 +303,7 @@ The level and the matched rule are recorded in the event payload: `level`, `leve
 | Typing merge: threshold tuning; folding in the query and app layers; old ledger data not merged | In design | Thresholds are tuned with an evaluation set |
 | Phone, instant messaging, notes and work-service connectors | Not implemented | Rows 7 to 10 of the list |
 | Kinds in `SOURCE_KINDS` that have no connector code (`mail.gmail`, `mcp.remote`, `manual`, etc.) | Unverified | |
+| Project folder settings entry | Not implemented | Settings integration supplies the entry |
 
 <a id="provenance"></a>
 

@@ -132,6 +132,7 @@ pub mod json_blobs;
 
 mod media_projection;
 
+mod model_budget;
 pub mod workflows;
 mod feature_settings;
 pub use feature_settings::is_loopback;

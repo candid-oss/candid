@@ -92,16 +92,45 @@ impl TimelineStore {
             }
             _ => self.db.execute(&format!("UPDATE jobs SET error_code=NULL WHERE state='queued' AND {held}"), &[])?,
         }
-        // Screenshots are read in the order they were taken: a backlog is queued in one scan (same created_ms), and
-        // chat merging appends after what the conversation already holds, so an out-of-order frame scrambles times.
-        let sql = format!("SELECT job_id,kind,feature,CASE WHEN kind='screen.excerpt' THEN COALESCE((SELECT COALESCE(e.start_ms,e.ingested_ms) FROM events e WHERE e.event_id=jobs.input_ref),created_ms) ELSE created_ms END FROM jobs INDEXED BY jobs_pending WHERE state IN ('queued','running') AND ((state='queued' AND (next_run_ms IS NULL OR next_run_ms<=?)) OR (state='running' AND lease_until_ms<=?)) AND {kinds} {}", if skip.is_empty() { String::new() } else { format!("AND (state='running' OR (1 {skip}))") });
-        let mut rows = self.db.query(&sql, &[int(now), int(now)], |r| (r.text(0), r.text(1), r.opt_text(2), r.int(3)))?;
-        rows.sort_by(|a, b| (crate::job_priority::job_priority(&a.1), a.3, &a.0).cmp(&(crate::job_priority::job_priority(&b.1), b.3, &b.0)));
-        Ok(rows.into_iter().map(|(id, kind, feature, _)| (id, kind, feature)).collect())
+        let sql = format!("SELECT job_id,j.kind,feature,
+                COALESCE(
+                  CASE j.kind
+                    WHEN 'screen.excerpt' THEN COALESCE(e.start_ms,e.ingested_ms)
+                    WHEN 'screen.summarize' THEN (SELECT end_ms FROM episodes WHERE episode_id=j.input_ref ORDER BY rev DESC LIMIT 1)
+                    WHEN 'items.extract' THEN (SELECT last_ms FROM conversations WHERE conversation_id=j.input_ref)
+                    ELSE COALESCE((SELECT COALESCE(end_ms,start_ms) FROM events WHERE event_id=j.input_ref),
+                       (SELECT COALESCE(end_ms,start_ms) FROM events WHERE source_key='media:'||j.input_ref
+                        AND kind IN ('audio.recording','image.capture') ORDER BY ingest_seq LIMIT 1))
+                  END,created_ms),
+                CASE WHEN e.event_id IS NOT NULL THEN COALESCE(e.app_name,'')||char(1)||COALESCE(e.title,'') END,
+                COALESCE(e.start_ms,e.ingested_ms,j.created_ms)
+             FROM jobs j INDEXED BY jobs_pending
+             LEFT JOIN (SELECT event_id,start_ms,ingested_ms,app_name,title FROM events) e
+               ON j.kind='screen.excerpt' AND e.event_id=j.input_ref
+             WHERE state IN ('queued','running') AND ((state='queued' AND (next_run_ms IS NULL OR next_run_ms<=?))
+               OR (state='running' AND lease_until_ms<=?)) AND {kinds} {}",
+             if skip.is_empty() { String::new() } else { format!("AND (state='running' OR (1 {skip}))") });
+        let rows = self.db.query(&sql, &[int(now), int(now)], |r| (r.text(0), r.text(1), r.opt_text(2), r.int(3), r.opt_text(4), r.int(5)))?;
+        let today = self.clock.zone.local(now).date();
+        let from = self.clock.zone.day_start(today);
+        let to = self.next_local_midnight();
+        let today_input = |at| (from..to).contains(&at);
+        // A window with work today can go first, but its earlier frames must be appended before today's frames.
+        let today_windows: std::collections::HashSet<_> = rows.iter()
+            .filter(|row| today_input(row.3)).filter_map(|row| row.4.clone()).collect();
+        let mut rows = rows;
+        rows.sort_by(|a, b| {
+            let rank = |row: &(String, String, Option<String>, i64, Option<String>, i64)| (
+                !(today_input(row.3) || row.4.as_ref().is_some_and(|window| today_windows.contains(window))),
+                crate::job_priority::job_priority(&row.1), row.5,
+            );
+            rank(a).cmp(&rank(b)).then_with(|| a.0.cmp(&b.0))
+        });
+        Ok(rows.into_iter().map(|(id, kind, feature, _, _, _)| (id, kind, feature)).collect())
     }
 
-    /// Abandons queued jobs that waited past their kind's useful age (for example screenshots stuck behind a
-    /// daily limit for more than a day). The reason stays on the job as `expired`. Returns how many.
+    /// Abandons queued jobs only for kinds with an explicit useful-age policy.
+    /// The reason stays on the job as `expired`. Returns how many.
     pub fn expire_stale_jobs(&self) -> Result<usize> {
         let now = self.clock.now_ms();
         let mut n = 0;

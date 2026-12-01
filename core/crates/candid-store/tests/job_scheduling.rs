@@ -49,7 +49,7 @@ fn unknown_kinds_are_not_background_work() {
 }
 
 #[test]
-fn excerpts_older_than_a_day_are_abandoned_with_a_reason() {
+fn delayed_excerpts_stay_queued_past_a_day() {
     let (fx, now) = clocked("sched-expire");
     let s = &fx.store;
     let old = enqueue(s, "screen.excerpt", "old");
@@ -58,12 +58,15 @@ fn excerpts_older_than_a_day_are_abandoned_with_a_reason() {
     let fresh = enqueue(s, "screen.excerpt", "fresh");
     assert_eq!(s.expire_stale_jobs().unwrap(), 0);
     now.fetch_add(2 * 3_600_000, Ordering::Relaxed);
-    assert_eq!(s.expire_stale_jobs().unwrap(), 1);
+    assert_eq!(s.expire_stale_jobs().unwrap(), 0);
     let get = |j: &Value| s.job_command(&json!({"action":"get","id":j["id"]})).unwrap();
-    assert_eq!(get(&old)["state"], "cancelled");
-    assert_eq!(get(&old)["error_code"], "expired");
+    assert_eq!(get(&old)["state"], "queued");
+    assert!(get(&old)["error_code"].is_null());
     assert_eq!(get(&fresh)["state"], "queued");
-    assert_eq!(get(&title)["state"], "queued", "only kinds with an age limit expire");
+    assert_eq!(get(&title)["state"], "queued");
+    let next = s.pending_job_queue().unwrap();
+    assert_eq!(next[0].0, fresh["id"], "today's evidence goes before yesterday's backlog");
+    assert_eq!(next[1].0, old["id"]);
 }
 
 #[test]

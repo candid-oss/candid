@@ -85,8 +85,19 @@ impl TimelineStore {
         if !kind.starts_with("app.") || crate::job_priority::class_of(kind).is_none() || subject.is_empty() {
             return Err(crate::TimelineError::InvalidInput("未登记的 App 后台作业".into()));
         }
+        self.finished_work_account(kind, subject, "app/1", cpu_ms, wall_ms)
+    }
+
+    pub fn connector_work_account(&self, kind: &str, subject: &str, cpu_ms: i64, wall_ms: i64) -> Result<()> {
+        if crate::job_priority::class_of(kind).is_none_or(|c| c.runner != crate::job_priority::Runner::Connector) || subject.is_empty() {
+            return Err(crate::TimelineError::InvalidInput("未登记的连接器后台作业".into()));
+        }
+        self.finished_work_account(kind, subject, "connector/1", cpu_ms, wall_ms)
+    }
+
+    fn finished_work_account(&self, kind: &str, subject: &str, version: &str, cpu_ms: i64, wall_ms: i64) -> Result<()> {
         let power = self.power_state_now()?;
-        let id = self.enqueue_job(kind, subject, "app/1", None, None)?;
+        let id = self.enqueue_job(kind, subject, version, None, None)?;
         let now = self.clock.now_ms();
         self.db.execute("UPDATE jobs SET state='done',attempts=attempts+1,updated_ms=? WHERE job_id=?", &[int(now), crate::db::text(&id)])?;
         self.job_account(&id, cpu_ms, wall_ms, power)

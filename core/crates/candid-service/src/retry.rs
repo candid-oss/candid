@@ -4,16 +4,16 @@
 //! JSON is left to the caller, which can ask once more with [`json_repair_messages`].
 use serde_json::{json, Value};
 
-/// Backoff before retry number `attempt` (1 = after the first failed attempt): 30 s, 2 min, 10 min.
-pub const RETRY_DELAYS_MS: [i64; 3] = [30_000, 120_000, 600_000];
-
-/// Delay before the next try, or `None` when the error is not transient or retries are used up.
-/// `attempt` is the job's claim count, so the first run is attempt 1.
-pub fn retry_delay_ms(attempt: u64, error_code: &str) -> Option<i64> {
-    if !matches!(error_code, "timeout" | "offline") {
-        return None;
+/// Transport interruptions and temporary service responses leave work queued.
+pub fn waiting_reason(code: &str) -> Option<&'static str> {
+    match code {
+        "offline" | "transport" | "response_read" => Some("waiting_model_offline"),
+        "timeout" | "http_408" | "http_504" => Some("waiting_model_timeout"),
+        "http_429" => Some("waiting_model_rate_limit"),
+        _ if code.strip_prefix("http_").and_then(|n| n.parse::<u16>().ok())
+            .is_some_and(|n| (500..600).contains(&n)) => Some("waiting_model_unavailable"),
+        _ => None,
     }
-    RETRY_DELAYS_MS.get(attempt.checked_sub(1)? as usize).copied()
 }
 
 /// The JSON object or array inside a model reply, tolerating a code fence or chatter around it.
@@ -41,13 +41,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn backoff_is_30s_2min_10min_then_gives_up() {
-        assert_eq!(retry_delay_ms(1, "timeout"), Some(30_000));
-        assert_eq!(retry_delay_ms(2, "offline"), Some(120_000));
-        assert_eq!(retry_delay_ms(3, "timeout"), Some(600_000));
-        assert_eq!(retry_delay_ms(4, "timeout"), None);
-        assert_eq!(retry_delay_ms(0, "timeout"), None);
-        assert_eq!(retry_delay_ms(1, "http_400"), None);
+    fn transport_interruptions_wait_but_bad_requests_fail() {
+        assert_eq!(waiting_reason("timeout"), Some("waiting_model_timeout"));
+        assert_eq!(waiting_reason("offline"), Some("waiting_model_offline"));
+        assert_eq!(waiting_reason("http_429"), Some("waiting_model_rate_limit"));
+        assert_eq!(waiting_reason("http_503"), Some("waiting_model_unavailable"));
+        assert_eq!(waiting_reason("http_400"), None);
     }
 
     #[test]
