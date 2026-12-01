@@ -22,7 +22,7 @@ Candid has two kinds of AI features, plus an external interface:
 | Way | What it is | Scheduled by | Examples |
 |---|---|---|---|
 | Automatic inside the core | Fixed steps that call a role model at most once; the output is validated and then saved as a derived draft | The Rust core: scan → job queue → prepare → model → complete | Transcription, recording titles, summaries, screen excerpts, person judgment, item extraction |
-| Attached agent | [Pi](../glossary.md) runs in RPC mode managed by the app, using our skills, extension tools and guardrails; started by an AI page conversation or a skill run | The app's `SkillRunner` claims a run from the core, and the core freezes scope and budget | AI page conversation, daily review, reference and reply retrieval |
+| Attached agent | [Pi](../glossary.md) runs in RPC mode managed by the app, using our skills, extension tools and guardrails; started by a conversation on Today or a skill run | The app's `SkillRunner` claims a run from the core, and the core freezes scope and budget | Conversation on Today, daily review, reference and reply retrieval |
 | External interface | MCP and API, used by Claude Code, Codex and others, with the same tools and permissions | The external agent itself | See [Query Interface](query.en.md) |
 
 There is also "Help me write" (帮我写) (Section 8): one model call triggered by an app shortcut. It is not one of the two ways above and has no run record.
@@ -70,7 +70,7 @@ The status column is the result of a line-by-line check against the code. "Defau
 | **Attached agent** | Converse in the app and operate on content | Find, organize, change titles, mark references; writes inside this library can be undone, and actions outside the app go through proposals | Implemented |
 | | Daily review | Skill `daily-review`; scheduled hook, saved as a day-level draft; push is off by default | Implemented (automatic triggering is limited by the quality gate, Section 5.4) |
 | | Reference and reply retrieval | Skill `references-replies`; returns original text with sources and a reply draft, and does not send for you | Implemented |
-| | Ask about your day (Q&A with citations) | AI page conversation; external AI uses the same tools through the external interface | Implemented |
+| | Ask about your day (Q&A with citations) | Conversation on Today; external AI uses the same tools through the external interface | Implemented |
 | | Meeting review, project history, commitment tracking | Skills `meeting-review`, `project-history`, `commitment-tracker`, all manual | Implemented |
 | **External interface (MCP/API)** | People and project pages | Based on people and items, see [People and Items](people-items.en.md) | Implemented (`person` tool; project page unverified) |
 | | Proposal approval | For the app only; any request with a token is refused (Section 6) | Implemented |
@@ -96,7 +96,7 @@ The workflow catalog is in `core/workflows/` and is loaded with the release (com
 
 | File | Content |
 |---|---|
-| `catalog.json` (`candid-workflows/1`) | `workflows`: versioned workflow definitions; `features`: the feature catalog, registering core features and skills; the settings page, the AI page and the external interface all read it |
+| `catalog.json` (`candid-workflows/1`) | `workflows`: versioned workflow definitions; `features`: the feature catalog, registering core features and skills; the settings page and the external interface all read it |
 | `prompts.json` (`candid-prompts/1`) | Prompt templates for workflows: `title`, `summary`, `decisions`, `tags`, `screenshot`, `daily` |
 | `outputs.schema.json` (`candid-workflow-output/1`) | Output types: `draft/1` (`text` 1–16000 characters, `source_revision`, `producer`, `prompt_version`, `job_id`), `candid-voice-result/1`, and others |
 
@@ -143,7 +143,7 @@ Scheduling, cost, idempotence and recovery (queue, lease, budget, cancel, `ai_ca
 
 ## 5. Two Ways: Automatic in the Core and the Attached Agent
 
-The AI page stays in the app, where you can talk to the AI and operate on content. We do not build the agent ourselves: we attach an external Pi, with our own interface, extension and strict guardrails, and we do not use pi-agent-core to build a loop.
+Today and the floating ball are where you can talk to AI and work with content in the app. We do not build the agent ourselves: we attach an external Pi, with our own interface, extension and strict guardrails, and we do not use pi-agent-core to build a loop.
 
 The core stores the conversation history. Opening the AI page imports the old per-conversation files and retires a file after the core confirms its identity. User messages are kept long-term. After 30 days, an assistant message or a tool result is available as a compact summary and citations. The App's Pi runs keep their active sessions in memory.
 
@@ -152,7 +152,7 @@ The core stores the conversation history. Opening the AI page imports the old pe
 ### 5.1 How Pi Is Attached
 
 - Version: `@earendil-works/pi-coding-agent` 1.5.2, locked in `agents/pi-extension/package-lock.json`. Node and Pi are not bundled with the app: they are installed on demand in "Settings → Components". If the system already has Node 22.19+ it is used directly; otherwise the official Node 24.22.2 is downloaded and checked against a fixed SHA-256, and Pi is installed from the lock file. When Pi is upgraded, the parameters and isolation below must be checked again.
-- It runs in RPC mode (`--mode rpc`, a JSON-lines protocol over standard input and output) as a background process managed by the app. The chat interface is drawn by the AI page itself.
+- It runs in RPC mode (`--mode rpc`, a JSON-lines protocol over standard input and output) as a background process managed by the app. The app provides the conversation interface.
 - Start parameters (`apps/macos/Sources/Candid/PiAgent.swift`; `agents/pi-extension/test/e2e.mjs` uses the same set): `--no-builtin-tools --no-extensions -e <extension> --tools 'pv_*' --no-mcp --no-skills --no-prompt-templates --no-themes --no-context-files --no-approve --offline --system-prompt <system prompt> --provider candid --model agent_chat`. `--no-extensions` also turns off the built-in extensions; an explicit `-e` still loads.
 - Isolation: the environment gets only `HOME` and `PI_CODING_AGENT_DIR` (pointing to `pi/` under the app data directory), `PI_OFFLINE`, `PI_SKIP_VERSION_CHECK`, `PI_TELEMETRY=0`, and the core address and token for this run. It does not inherit the user's environment. The working directory is an empty directory, and project trust is always refused.
 - Model: the extension registers one provider, `candid` (OpenAI compatible), pointing to a random port and random path the extension opens on local loopback. Each request is forwarded to the core's `POST /local/pi/model`. The core sends it with the frozen `agent_chat` model and the key from the keychain, and records it in `ai_calls` (`client = pi`). Neither Pi nor the model gets the provider key. The core does not stream upstream (`stream: false`), and the extension replays the whole answer to Pi once as SSE, so text does not appear character by character. Only OpenAI-compatible (`openai-chat`) and Ollama interfaces are connected now. A cloud model needs remote use to be allowed for this run.
@@ -232,16 +232,16 @@ A skill run with a non-manual trigger must meet all of these: the skill is enabl
 | Summary spot-check | checks > 0 and fabrication errors = 0 |
 | Each point can be clicked back to its source | `grounded = true` |
 
-The evaluation set itself is in [Curated Layer](curation.en.md). The AI page conversation can be used as soon as it is connected, and every answer carries citations. Until the gate is met, skills started by hooks can only be run manually.
+The evaluation set itself is in [Curated Layer](curation.en.md). The Today conversation can be used as soon as it is connected, and every answer carries citations. Until the gate is met, skills started by hooks can only be run manually.
 
 <a id="ai-page"></a>
 
-### 5.5 The AI Page and the Agenda
+### 5.5 Today and the Agenda
 
-The switches for models, features and skills in the settings page are in [Models](models.en.md). The AI page is where you use AI in the app, and it has no switches:
+Model, feature, and skill controls in Settings are described in [Models](models.en.md). Today contains the agenda and the conversation.
 
-- One page with two columns: the left column is "Today", from top to bottom the schedule (system calendar, read-only), reminders (today's and overdue ones from the system Reminders, plus candidates the AI proposed), "Needs your attention" (待你处理) (pending proposals, speakers and reference candidates waiting for your confirmation), and review (the latest daily review); the right column is the conversation, and any entry in the left column can be brought in as context with "Ask AI". When the window is narrower than 900pt it becomes a top switch.
-- When the AI page opens, it reads today's schedule and reminders due today or overdue through EventKit. [Calendar and Reminders ingest](connectors.en.md#calendar-sync) is optional. When you create, change, complete or delete reminders and events yourself, no proposal is used (deletion asks once more). Pi can make the same changes only as proposals, and approving a deletion proposal also asks once more.
+- The schedule, reminders, items needing attention, and daily review appear in one column. The conversation follows them, with the composer pinned to the bottom. Ask AI attaches a schedule item or candidate to the composer. Today and the floating ball share the current conversation. Today shows counts for queued, running, and failed processing jobs, with details for canceling or retrying them.
+- When Today opens, it reads the schedule and reminders due today or overdue through EventKit. [Calendar and Reminders ingest](connectors.en.md#calendar-sync) is optional. When you create, change, complete or delete reminders and events yourself, no proposal is used (deletion asks once more). Pi can make the same changes only as proposals, and approving a deletion proposal also asks once more.
 - A skill or a long operation turns into progress plus "Cancel" after you click it, and cancelling stops this round.
 - How the conversation looks: one line above the answer says what it looked up, and can be expanded to see each call. Citations are written as `[[event_id]]`, shown in the interface as clickable citations that jump to the timeline. Typing `@` can cite a record. Conversations exist only on this machine, and can be searched and deleted.
 - Every AI output shows who produced it (rule, model or Pi), which records it is based on, and when. Each can be changed, confirmed or rejected; changes are written to `corrections` and still apply after a recompute.
@@ -253,7 +253,7 @@ The interface behavior above exists on the Swift side (`AISkills.swift`, `Automa
 ## 6. Commitments and Reminders
 
 1. Extraction (`item-extract`, see [People and Items](people-items.en.md)) produces candidates such as commitments, requests and deadlines from conversations, mail and recordings. Candidates can also be written by Pi's `pv_commitment`, stored as `memories` (`kind = commitment`, candidate state).
-2. Candidates appear in the daily review and in the AI page's "Needs your attention" (待你处理), where you can confirm, edit or ignore them.
+2. Candidates appear in the daily review and in Today’s "Needs your attention" (待你处理), where you can confirm, edit or ignore them.
 3. After confirmation a proposal is created (`create_reminder` or `create_calendar_event`). After you approve each one, the app writes it to Reminders or the calendar through the system interface, and the receipt is written back to the proposal. There is no automatic approval for now.
 4. Your handling is fed back to the next extraction. "It did not appear again" is not treated as done (unverified).
 
@@ -265,7 +265,7 @@ The interface behavior above exists on the Swift side (`AISkills.swift`, `Automa
 | `proposal` (`decision`: `approve`, `reject`, `executed`, `failed`; may carry `receipt`, `error`) | Advance a proposal: `pending → approved → executed \| failed`; a failure can be retried or rejected; `approve` is valid only for proposals that are `pending` or `failed` and of an executable kind; the approval is recorded in the core first and then written to the system, and the receipt (`receipt.item_id`) or the failure reason is written back to the proposal |
 | `commitment` (`decision`: `confirm`, `ignore`; may carry `due`) | Decide a candidate; `confirm` creates a `create_reminder` proposal |
 
-The executable kinds are `AGENDA_EXECUTABLE_KINDS` (seven, the same as the proposal level in Section 5.2). "Add to reminders" on the AI page = confirm the candidate + create the proposal + approve.
+The executable kinds are `AGENDA_EXECUTABLE_KINDS` (seven, the same as the proposal level in Section 5.2). "Add to reminders" on Today = confirm the candidate + create the proposal + approve.
 
 <a id="references-skill"></a>
 
@@ -303,7 +303,7 @@ The Rust store keeps jobs and results, and the service schedules and routes mode
 
 Model calls go through two channels that do not wait for each other: the interactive channel (`complete()`, "Help me write", Pi) is for things someone is waiting on; the background channel is a serial job worker (`candid-service/src/workflows.rs`). HTTP handling does not hold the store mutex for long.
 
-Attached agent: Pi runs in RPC mode as a process managed by the app, the interface is drawn by the AI page itself, and its tools are only the three levels our extension provides: read, write in this library, and proposal. External AI such as Codex and Claude Code use the same skills and tools through MCP/API. Reading pi sessions is kept (`pv_agent_session`). The core has no agent backend or tool loop.
+Attached agent: Pi runs in RPC mode as a process managed by the app, the app provides the conversation interface, and its tools are only the three levels our extension provides: read, write in this library, and proposal. External AI such as Codex and Claude Code use the same skills and tools through MCP/API. Reading pi sessions is kept (`pv_agent_session`). The core has no agent backend or tool loop.
 
 <a id="code"></a>
 
@@ -339,14 +339,14 @@ Attached agent: Pi runs in RPC mode as a process managed by the app, the interfa
 | Planned enhancements of "Help me write" | Not implemented | See the end of Section 8: live screenshot recognition, prefetching people and items, keyword retrieval, screen Q&A, regenerating after deleting a tag, `compose_context` |
 | 30-day cleanup of old derived revisions | Unverified | No matching cleanup job was found |
 | Default and push of daily review notifications | Partly implemented | `notify` is off by default; the system notification is sent by the app after it reads the `notifications_only` state; not checked item by item |
-| UI details such as the AI page's two columns, conversation history and `@` citation | Unverified | The Swift side has matching files; not checked item by item |
+| UI details such as Today’s conversation history and `@` citation | Unverified | The Swift side has matching files; not checked item by item |
 | Model statistics card, thumbnails, extra-capability reasoning tests | Not implemented | Listed as not added in the original progress note |
 
 <a id="sources"></a>
 
 ## 12. Sources
 
-- The old `agent-platform-v1.md`: Section 1 (`#position`), Section 3 (`#features`), Section 4 (`#tasks`, including "sources, permissions and revisions"; "scheduling, cost and recovery" went to [Models](models.en.md)), Section 4.1 (`#skills-triggers`), Section 4.3 (`#commitments`), Section 4.4 (`#references-skill`), Section 5 (`#executors`). The settings part of Section 4.2 (`#ai-settings`) went to [Models](models.en.md), and the AI page part is in Section 5.5 of this spec.
+- The old `agent-platform-v1.md`: Section 1 (`#position`), Section 3 (`#features`), Section 4 (`#tasks`, including "sources, permissions and revisions"; "scheduling, cost and recovery" went to [Models](models.en.md)), Section 4.1 (`#skills-triggers`), Section 4.3 (`#commitments`), Section 4.4 (`#references-skill`), Section 5 (`#executors`). The settings part of Section 4.2 (`#ai-settings`) went to [Models](models.en.md), and the Today and conversation part is in Section 5.5 of this spec.
 - Section 7 of the old `timeline-v1.md`: the decision to cancel the built-in assistant went to the [Decision Log](../decisions/log.md), and the current rules are merged into Sections 5 and 9.
 - Section 4 (M3) of the old `ai-v1-plan.md`: merged into Section 8 and rewritten to match the current state.
 - Dated decision sentences (including "Design decision:" blockquotes) went to the [Decision Log](../decisions/log.md); implementation progress went to the [Changelog](../changelog.md).

@@ -76,7 +76,7 @@ Color only carries meaning. Decoration is left to the background and the app's o
 | Done, warning, error | Used only on status dots and in-place hints. |
 | Recording | Only for capture in progress. Not used for emphasis, except for dangerous actions such as delete. |
 | Destination | Three kinds: on this device, self-hosted, cloud. Each has a fixed color, shown only on destination labels and the matching icons. |
-| AI gradient | Only marks AI pages and AI-generated content. Not used on ordinary controls. |
+| AI gradient | Marks AI-generated content and related actions. Not used on ordinary controls. |
 | App color | Extracted from the app icon and used in the timeline and for episodes. The same app always gets the same color. (Unverified: the extraction logic is not inside `DesignSystem/`.) |
 
 <a id="surfaces"></a>
@@ -171,7 +171,9 @@ Color only carries meaning. Decoration is left to the background and the app's o
 
 <a id="timeline-lanes"></a>
 
-## 12. Home timeline (multi-lane)
+## 12. Review timeline (multi-lane)
+
+The main window opens on Today. Its navigation is Today, Review, About Me, and Settings. Today places the conversation below the agenda and keeps the composer at the bottom. Review contains the multi-track timeline, media browsing and audio or image import. A media item can jump to its time on the timeline. About Me shows an empty state for insights. The understanding layer is not implemented.
 
 The home timeline is several lanes on one time axis. Information order: the stage above answers "what is being done now", the lanes below answer "what happened this day", and the two share one playhead.
 
@@ -209,13 +211,19 @@ Principle: looking and locating are separate; one action gives one result and ta
 
 ### 12.2 Menu bar panel
 
-Clicking the menu bar icon opens and closes the panel. Clicking outside the panel, switching to another app or pressing Esc closes it at once. "Open main window" (「打开主窗口」) in the panel closes it after running, and toggle-type actions leave it open. It is implemented as `NSStatusItem` + a transient `NSPopover` (`StatusItemController`).
+Click the menu bar icon to toggle the panel. It shows capture status and active audio recording, with actions to pause or resume capture and open Candid. Clicking outside, switching apps, pressing Esc, or opening Candid closes the panel. It uses an `NSStatusItem` with a transient `NSPopover` (`StatusItemController`).
+
+Only Open Floating Ball (⌥Space) and Help Me Write (⇧⌘J) have global shortcuts by default. When the persistent ball is off, the shortcut opens it and its composer temporarily. Both disappear when the panel closes. Voice input starts from the ball. Run Mark This Moment, Capture Region, and Capture Allowed Window from the shortcut controls in Settings.
 
 <a id="list-detail"></a>
 
 ## 13. List-plus-detail pages
 
-The connections page and the settings page have the same structure: on the left a list grouped by category (icon, name, status dot), on the right a detail panel for the selected item (one sentence of description, key numbers, authorization, the item's own settings). Planned items are folded at the bottom of the list. Adding a source adds only one row in the list, not a new card block. The AI page is organized in two columns: "Automatic processing / Workflows / People and voiceprints" (「自动处理 / 流程 / 人物与声纹」) and "Manual generation / Recent tasks" (「手动生成 / 最近任务」). Planned abilities shrink into one row at the bottom.
+The Settings sidebar lists Recording, AI, Privacy & Access, and Data, followed by Advanced, Diagnostics, and About. The selected page appears on the right. Recording lists each source with its status and action in a single row. Manage expands the controls below that row. Advanced holds detailed controls. Diagnostics holds health, usage, and processing records. The guide has three steps: what to record, connect a model, and let Candid get to know you. Standard is selected by default, users request each permission separately, and recording starts when they choose Start Recording.
+
+Data settings preview and confirm deletion of desktop records and their descendants before the selected date. Startup no longer sends an automatic desktop retention command.
+
+Recording uses the same timeline-sync switch for Calendar and Reminders as the guide. The project-folder source shares its preview and confirmation with the guide. Diagnostics reads the pipeline ledger by local date and shows source counts, job states, waiting reasons, and gaps.
 
 <a id="code"></a>
 
@@ -266,7 +274,8 @@ Without an automatic check: sections 5, 8, 9, 10, 12 and 13.
 | Move `SwitchRow`, `PromptEditor`, `PresetTile`, `DateJumperView` into `DesignSystem/` | Not implemented | See section 14 |
 | Extraction and stability of app colors | Unverified | Section 5; not found inside `DesignSystem/` |
 | Layout of model settings | Unverified | Last item of section 1, not checked one by one |
-| Tests for the menu bar panel | Unverified | Section 12.2 |
+| Menu bar panel click and dismissal behavior | Unverified | `menushot` covers rendering. Native interactions need app verification. |
+| Reading insights in About Me | Not implemented | The page shows an empty state. |
 | Interactions in sections 12, 12.1 and 13 | Unverified | Only confirmed that the geometry layer has unit tests |
 
 <a id="sources"></a>

@@ -440,14 +440,14 @@ C 阶段（并行实现）
 | D1 记忆设计 | `codex/memory-design` | [设计稿](memory-design.md)已合并，待审稿 |
 | D2 界面设计 | `codex/surfaces-design` | [设计稿](surfaces-design.md)已合并，待审稿 |
 | D3 AI 任务设计 | `codex/ai-tasks-design` | [设计稿](ai-tasks-design.md)已合并，待审稿 |
-| E1 链路稳健性 | `codex/pipeline-robust` | 进行中 |
+| E1 链路稳健性 | `codex/pipeline-robust` | 已合并，Rust 与契约检查通过，设置接线由 E3 完成 |
 | E2 云端基线 | `codex/cloud-baseline` | 进行中，E7 合并后再做缓存重放 |
 | E3 设置与引导 | `codex/settings-onboarding` | 进行中，项目文件夹入口等 E5 合并 |
-| E4 主窗口与入口 | `codex/home-entries` | 进行中 |
-| E5 项目文件夹 | `codex/project-folders` | 进行中，第一张表结构卡 |
-| E6 AI 对话存储 | `codex/ai-chats-core` | 准备中，E5 合并后改表 |
+| E4 主窗口与入口 | `codex/home-entries` | 已合并，复验中 |
+| E5 项目文件夹 | `codex/project-folders` | 已合并至表结构 v14，主分支复验通过，设置接线由 E3 完成 |
+| E6 AI 对话存储 | `codex/ai-chats-core` | E5 已合并，开始正式迁移 |
 | E7 数据准确性 | `codex/data-accuracy` | 进行中 |
-| E8 日历接通 | `codex/calendar` | 已合并，Rust、Swift 与合成入库通过，演示验收中 |
+| E8 日历接通 | `codex/calendar` | 已合并，Rust、Swift、合成入库和隔离菜单验收通过 |
 | E9 保留与清理 | `codex/retention` | 进行中 |
 | C1 设计交叉核对 | `codex/design-review` | [报告](design-review.md)已合并，接缝 v2 已定 |
 | I1a 跨来源块 | `codex/context-blocks` | 纯规则与合成测试先行，等 E6 后改表 |

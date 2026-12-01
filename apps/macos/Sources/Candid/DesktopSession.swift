@@ -119,7 +119,7 @@ final class DesktopSession {
     @ObservationIgnored private let core: any DesktopCoreAccess
     @ObservationIgnored private let outboxLimits: DesktopOutbox.Limits
     @ObservationIgnored private var bootstrapped = false
-    @ObservationIgnored private var storageReady = false
+    private var storageReady = false
     /// Launch has finished loading settings; start and pause do nothing before this.
     var isReady: Bool { storageReady && store != nil }
     @ObservationIgnored private var scheduledCapture: Task<Void, Never>?
@@ -225,7 +225,6 @@ final class DesktopSession {
             updateApplicationList()
             // Every launch starts paused; nothing restores an earlier capture state.
             if isDemo, await store.outbox.count == 0 { try await seedDemo() }
-            try await store.deleteBefore(Calendar.current.date(byAdding: .day, value: -preferences.retentionDays, to: Date())!)
             storageReady = true
             recognition.attach(to: store, automaticEnabled: !isDemo)
             refreshApplicationCatalog()
@@ -458,15 +457,19 @@ final class DesktopSession {
         guard options.isValid else { return }
         invalidateContentPolicy(); desiredPreferences.imageOptions = options; savePreferences()
     }
-    func retentionImpact(days: Int) async -> Int? {
-        guard (1...3650).contains(days), let cutoff = Calendar.current.date(byAdding: .day, value: -days, to: Date()) else { return nil }
-        do { return try await store?.retentionCount(before: cutoff) }
-        catch { self.error = error.localizedDescription; return nil }
+    /// Wait for effective app scope to catch up before enabling the capture controls that use it.
+    func waitForCapturePreferences() async { await preferencesTask?.value }
+
+    func desktopDeletionPreview(before cutoff: Date) async throws -> Int {
+        guard let store, storageReady, !isDemo else { throw CoreError.unreachable(L("时间线库尚未打开")) }
+        return try await store.retentionCount(before: cutoff)
     }
-    func setRetentionDays(_ days: Int) {
-        guard !isDemo, storageReady, (1...3650).contains(days) else { return }
-        desiredPreferences.retentionDays = days; savePreferences()
+
+    func requestDesktopDeletion(before cutoff: Date) async throws {
+        guard let store, storageReady, !isDemo else { throw CoreError.unreachable(L("时间线库尚未打开")) }
+        try await store.deleteBefore(cutoff)
     }
+
     func setMaximumBytes(_ bytes: Int64) {
         guard !isDemo, storageReady, (1024 * 1024 * 1024...100 * 1024 * 1024 * 1024).contains(bytes) else { return }
         invalidateCapture(); desiredPreferences.maximumBytes = bytes; savePreferences()

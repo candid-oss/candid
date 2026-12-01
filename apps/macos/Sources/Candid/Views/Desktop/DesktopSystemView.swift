@@ -7,7 +7,7 @@ struct DesktopSystemView: View {
     @Bindable var session: DesktopSession
 
     var body: some View {
-        SettingsPage(title: L("诊断")) {
+        VStack(alignment: .leading, spacing: Space.m) {
             SettingsGroup(title: L("环境")) {
                 ForEach(session.systemRows) { row in
                     value(row.label, row.value)

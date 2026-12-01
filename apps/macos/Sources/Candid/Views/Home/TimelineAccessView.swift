@@ -5,24 +5,52 @@ import CandidClient
 
 /// 设置 → 外部访问: which AI tools may read the timeline, how to connect them, and what they did recently.
 struct TimelineAccessView: View {
+    var isDemo = false
+    var embedded = false
     private var service: TimelineService { .shared }
     @ViewState private var adding = false
     @ViewState private var name = "Claude Code"
     @ViewState private var setup: TimelineService.ClientSetup?
     @ViewState private var error: String?
+    @ViewState private var agentSetup = ExternalAgentSetup()
+    @ViewState private var connectingAgent = false
 
     private var active: [ClientInfo] { service.clients.filter { $0.revoked_ms == nil } }
     private var revoked: [ClientInfo] { service.clients.filter { $0.revoked_ms != nil } }
 
     var body: some View {
-        SettingsPage(title: L("外部访问")) {
-            SettingsGroup(title: L("服务")) {
+        Group {
+            if embedded { content }
+            else { SettingsPage(title: L("外部访问")) { content } }
+        }
+    }
+
+    private var content: some View {
+        VStack(alignment: .leading, spacing: Space.m) {
+            SettingsGroup(title: L("外部 AI 工具")) {
                 SettingRow(title: L("状态"), detail: service.endpoint.map { L("只在这台电脑的 %@ 上提供，只读", $0) }) {
                     StatusDot(state: service.endpoint == nil ? .off : .on, text: service.endpoint == nil ? L("未启动") : L("运行中"))
                 }
                 HairlineDivider()
                 SettingRow(title: L("命令行"), detail: L("在终端里查询时间线，例如 candid search --q 预算 --start -3d")) {
                     CopyButton(title: L("复制路径"), text: TimelineService.cliPath)
+                }
+            }
+            SettingsGroup(title: L("一键接入")) {
+                ForEach(ExternalAgentSetup.AgentTarget.allCases) { target in
+                    SettingRow(title: target.name, detail: setupStatus(target)) {
+                        QuietButton(title: L("一键写入"), emphasized: true) {
+                            connectingAgent = true
+                            Task {
+                                await agentSetup.write(target)
+                                await service.refreshClients()
+                                connectingAgent = false
+                            }
+                        }
+                        .disabled(connectingAgent || TimelineService.isolated(isDemo: isDemo) || service.endpoint == nil)
+                        .accessibilityLabel(L("接入 %@", target.name))
+                    }
+                    HairlineDivider()
                 }
             }
             SettingsGroup(title: L("已授权")) {
@@ -50,7 +78,15 @@ struct TimelineAccessView: View {
         .animation(Motion.spring, value: adding)
         .animation(Motion.spring, value: setup)
         .animation(Motion.snappy, value: service.clients)
+        .disabled(isDemo)
         .task { await service.refreshClients() }
+    }
+
+    private func setupStatus(_ target: ExternalAgentSetup.AgentTarget) -> String? {
+        switch agentSetup.agentResult[target] {
+        case .written(let text), .failed(let text): text
+        case .copied, nil: nil
+        }
     }
 
     private var addPanel: some View {

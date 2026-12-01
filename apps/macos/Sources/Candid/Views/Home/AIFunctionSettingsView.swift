@@ -5,125 +5,129 @@ import SwiftUI
 struct AIFunctionSettingsView: View {
     static let open = Notification.Name("Candid.openAIFunctionSettings")
 
-    enum Tab: String, CaseIterable {
-        case features, skills, sources, permissions, usage
-
-        var title: String {
-            switch self {
-            case .features: L("处理流程")
-            case .skills: L("助手技能")
-            case .sources: L("模型来源")
-            case .permissions: L("远程授权")
-            case .usage: L("用量")
-            }
-        }
-    }
-
-    @ViewState private var workflows: WorkflowControlModel
     @ViewState private var models: ModelSettingsModel
-    @ViewState private var automation = AutomationModel()
-    @ViewState private var tab: Tab
-    @ViewState private var addingSource = false
-    @ViewState private var selectedRole: ModelRoleInfo?
-    @ViewState private var openPrompt = false
-
-    var recognition: DesktopRecognitionSession?
+    @ViewState private var budget = ModelBudgetModel()
+    private let power = BackgroundPower.shared
+    private let onOpenPricing: () -> Void
+    var isDemo: Bool
     private let refreshOnAppear: Bool
 
-    init(model: WorkflowControlModel = WorkflowControlModel(), models: ModelSettingsModel = ModelSettingsModel(),
-         recognition: DesktopRecognitionSession? = nil, initialTab: Tab = .features, refreshOnAppear: Bool = true) {
-        _workflows = ViewState(initialValue: model)
+    init(models: ModelSettingsModel = ModelSettingsModel(), refreshOnAppear: Bool = true, isDemo: Bool = false,
+         onOpenPricing: @escaping () -> Void = {}) {
         _models = ViewState(initialValue: models)
-        _tab = ViewState(initialValue: initialTab)
-        self.recognition = recognition
+        self.isDemo = isDemo
         self.refreshOnAppear = refreshOnAppear
+        self.onOpenPricing = onOpenPricing
     }
 
     var body: some View {
-        SettingsPage(title: L("AI 功能")) {
-            BackgroundPaceSettings().padding(.bottom, Space.m)
-            PillSwitcher(items: Tab.allCases.map { ($0, $0.title) }, selection: $tab).offset(x: -13)
+        SettingsPage(title: "AI") {
+            ModelServiceSetup(models: models, isDemo: isDemo)
+            if power.waitingForModelQuote > 0 || models.hasIncompleteRemoteAssignments {
+                SettingRow(title: L("补全模型报价与上下文"), detail: recoveryDetail) {
+                    QuietButton(title: L("查看报价设置"), emphasized: true, action: onOpenPricing)
+                }
+            }
+            ModelBudgetSettings(model: budget, isDemo: isDemo)
+            BackgroundPaceSettings(showsEnergy: false).disabled(isDemo)
+            BackgroundEnergyLine(cost: cost)
+        }
+        .task(id: TimelineService.shared.channel?.socketPath) { if refreshOnAppear { await models.loadUsage(days: 1) } }
+        .onReceive(NotificationCenter.default.publisher(for: ModelSettingsModel.configChanged)) { _ in models.reload() }
+        .refresh(on: TimelineService.shared.jobsVersion, debounce: .seconds(2)) {
+            if refreshOnAppear { await power.refresh() }
+        }
+    }
+
+    private var recoveryDetail: String {
+        if power.waitingForModelQuote > 0 {
+            return L("%@ 项在等待费用核算。检查报价和上下文长度；如果已有未知金额的调用，等到次日或改用本机模型。", power.waitingForModelQuote)
+        }
+        return L("远端模型调用需要美元报价；截图等媒体请求还需要上下文长度。")
+    }
+
+    private var cost: String {
+        let totals = UsageSummary.totals(models.calls)
+        let money = totals.reportedCost.merging(totals.estimatedCost, uniquingKeysWith: +)
+        let known = money.keys.sorted().map { currency in
+            (money[currency] ?? 0).formatted(.currency(code: currency).precision(.fractionLength(2...4)))
+        }.joined(separator: " · ")
+        if totals.unknownCostCalls > 0 {
+            return known.isEmpty ? L("费用未知") : L("%@（部分费用未知）", known)
+        }
+        if known.isEmpty { return L("没有费用记录") }
+        return totals.estimatedCost.isEmpty ? known : L("%@（含估算）", known)
+    }
+}
+
+/// The same one-step setup in Settings and first run. Advanced handles custom endpoints and model overrides.
+struct ModelServiceSetup: View {
+    let models: ModelSettingsModel
+    let isDemo: Bool
+    var connectingChanged: (Bool) -> Void = { _ in }
+    var setupChanged: (Bool) -> Void = { _ in }
+    @ViewState private var presetID = "siliconflow"
+    @ViewState private var key = ""
+    @ViewState private var connecting = false
+
+    private var presets: [ProviderPreset] { ProviderPreset.all.filter { $0.id != "custom" && $0.id != "vllm" } }
+    private var preset: ProviderPreset { presets.first { $0.id == presetID } ?? presets[0] }
+    private var ready: [AIProvider] {
+        models.config.providers.filter { provider in
+            provider.enabled && models.config.models(of: provider.providerID).contains { $0.modalities.contains("text") } &&
+            (provider.secretRef == nil || models.keyPresent.contains(provider.providerID))
+        }
+    }
+
+    var body: some View {
+        SettingsGroup(title: L("模型服务")) {
+            if !ready.isEmpty {
+                SettingRow(title: L("已连接"), detail: ready.map(\.name).joined(separator: " · ")) { EmptyView() }
+            }
+            SettingRow(title: L("服务商"), detail: preset.hint) {
+                MenuChoice(options: presets.map { ($0.id, $0.name) }, selection: $presetID)
+            }
+            if preset.needsKey {
+                QuietField(title: L("API 密钥"), text: $key,
+                           placeholder: L("仅保存在钥匙串"), secure: true)
+            }
             if let error = models.error { InlineMessage(kind: .error, text: error) }
-            if tab == .features || tab == .permissions {
-                if let error = workflows.error {
-                    InlineMessage(kind: .error, text: error)
-                    QuietButton(title: L("重新读取")) { Task { await workflows.refresh(includeActivity: false) } }
-                        .disabled(workflows.loading || workflows.saving)
-                } else if workflows.loading && workflows.features.isEmpty {
-                    ProgressView().controlSize(.small)
-                }
-            }
-            Group {
-                switch tab {
-                case .features:
-                    WorkflowSettingsView(model: workflows, models: models, recognition: recognition, openRole: showRole)
-                case .skills:
-                    SkillSettingsView(model: automation, refreshOnAppear: refreshOnAppear, openRole: showRole)
-                case .sources:
-                    VStack(alignment: .leading, spacing: Space.l) {
-                        ModelSourcesView(model: models, addingSource: $addingSource)
-                        NetworkProxyRow()
-                    }
-                case .permissions:
-                    AIDataPermissionsView(workflows: workflows, automation: automation)
-                case .usage:
-                    ModelUsageView(model: models)
-                }
-            }
-            .id(tab)
-        }
-        .task(id: TimelineService.shared.channel?.socketPath) {
-            if refreshOnAppear { await workflows.refresh(includeActivity: false) }
-        }
-        .task(id: tab) {
-            guard refreshOnAppear else { return }
-            if tab == .permissions {
-                await workflows.refresh(includeActivity: false)
-                await automation.refresh(includeRuns: false)
-            }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: ModelSettingsModel.configChanged)) { _ in
-            models.reload()
-            if tab == .permissions { Task { await workflows.refresh(includeActivity: false) } }
-        }
-        .sheet(item: $selectedRole) { info in // style-exempt: focused editor on top of settings
-            AIWorkspaceSheet(title: info.title) {
-                if let error = models.error { InlineMessage(kind: .error, text: error) }
-                ModelRoleEditor(model: models, info: info, promptOpen: openPrompt)
-                if let note = sharedUses(of: info.id) {
-                    Text(note).typography(.secondary).foregroundStyle(.secondary)
-                }
-                if models.config.providers.isEmpty && info.acceptsModels {
-                    QuietButton(title: L("添加模型来源"), emphasized: true) {
-                        selectedRole = nil
-                        tab = .sources
-                        addingSource = true
+            HStack(spacing: Space.xs) {
+                Spacer()
+                if connecting { ProgressView().controlSize(.small) }
+                PrimaryButton(title: connecting ? L("连接中…") : L("连接模型服务")) {
+                    connecting = true
+                    connectingChanged(true)
+                    let selected = preset
+                    Task {
+                        let saved = await models.connect(selected, key: key)
+                        if saved { key = ""; setupChanged(true) }
+                        connecting = false
+                        connectingChanged(false)
                     }
                 }
+                .disabled(preset.needsKey && key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+                          !models.keyPresent.contains(models.quickProvider(for: preset).providerID))
             }
+            .padding(.top, Space.s)
         }
-        .onReceive(NotificationCenter.default.publisher(for: QASnapshot.command)) { note in
-            guard let line = note.object as? String else { return }
-            if line.hasPrefix("modeltab ") {
-                tab = Tab(rawValue: String(line.dropFirst(9))) ?? .features
-            } else if line == "modeladd" {
-                tab = .sources
-                addingSource = true
-            } else if line.hasPrefix("modelprompt "), let role = ModelRoleInfo.info(String(line.dropFirst(12))) {
-                openPrompt = true
-                selectedRole = role
-            }
-        }
+        .disabled(isDemo || connecting)
+        .onChange(of: presetID) { _, _ in key = ""; models.error = nil }
+        .onChange(of: ready.isEmpty, initial: true) { _, empty in setupChanged(!empty) }
+    }
+}
+
+struct BackgroundEnergyLine: View {
+    var cost: String?
+    private let power = BackgroundPower.shared
+
+    var body: some View {
+        Text(cost.map { L("今天花费 %@ · 后台计算 %@ 分钟", $0, minutes) }
+             ?? L("今天后台计算 %@ 分钟，等待 %@ 项", minutes, power.waiting))
+            .typography(.secondary).foregroundStyle(.secondary)
+            .accessibilityIdentifier("background-energy-line")
+            .task(id: TimelineService.shared.channel?.socketPath) { await power.refresh() }
     }
 
-    private func showRole(_ id: String) {
-        openPrompt = false
-        selectedRole = ModelRoleInfo.info(id)
-    }
-
-    private func sharedUses(of role: String) -> String? {
-        let titles = workflows.features.filter { $0.mode == "core" && $0.implemented && $0.role == role && $0.id != "transcribe" }
-            .map { L($0.title) }
-        return titles.count > 1 ? L("共用此模型配置：%@", titles.joined(separator: L("、"))) : nil
-    }
+    private var minutes: Int { Int((power.todayCPUSeconds / 60).rounded(.up)) }
 }

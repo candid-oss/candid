@@ -83,10 +83,11 @@ final class ComponentsModel {
 
 /// Settings → 组件: Node and Pi for the attached agent, and the local voice service.
 struct ComponentsSettingsView: View {
+    var isDemo = false
     @ViewState private var model = ComponentsModel()
 
     var body: some View {
-        SettingsPage(title: L("组件")) {
+        VStack(alignment: .leading, spacing: Space.m) {
             Text(L("这些运行环境不随 App 打包，只在你需要时安装到「应用程序支持/Candid/components」，按固定版本下载并校验。"))
                 .typography(.secondary).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if let working = model.working { InlineMessage(kind: .note, text: working) }
@@ -121,7 +122,8 @@ struct ComponentsSettingsView: View {
                 }
             }
         }
-        .task { await model.refresh() }
+        .disabled(isDemo)
+        .task { if !isDemo { await model.refresh() } }
     }
 
     private var nodeDetail: String {

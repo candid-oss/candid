@@ -203,6 +203,22 @@
 
 新读接口复用现有游标和响应大小约束。首次读取和后续翻页均重验授权。来源依据尽量通过现有 `evidence`、`records`、`get_event`、`media` 解析。降级截图可返回可读文字和缩略图。会前要点绑定有可信修订信号的日程实例，改期、取消、过时或撤权后即撤下。暂时只掌握原始入库记录时，界面显示现读且有权看的日程。
 
+<a id="wire"></a>
+
+### App 与核心的通用响应
+
+本地响应直接返回对象。字段用 `snake_case`，时间点用 Unix 毫秒，日期用本地 `YYYY-MM-DD`，未知时间用空值。列表返回 `{ "items": [], "next_cursor": null }`。列表项的引用使用 `id`、`kind`、整数 `revision` 和可选 `span`。旧证据没有单独修订时以 1 作为初始版本。新空结果返回已结算的空列表，仍在等待的区块返回空值或有原因的进度。
+
+| 操作 | 首批共用字段 |
+|---|---|
+| `today` | `date`、可空 `now`、`waiting_on_you`、`waiting_on_you_total`、`near_meetings`、`schedule`、`threads`、`changes`、`gaps`、可空 `review`。未提供实时信息的历史日，实时项可空 |
+| `work_thread` | `id`、`title`、一句话 `summary`、可空段落 `detail`、`last_active`、`blocks`、`refs`。状态值为 `active`、`stalled`、`closed` |
+| `loops` | `id`、`owner`、`counterpart`、`what`、可空 `since` 和 `due`、`state`、`refs`。状态值沿用 `open`、`done`、`cancelled`、`expired` |
+| 缺口 | 沿链路账的 `id`、`start`、可空 `end`、`step`、`reason_code`、`filled`。本人视图可补 `source`、`needs_user_action` |
+| `coldstart` | `state` 和 `sources`。每来源用 `source`、`processed`、可空 `total`、`phase`、`reason`、`needs_user_action` 表达。最近进展和范围可随该来源返回 |
+| `about_me` | 列表项包含 `id`、`question`、`line`、`status`、`audience`、`version`、`updated_at`。可另带 `paragraph`、`refs`、`counterexamples`、`valid_from`、`valid_to`、`confirmed_at`、`method`。档位为 `line`、`paragraph`、`evidence` |
+| `attention` | 列表项含 `id`、`kind`、`text`、`expires_at`、`needs_user_action`、`refs`。选择题加整数 `question_version`，选项为 `{ "id": "…", "label": "…" }` |
+
 <a id="write"></a>
 
 ## 6. 写接口
@@ -216,7 +232,7 @@
 | `correct(target, text)` | 改写一条认识；钉住，不被重算覆盖 |
 | `undo(change_note)` | 撤销一次变更 |
 | `mute(kind)` | 别再提这类提示 |
-| `answer(question, choice)` | 回答一道选择题 |
+| `answer(question, version, choice)` | 回答一道指定版本的选择题，核心确认版本与选项都仍有效 |
 | `loop_state(id, state)` | 把一条没闭合的事标成完成、放弃 |
 | `audience(target, level)` | 改一条认识的读者范围 |
 

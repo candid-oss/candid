@@ -2,9 +2,7 @@ import DesktopCore
 import SwiftUI
 import CandidLocalization
 
-/// Direct capture controls, always in reach: start/pause recording, one window
-/// screenshot, one region screenshot, one microphone recording, a marker.
-/// Each control is disabled with its reason instead of silently failing.
+/// Record status and the controls used for routine capture.
 struct CaptureControls: View {
     @Bindable var session: DesktopSession
     let media: MediaWorkspaceStore
@@ -15,12 +13,7 @@ struct CaptureControls: View {
         HStack(spacing: 2) {
             recordToggle
             Rectangle().fill(Surface.hairline).frame(width: Surface.hairlineWidth, height: 16).padding(.horizontal, 3)
-            windowShot
-            ControlIcon(systemImage: "viewfinder", help: regionHelp, disabled: !media.canCapture) {
-                Task { await media.captureRegion() }
-            }
             microphone
-            ControlIcon(systemImage: "bookmark", help: L("标记此刻（⇧⌘M）"), disabled: false, action: session.addMarker)
             ControlIcon(systemImage: "chevron.down", help: L("记录来源"), disabled: false, size: 10) { showingSources.toggle() }
                 .popover(isPresented: $showingSources, arrowEdge: .bottom) { sources }
         }
@@ -57,18 +50,6 @@ struct CaptureControls: View {
         .accessibilityLabel(session.isRecording ? L("暂停电脑记录") : L("开始电脑记录"))
     }
 
-    @ViewBuilder private var windowShot: some View {
-        if session.captureBusy {
-            ProgressView().controlSize(.small).frame(width: 28, height: 26).help(L("正在截图"))
-        } else if !session.screenPermission || !session.screenshotsEnabled || session.allowedBundleIDs.isEmpty {
-            // Not set up yet: the button leads to the one place that sets it up.
-            ControlIcon(systemImage: "camera", help: L("设置窗口截图"), disabled: session.isDemo, dimmed: true, action: openSettings)
-        } else {
-            ControlIcon(systemImage: "camera", help: session.isRecording ? L("3 秒后截取允许的窗口") : L("开始记录后可以截取窗口"),
-                        disabled: !session.isRecording || session.isDemo, action: session.captureNow)
-        }
-    }
-
     @ViewBuilder private var microphone: some View {
         if let started = media.recordingStartedAt {
             Button { Task { await media.stopRecording() } } label: {
@@ -96,7 +77,6 @@ struct CaptureControls: View {
         }
     }
 
-    private var regionHelp: String { media.canCapture ? L("框选屏幕的一块") : L("先保存或丢弃上一份素材") }
 
     private var sources: some View {
         VStack(alignment: .leading, spacing: 4) {

@@ -95,9 +95,9 @@ import CandidClient
         await queued()
     }
 
-    /// Deletes desktop records older than `cutoff` (retention), in order with everything queued before.
+    /// Deletes desktop records older than the user-confirmed `cutoff`, in order with everything queued before.
     func deleteBefore(_ cutoff: Date) async throws {
-        try await outbox.append(.retention(beforeMs: DesktopEventMapping.milliseconds(cutoff)))
+        try await outbox.append(.deleteBefore(beforeMs: DesktopEventMapping.milliseconds(cutoff)))
         await queued()
     }
 
