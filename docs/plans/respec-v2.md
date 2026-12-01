@@ -454,11 +454,11 @@ C 阶段（并行实现）
 | E9 保留与清理 | `codex/retention` | 已合并。标准日副本的成绩与引用保持一致，老化副本通过 90 天边界验证。主分支检查、签名构建和演示回看通过 |
 | C1 设计交叉核对 | `codex/design-review` | [报告](design-review.md)已合并，接缝 v2 已定 |
 | I1a 跨来源块 | `codex/context-blocks` | v16 已合并并复验。标准日得 81 块、其中 29 块跨来源，旧 day 和成绩单一致。真实模型的跨来源答案质量待评测 |
-| I1b 事、观察、认识与发布 | `codex/memory-publication` | 发布和恢复的合成验证已完成，I1a 合并后开始接 v17 |
-| I2 AI 任务与运行时 | `codex/memory-runtime` | 组织开关核心已合并，暂停整理时保留维护仍按电源规则执行。正在验证实际 Pi 运行和取消 |
-| I3 新界面 | `codex/context-ui` | 合成界面已跑通，开始接入核心对话，真实投影等 I4 |
-| I4 对外接口 | `codex/context-tools` | 准备兼容和权限夹具，等 E1 后接共享路由 |
-| U1 简洁单色主题 | `codex/monochrome-ui` | 已合并。主分支检查、原生悬浮操作、浅深主题和中英文回看复验通过 |
+| I1b 事、观察、认识与发布 | `codex/memory-publication` | v17 已合并。升级、原子发布与备份恢复的独立检查通过，标准日副本从原出处读回三条新观察，主分支复验中 |
+| I2 AI 任务与运行时 | `codex/memory-runtime`、`codex/pi-memory-run` | 组织开关核心已合并。实际 Pi 通过七个合成场景，正在接 v17 生产批次和交付物 |
+| I3 新界面 | `codex/context-ui` | 组织开关、引导及对话上下文已合并。浅深两种语言的合成界面和原生引导复验通过，继续接生产投影 |
+| I4 对外接口 | `codex/context-tools` | `day_blocks` 已合并，App、Pi、MCP 和 CLI 沿同一权限投影，保留来源修订指纹。继续接 v17 正式读写 |
+| U1 简洁单色主题 | `codex/monochrome-ui` | 悬浮球和单色默认外观已合并并复验。按用户截图修正设置侧栏与顶栏的底色交界 |
 
 <a id="decisions"></a>
 
