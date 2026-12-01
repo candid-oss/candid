@@ -1373,7 +1373,8 @@ final class DesktopSession {
     /// The demo's synthetic day goes into the throwaway core through the same outbox as real capture.
     private func seedDemo() async throws {
         guard let store else { return }
-        for item in DesktopDemoContent.items(now: Date()) {
+        let day = ContextPreview.shared.enabled ? ContextPreview.shared.day : Date()
+        for item in DesktopDemoContent.items(now: day) {
             if let image = item.image { _ = try await store.storeScreenshot(record: item.record, data: image) }
             else { try await store.append(item.record) }
         }

@@ -6,14 +6,21 @@ import Foundation
 /// The one model client, configuration and usage log the whole app shares: settings edit it, recognition and
 /// later the agent call through it, so every call is recorded in the same place. Created on first use only.
 @MainActor final class AIRuntime {
-    /// Tests get in-memory stores so they never read the user's model settings or keychain.
-    /// The self-test copy (`--qa-snapshot-dir`) gets a synthetic sample instead, so it never touches the keychain
-    /// (a differently signed copy would make macOS ask the user) or the real settings file.
-    static let shared: AIRuntime = isTesting
-        ? AIRuntime(store: InMemoryProviderConfigStore(ProviderConfig()), secrets: InMemorySecretStore(), sink: InMemoryUsageSink())
-        : ProcessInfo.processInfo.arguments.contains("--qa-snapshot-dir")
-            ? AIRuntime(store: InMemoryProviderConfigStore(syntheticSample), secrets: InMemorySecretStore(), sink: InMemoryUsageSink())
-            : AIRuntime()
+    /// Tests and demo launches use in-memory model stores. First-run demos start
+    /// without a provider so the real guide shows its recording-only action.
+    static let shared: AIRuntime = {
+        let arguments = ProcessInfo.processInfo.arguments
+        let demo = arguments.contains("--mock")
+        if isTesting || (demo && arguments.contains("--onboarding")) {
+            return AIRuntime(store: InMemoryProviderConfigStore(ProviderConfig()),
+                             secrets: InMemorySecretStore(), sink: InMemoryUsageSink())
+        }
+        if demo || arguments.contains("--qa-snapshot-dir") {
+            return AIRuntime(store: InMemoryProviderConfigStore(syntheticSample),
+                             secrets: InMemorySecretStore(), sink: InMemoryUsageSink())
+        }
+        return AIRuntime()
+    }()
 
     /// Clearly synthetic: one local source with one vision model, used only by the self-test copy.
     static var syntheticSample: ProviderConfig {

@@ -24,7 +24,7 @@ struct OnboardingGate: View {
             if let model {
                 Color.black.opacity(0.28).ignoresSafeArea().onTapGesture { }
                 OnboardingView(model: model, session: session, media: media) {
-                    if model.started { preset = model.preset }
+                    if model.started && !session.isDemo { preset = model.preset }
                     if !session.isDemo { done = true }
                     self.model = nil
                 }
@@ -55,6 +55,8 @@ struct OnboardingView: View {
     @ViewState private var agents = AgentConnectionsModel()
     @ViewState private var modelsReady = false
     @ViewState private var starting = false
+    @ViewState private var organizationStartFailed = false
+    private let organization = OrganizationControl.shared
     @ViewState private var connecting = false
 
     private var visibleApps: [DesktopApplication] {
@@ -86,6 +88,10 @@ struct OnboardingView: View {
             }
             .frame(maxHeight: .infinity)
             HairlineDivider().padding(.vertical, Space.m)
+            if organizationStartFailed {
+                InlineMessage(kind: .error, text: L("未能暂停自动整理，请重试。"))
+                    .padding(.bottom, Space.xs)
+            }
             footer
         }
         .padding(Space.page)
@@ -96,6 +102,15 @@ struct OnboardingView: View {
         .onReceive(DistributedNotificationCenter.default().publisher(for: Notification.Name("com.apple.accessibility.api"))) { _ in refreshPermissions() }
         .onAppear(perform: refreshPermissions)
         .onChange(of: model.preset) { _, _ in refreshPermissions() }
+        .onChange(of: model.step) { _, _ in organizationStartFailed = false }
+        .onReceive(NotificationCenter.default.publisher(for: QASnapshot.command)) { note in
+            guard session.isDemo, ContextPreview.shared.canDrive, let line = note.object as? String else { return }
+            switch line {
+            case "onboarding next": advance()
+            case "onboarding start" where model.step == .history: Task { await start() }
+            default: break
+            }
+        }
     }
 
     @ViewBuilder private func page(onProjectPreview: @escaping () -> Void) -> some View {
@@ -163,13 +178,13 @@ struct OnboardingView: View {
             Spacer()
             switch model.step {
             case .capture:
-                PrimaryButton(title: L("继续"), isDefault: true) { model.step = .ai }
+                PrimaryButton(title: L("继续"), isDefault: true, action: advance)
             case .ai:
-                PrimaryButton(title: modelsReady ? L("继续") : L("暂时只记录"), isDefault: true) { model.step = .history }
+                PrimaryButton(title: modelsReady ? L("继续") : L("暂时只记录"), isDefault: true, action: advance)
                     .disabled(connecting)
             case .history:
                 PrimaryButton(title: L("开始记录"), isDefault: true) { Task { await start() } }
-                    .disabled(starting || session.isDemo || !session.isReady)
+                    .disabled(starting || !session.isReady || (model.recordsOnly && organization.busy))
             }
         }
     }
@@ -178,22 +193,37 @@ struct OnboardingView: View {
         if !session.isDemo { model.refreshPermissions() }
     }
 
+    private func advance() {
+        guard !connecting, !starting else { return }
+        organizationStartFailed = false
+        model.advance(modelsReady: modelsReady)
+    }
+
     private func start() async {
-        guard !starting, !session.isDemo, session.isReady else { return }
+        guard !starting, session.isReady else { return }
         starting = true
         defer { starting = false }
-        await model.apply(session: session, media: media)
-        // Only history the user accepted is enabled. Prior authorizations stay as the user set them.
-        if model.useAIHistory {
-            await agents.enableDetectedHistory()
-            if agents.saveError != nil { NotificationCenter.default.post(name: .candidActionError, object: agents.saveError) }
+        organizationStartFailed = false
+        guard await model.prepareRecording(organization: organization) else {
+            organizationStartFailed = true
+            return
+        }
+        if !session.isDemo {
+            await model.apply(session: session, media: media)
+            // Only history the user accepted is enabled. Prior authorizations stay as the user set them.
+            if model.useAIHistory {
+                await agents.enableDetectedHistory()
+                if agents.saveError != nil { NotificationCenter.default.post(name: .candidActionError, object: agents.saveError) }
+            }
         }
         if !session.isRecording { session.startRecording() }
         guard session.isRecording else { return }
+        if session.isDemo { ContextPreview.shared.didStartRecording() }
         model.started = true
         close()
         FloatingAssistant.shared(session: session, media: media).openToday()
     }
+
 }
 
 struct OnboardingApps: View {

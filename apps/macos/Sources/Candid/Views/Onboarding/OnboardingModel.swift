@@ -135,6 +135,7 @@ enum SystemPermission: String, CaseIterable, Identifiable {
     var excludedApps: Set<String> = []
     var allowedApps: Set<String>?
     var started = false
+    private(set) var recordsOnly = false
 
     init(preset: CapturePreset = .standard) { self.preset = preset }
     private(set) var states: [SystemPermission: SystemPermission.State] = [:]
@@ -142,6 +143,22 @@ enum SystemPermission: String, CaseIterable, Identifiable {
     private(set) var skipped: [String] = []
     private(set) var servers: [LocalServer] = LocalServer.known
     private(set) var detecting = false
+
+    func advance(modelsReady: Bool) {
+        switch step {
+        case .capture: step = .ai
+        case .ai:
+            recordsOnly = !modelsReady
+            step = .history
+        case .history: break
+        }
+    }
+
+    /// Commit the choice when recording starts. A configured setup keeps its current core setting.
+    func prepareRecording(organization: OrganizationControl) async -> Bool {
+        guard recordsOnly else { return true }
+        return await organization.setEnabled(false)
+    }
 
     func refreshPermissions() {
         for permission in preset.permissions { states[permission] = permission.state }

@@ -1,3 +1,4 @@
+import CandidClient
 import ConsoleCore
 import CandidLocalization
 import SwiftUI
@@ -31,6 +32,22 @@ struct HomeRootView: View {
     @ViewState private var requestedSkill: String?
     @ViewState private var requestedAutomationRun: String?
     @ViewState private var overlayID: String?
+    @ViewState private var contextDay = Date()
+    @ViewState private var contextThread: String?
+    @ViewState private var contextEntry: String?
+    @ViewState private var contextReview: ContextReviewRoute?
+    @ViewState private var showingContextProfile = false
+    @ViewState private var contextSettingsRoute: String?
+    private let contextPreview = ContextPreview.shared
+
+    private struct ContextReviewRoute {
+        let reference: ContextRef
+        let time: Date
+        let origin: HomePage
+        let access: ContextEvidenceAccess
+        let live: Bool
+        let returnToFloating: Bool
+    }
     /// Development reference (`--design-specimen`): adds a chrome button for the design specimen.
     private let showsSpecimen = ProcessInfo.processInfo.arguments.contains("--design-specimen")
     /// Explicit native-control QA stays on demo data and never enables capture.
@@ -70,6 +87,7 @@ struct HomeRootView: View {
         .ignoresSafeArea()
         .visualStyleFromSettings()
         .onAppear {
+            assistant.ai.showCitationInTimeline = openConversationEvidence
             if showMediaOnLaunch { openReviewLibrary() } else if showsSpecimen { page = .specimen }
             if page != .review || showingReviewLibrary { session.setTimelineVisible(false) }
         }
@@ -77,7 +95,12 @@ struct HomeRootView: View {
             if enablesFloatingBall { FloatingControl.shared.setVisible(floating || forcesFloatingBall, session: session, media: media) }
         }
         .onChange(of: page) { _, destination in
-            if destination != .review { searchFocused = false }
+            if destination != .review {
+                searchFocused = false
+                contextReview = nil
+            }
+            if destination != .aboutMe { showingContextProfile = false }
+            if destination != .settings { contextSettingsRoute = nil }
         }
         .onChange(of: floating) { _, value in
             if enablesFloatingBall { FloatingControl.shared.setVisible(value || forcesFloatingBall, session: session, media: media) }
@@ -126,13 +149,26 @@ struct HomeRootView: View {
             requestedAutomationRun = note.object as? String; settingsTab = "diagnostics"; page = .settings; raiseMainWindow()
         }
         .onReceive(NotificationCenter.default.publisher(for: .candidOpenRecord)) { note in
-            guard let id = note.object as? String, let channel = TimelineService.shared.channel else { return }
+            guard let id = note.object as? String else { return }
             Task {
-                if let data = try? await channel.send("POST", "/v1/get_event", body: JSONSerialization.data(withJSONObject: ["event_id": id])).checked(),
-                   let ref = PiToolResult.records("<candid_data>" + (String(data: data, encoding: .utf8) ?? "") + "</candid_data>").first,
-                   let start = AgendaDate.parse(ref.start) { openReviewTimeline(at: start) }
-                else { actionError = L("这条来源已不可用") }
+                await assistant.ai.openRecord(id)
+                actionError = assistant.ai.citationProblem
             }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .candidContextThread)) { note in
+            guard session.isDemo, let id = note.object as? String else { return }
+            contextThread = id
+            page = .today
+            raiseMainWindow()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .candidContextSettings)) { note in
+            guard session.isDemo, let route = note.object as? String else { return }
+            openContextSettings(route)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .candidContextEvidence)) { note in
+            guard session.isDemo, let record = note.object as? ContextEvidenceRecord else { return }
+            openContextEvidence(record)
+            raiseMainWindow()
         }
         .onReceive(NotificationCenter.default.publisher(for: .candidActionError)) { actionError = $0.object as? String }
         .onReceive(NotificationCenter.default.publisher(for: .candidOpenDay)) { note in if let day = note.object as? Date { openReviewTimeline(at: day) } }
@@ -141,15 +177,30 @@ struct HomeRootView: View {
             quickNote.target = note.object as? String; showingNote = true
         }
         .popover(isPresented: $showingNote) { QuickNoteView(model: quickNote) { showingNote = false } }
+        .onChange(of: session.selectedDate) { _, day in
+            if let contextReview, !Calendar.current.isDate(day, inSameDayAs: contextReview.time) {
+                self.contextReview = nil
+            }
+        }
         .onChange(of: session.isRecording) { _, value in WidgetPublisher.updateFlags(isRecording: value, isMicRecording: media.isRecording) }
         .onChange(of: media.isRecording) { _, value in WidgetPublisher.updateFlags(isRecording: session.isRecording, isMicRecording: value) }
     }
 
     private func handleQA(_ line: String) {
+        if contextPreview.canDrive, line.hasPrefix("context scenario "),
+           let scenario = ContextSamples.Scenario(rawValue: String(line.dropFirst("context scenario ".count))) {
+            contextPreview.select(scenario)
+            contextDay = contextPreview.day
+            contextThread = nil
+            contextEntry = nil
+            contextReview = nil
+            showingContextProfile = false
+            return
+        }
         switch line {
         case "page today", "page ai": page = .today
         case "page review", "page timeline": openReviewTimeline()
-        case "page about-me", "page about": page = .aboutMe
+        case "page about-me", "page about": showingContextProfile = false; page = .aboutMe
         case "page review-media", "page library": openReviewLibrary()
         case "page connections": page = .connections
         case "page device": page = .device
@@ -157,9 +208,41 @@ struct HomeRootView: View {
         case "page specimen": page = .specimen
         case "ball summon" where enablesFloatingBall:
             FloatingControl.shared.toggleFromShortcut(session: session, media: media)
+        case "ball open" where contextPreview.canDrive && enablesFloatingBall: FloatingControl.shared.openPanel()
+        case "ball close" where contextPreview.canDrive: FloatingControl.shared.closePanel()
+        case "context review back" where contextPreview.canDrive: returnFromContextEvidence()
+        case "context profile" where contextPreview.canDrive: page = .aboutMe; showingContextProfile = true
+        case "context about entry" where contextPreview.canDrive:
+            page = .aboutMe; showingContextProfile = false; contextEntry = ContextSamples.entryID
+        case "context status" where contextPreview.canDrive: snapshotContextStatus()
         case "search": session.searchText = ""; openReviewTimeline()
         default:
             if line.hasPrefix("search ") { session.searchText = String(line.dropFirst(7)); openReviewTimeline() }
+        }
+    }
+
+    private func snapshotContextStatus() {
+        let samples = contextPreview.samples
+        let route = String(describing: page)
+        let isRecording = session.isRecording
+        let organizationEnabled = OrganizationControl.shared.enabled
+        let rawActivities = session.timelineEvents.count
+        let rawReferenceVisible = session.timelineEvents.contains { $0.id == ContextSamples.rawRecordID }
+        let openReference = contextReview?.reference.id
+        Task {
+            let loops = try? await samples.channel.read(.loops(owner: .me))
+            let entries = try? await samples.channel.read(.aboutMe())
+            let attention = try? await samples.channel.read(.attention)
+            QASnapshot.writeContextStatus([
+                "page": route, "recording": isRecording, "model_configured": samples.scenario.modelConfigured,
+                "organization_enabled": organizationEnabled as Any? ?? NSNull(),
+                "raw_activities": rawActivities, "raw_reference_visible": rawReferenceVisible,
+                "open_reference": openReference as Any? ?? NSNull(),
+                "open_loops": loops?.items.count as Any? ?? NSNull(),
+                "entry_line": entries?.items.first?.line as Any? ?? NSNull(),
+                "entry_audience": entries?.items.first?.audience.rawValue as Any? ?? NSNull(),
+                "questions": attention?.items.count as Any? ?? NSNull()
+            ])
         }
     }
 
@@ -189,8 +272,9 @@ struct HomeRootView: View {
         ZStack {
             switch page {
             case .today:
-                AIHomeView(requestedSkill: $requestedSkill, opensConversation: $opensConversation,
-                           model: assistant.ai, showInTimeline: { openReviewTimeline(at: $0) })
+                AIHomeView(requestedSkill: $requestedSkill, opensConversation: $opensConversation, selectedDay: $contextDay,
+                           model: assistant.ai, showInTimeline: { openReviewTimeline(at: $0) },
+                           todayContext: todayContext)
                     .transition(pageTransition)
             case .review, .library:
                 if showingReviewLibrary || page == .library {
@@ -200,11 +284,12 @@ struct HomeRootView: View {
                 } else {
                     TimelineHomeView(session: session, media: media, ambientTint: $ambientTint, pendingJump: $pendingJump,
                                      autofocus: !searchFocused, openLibrary: openReviewLibrary,
-                                     importMedia: { importingMedia = true })
+                                     importMedia: { importingMedia = true },
+                                     evidenceTime: contextReview?.time, evidencePreview: reviewEvidence)
                         .transition(pageTransition)
                 }
             case .aboutMe:
-                AboutMePlaceholder().transition(pageTransition)
+                aboutMe.transition(pageTransition)
             case .connections:
                 ConnectionsView(session: session, media: media, deviceStore: deviceStore,
                                 open: { target in
@@ -226,7 +311,8 @@ struct HomeRootView: View {
                 .padding(.top, 52)
                 .transition(pageTransition)
             case .settings:
-                SettingsHomeView(session: session, deviceSettings: deviceStore.map { AnyView(ConsoleConnectionSettings(store: $0)) }, media: media)
+                SettingsHomeView(session: session, deviceSettings: deviceStore.map { AnyView(ConsoleConnectionSettings(store: $0)) },
+                                 media: media, initialRoute: contextSettingsRoute)
                     .transition(pageTransition)
             case .specimen:
                 DesignSpecimenView()
@@ -234,6 +320,81 @@ struct HomeRootView: View {
             }
         }
         .animation(Motion.spring, value: page)
+    }
+
+    private var todayContext: ContextTodayView? {
+        guard session.isDemo, contextPreview.enabled else { return nil }
+        let samples = contextPreview.samples
+        return ContextTodayView(channel: samples.channel, evidence: samples.evidence, day: $contextDay,
+                                todayKey: contextPreview.todayKey, modelConfigured: samples.scenario.modelConfigured,
+                                recordingStarted: session.isRecording || samples.scenario.recordingStarted,
+                                revision: contextPreview.revision, openModel: { openContextSettings("ai") },
+                                openSources: { openContextSettings("capture") }, startRecording: OnboardingLinks.showGuide,
+                                openReview: openContextEvidence, openAbout: { id in contextEntry = id; page = .aboutMe },
+                                requestedThread: contextThread)
+    }
+
+    @ViewBuilder private var aboutMe: some View {
+        if session.isDemo, contextPreview.enabled {
+            let samples = contextPreview.samples
+            Group {
+                if showingContextProfile {
+                    ContextCollaborationView(channel: samples.channel, allowsInstallation: false) { showingContextProfile = false }
+                } else {
+                    ContextAboutView(channel: samples.channel, evidence: samples.evidence,
+                                     modelConfigured: samples.scenario.modelConfigured, revision: contextPreview.revision,
+                                     requestedEntry: contextEntry, openModel: { openContextSettings("ai") },
+                                     openSources: { openContextSettings("capture") }, openReview: { record, id in
+                                         contextEntry = id
+                                         openContextEvidence(record)
+                                     }, openProfile: { showingContextProfile = true })
+                }
+            }
+            .padding(.top, 62)
+        } else {
+            AboutMePlaceholder()
+        }
+    }
+
+    private var reviewEvidence: ContextReviewEvidenceView? {
+        guard let route = contextReview else { return nil }
+        return ContextReviewEvidenceView(ref: route.reference, evidence: route.access,
+                                         revision: route.live ? TimelineService.shared.dataVersion : 0,
+                                         returnToOrigin: returnFromContextEvidence)
+    }
+
+    private func openContextSettings(_ route: String) {
+        contextSettingsRoute = route
+        page = .settings
+        raiseMainWindow()
+    }
+
+    private func openContextEvidence(_ record: ContextEvidenceRecord) {
+        guard session.isDemo else { return }
+        routeEvidence(record, access: contextPreview.samples.evidence, live: false)
+    }
+
+    private func openConversationEvidence(_ record: ContextEvidenceRecord, _ access: ContextEvidenceAccess) {
+        let returnToFloating = assistant.expanded
+        FloatingControl.shared.closePanel()
+        routeEvidence(record, access: access, live: true, returnToFloating: returnToFloating)
+        raiseMainWindow()
+    }
+
+    private func routeEvidence(_ record: ContextEvidenceRecord, access: ContextEvidenceAccess, live: Bool,
+                               returnToFloating: Bool = false) {
+        let origin = page
+        openReviewTimeline(at: record.time, retainingEvidence: true)
+        contextReview = ContextReviewRoute(reference: record.ref, time: record.time, origin: origin, access: access,
+                                           live: live, returnToFloating: returnToFloating)
+    }
+
+    private func returnFromContextEvidence() {
+        guard let route = contextReview else { return }
+        contextReview = nil
+        contextEntry = route.origin == .aboutMe ? contextEntry : nil
+        page = route.origin
+        if route.returnToFloating { FloatingControl.shared.openPanel() }
     }
 
     private var pageTransition: AnyTransition {
@@ -259,12 +420,14 @@ struct HomeRootView: View {
         .frame(height: 52)
     }
 
-    private func openReviewTimeline(at date: Date? = nil) {
+    private func openReviewTimeline(at date: Date? = nil, retainingEvidence: Bool = false) {
+        if !retainingEvidence { contextReview = nil }
         if let date { pendingJump = date }
         showingReviewLibrary = false; page = .review
     }
 
     private func openReviewLibrary() {
+        contextReview = nil
         searchFocused = false
         showingReviewLibrary = true; page = .review
     }

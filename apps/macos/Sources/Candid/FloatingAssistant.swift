@@ -235,10 +235,10 @@ enum FloatingBallState: Equatable {
     func ask() async {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !ai.turnRunning else { return }
-        ai.draft = text
-        draft = ""; draftFromVoice = false
-        await ai.send()
-        askedAt = ai.conversation.messages.last(where: { $0.role == .user && $0.text == text })?.id
+        let originalDraft = draft
+        guard let sent = await ai.sendFromFloating(text) else { return }
+        askedAt = sent
+        if draft == originalDraft { draft = ""; draftFromVoice = false }
     }
 
     func stopAnswer() { ai.stopTurn() }

@@ -17,6 +17,9 @@ struct TimelineHomeView: View {
     var autofocus = true
     var openLibrary: (() -> Void)? = nil
     var importMedia: (() -> Void)? = nil
+    var evidenceTime: Date?
+    var evidencePreview: ContextReviewEvidenceView?
+
     @ViewState private var mediaSearch = TimelineMediaSearch()
 
     @ViewState private var interactions = AIInteractionTimeline()
@@ -78,11 +81,18 @@ struct TimelineHomeView: View {
         VStack(spacing: 0) {
             header.padding(.horizontal, 40).padding(.top, 62)
             ZStack {
-                if let cache { stage(cache) }
-                if let openedID, let episode = scene.episodes.first(where: { $0.id == openedID }) {
+                if let evidencePreview {
+                    VStack {
+                        evidencePreview
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, Space.page).padding(.top, Space.m)
+                    .zIndex(7)
+                } else if let cache { stage(cache) }
+                if evidencePreview == nil, let openedID, let episode = scene.episodes.first(where: { $0.id == openedID }) {
                     detail(episode).zIndex(5)
                 }
-                if let openedPrompt {
+                if evidencePreview == nil, let openedPrompt {
                     AIPromptDetailView(model: interactions, mark: promptMarks.first { $0.id == openedPrompt }, scene: scene,
                                        position: promptPosition, onStep: stepPrompt, onOpen: openTarget, onClose: close)
                         .padding(.horizontal, 28).padding(.top, 14).padding(.bottom, 6)
@@ -123,7 +133,7 @@ struct TimelineHomeView: View {
         }
         .onDisappear { sceneScheduler.setVisible(false) }
         .onChange(of: session.searchText) { _, _ in rebuild() }
-        .onChange(of: pendingJump) { _, _ in consumePendingJump() }
+        .onChange(of: pendingJump, initial: true) { _, _ in consumePendingJump() }
         .onChange(of: session.isRecording) { _, _ in requestRebuild() }
         .task(id: mediaSearchToken) { await refreshMediaSearch() }
         .onChange(of: mediaSearch.version) { _, _ in requestRebuild() }
@@ -447,13 +457,17 @@ struct TimelineHomeView: View {
         guard day == session.selectedDate else { rebuild(); return }
         // An identical scene is not reassigned, so a refresh that found nothing new redraws nothing.
         if built != scene { scene = built } else { TimelinePerf.tick(.sceneUnchanged) }
-        if followingNow {
+        if let evidenceTime {
+            followingNow = false
+            playhead = min(max(evidenceTime, scene.bounds.lowerBound), scene.bounds.upperBound)
+        } else if followingNow {
             playhead = isToday ? min(now, scene.bounds.upperBound) : (scene.activities.last?.end ?? scene.bounds.upperBound)
         } else {
             playhead = min(max(playhead, scene.bounds.lowerBound), scene.bounds.upperBound)
         }
         if let openedID, !scene.episodes.contains(where: { $0.id == openedID }) { self.openedID = nil }
-        if session.searchText.isEmpty, now.timeIntervalSince(widgetPublishedAt) > 15 {
+        if !TimelineService.isolated(isDemo: session.isDemo), session.searchText.isEmpty,
+           now.timeIntervalSince(widgetPublishedAt) > 15 {
             widgetPublishedAt = now
             WidgetPublisher.publish(scene: scene, day: session.selectedDate, isDemo: session.isDemo,
                                     isRecording: session.isRecording, isMicRecording: media?.isRecording ?? false)

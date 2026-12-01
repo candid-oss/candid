@@ -108,9 +108,11 @@ struct FloatingPanelView: View {
         .onAppear { focused = true }
     }
 
+    private var contextContent: FloatingContextContent { FloatingContextContent(assistant: assistant) }
+
     private var hasDetails: Bool {
         assistant.showingSettings || assistant.exchange != nil || assistant.pendingCount > 0
-            || !assistant.problems.isEmpty || assistant.notice != nil
+            || !assistant.problems.isEmpty || assistant.notice != nil || contextContent.isAvailable
     }
 
     private var details: some View {
@@ -121,6 +123,7 @@ struct FloatingPanelView: View {
                 } else {
                     ForEach(assistant.problems.prefix(2), id: \.self) { InlineMessage(kind: .warning, text: $0) }
                     if let exchange = assistant.exchange { answer(exchange.question, exchange.answer) }
+                    contextContent
                     if assistant.pendingCount > 0 { pending }
                     if let notice = assistant.notice { InlineMessage(kind: .note, text: notice) }
                 }
@@ -251,10 +254,7 @@ struct FloatingPanelView: View {
         return VStack(alignment: .leading, spacing: Space.xs) {
             Text(question.text).typography(.secondary, .medium).foregroundStyle(.secondary).lineLimit(2)
             if let reply, !reply.text.isEmpty {
-                Text(AIMarkdown.inline(AIMarkdown.citations(reply.text, label: ai.recordLabel)))
-                    .typography(.body).foregroundStyle(reply.role == .note ? Palette.danger : .primary)
-                    .lineLimit(12).textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
+                FloatingConversationReply(message: reply, model: ai)
             } else if ai.turnRunning {
                 HStack(spacing: Space.xs) {
                     ProgressView().controlSize(.small)
