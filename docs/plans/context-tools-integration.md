@@ -36,7 +36,7 @@ cargo test --manifest-path core/Cargo.toml -p candid-store --lib context_tools
 apps/macos/script/test.sh --context-wire
 ```
 
-在 I3 与 I4 尚未合入同一工作树时，给 Swift 命令传入环境变量 `CANDID_CONTEXT_APP_PACKAGE`，值为 I3 工作树中的 `apps/macos` 绝对路径。这使独立验收使用 I3 的实际客户端。答题请求先校验正整数版本和非空选项编号。真实写入接线时，提交前还需在同一次写入中检查问题仍有效、版本仍相同、所选编号仍在该版本的选项内。
+在 I3 与 I4 尚未合入同一工作树时，给 Swift 命令传入环境变量 `CANDID_CONTEXT_APP_PACKAGE`，值为 I3 工作树中的 `apps/macos` 绝对路径。这使独立验收使用 I3 的实际客户端。答题请求先校验正整数版本和非空选项编号，核心事务接口见[情境选择题交接](#context-questions)。
 
 <a id="v17-interface"></a>
 
@@ -58,9 +58,24 @@ App 使用 `POST /local/context`，请求平铺 `action` 与参数。MCP/CLI 以
 
 新版确切引用只打开当前保留且复验通过的来源、观察或本人自述。音频片段可以定位至指定时间，只有指向整个转写段时才返回全文摘录。旧 `evidence`、`records`、`get_event` 继续接受旧参数。I3 可用 `ContextRead.reference(ref)` 和 `ContextReferenceResult.status` 接入依据展开，`unavailable` 走原有来源不可用状态。旧整数解码器仍可消费 `revision`。
 
+<a id="context-questions"></a>
+
+## 情境选择题交接
+
+核心实现位于 [questions.rs](../../core/crates/candid-store/src/memory_store/questions.rs)。I2 使用以下接口：
+
+| 调用 | 接入位置 |
+|---|---|
+| `take_context_question_on_expand(client, current)` → `Result<Option<ContextQuestionView>>` | 仅在认证为 App 的展开事件发生、且首屏已决定可展示选择题时调用。返回可直接加入 `attention.items` 的一条题目。成功取出即计入七天额度，同一场合只发一次。常规提示读取沿用原入口。 |
+| `answer_context_question(client, &ContextAnswer, current)` → `Result<ContextQuestionOutcome>` | 外层从 `ContextRequest::answer()` 取经校验的请求并沿用访问审计，核心在同一事务内重读并提交。成功返回 `{"status":"answered","id":"…"}` 或 `{"status":"skipped"}`。题目已撤销、过期、处理过或查不到时返回 `question_unavailable`。 |
+
+`current` 是同步的 SQLite 只读函数，签名为 `FnOnce(&TimelineStore) -> Result<Option<ContextQuestion>>`。两处使用同一条确定性规则。提交时按请求的问题 ID 重找当前场合。候选携带场合的稳定 ID、正整数版本、固定截止时间、读者档、当前可读的 v17 对象修订，以及由规则给出的选项。各选项使用稳定 ID，并提供「都不是」和「跳过」。只有明确选择写成自述时才记入规则给出的陈述。候选在数据库中仅留指纹和领取回执，回执记录问题版本、选择和自述 ID。该状态沿用现有工作流元数据。
+
+真实生成暂不接线。现有模型 `waiting_authorization` 依赖具体来源与供应方的权限批准，不能由一条自述解除。冷启动的 `needs_user_action` 只表明需要处理，未给出可转为自述的确定选项。合成套件发布真实 v17 观察来验收核心权限和事务。
+
 <a id="seam-issues"></a>
 
 ## 剩余接缝
 
-- I2 发布交付物和可信运行身份后接入今天、此刻、协作说明、提示、答题和免打扰。答题写入时须在同一次操作里核对问题仍可见、版本未变且选项仍有效。
+- I2 发布交付物和可信运行身份后接入今天、此刻、协作说明、提示与免打扰。选择题的真实触发规则及生产路由接入见[情境选择题交接](#context-questions)。
 - 开放承诺、人物关系展开、跨类型检索与读取配方仍待接入，沿用原有条目、人物与检索工具的契约。

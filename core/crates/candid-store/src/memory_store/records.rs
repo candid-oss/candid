@@ -209,6 +209,21 @@ impl TimelineStore {
         Ok(Some(audience))
     }
 
+    pub(super) fn read_revision_metadata(
+        &self,
+        kind: &str,
+        id: &str,
+        rev: i64,
+    ) -> Result<Option<(MemoryRecord, Option<String>)>> {
+        let record = self.db.first(
+            "SELECT body,file_hash FROM memory_revisions WHERE kind=? AND id=? AND revision=?
+            AND unavailable=0 AND body IS NOT NULL",
+            &[text(kind), text(id), int(rev)],
+            |r| (r.text(0), r.opt_text(1)),
+        )?;
+        record.map(|(body, hash)| Ok((decode(&body)?, hash))).transpose()
+    }
+
     pub(super) fn read_revision(
         &self,
         kind: &str,
@@ -216,16 +231,9 @@ impl TimelineStore {
         rev: i64,
         files: Option<&MemorySnapshot>,
     ) -> Result<Option<MemoryRecord>> {
-        let record = self.db.first(
-            "SELECT body,file_hash FROM memory_revisions WHERE kind=? AND id=? AND revision=?
-            AND unavailable=0 AND body IS NOT NULL",
-            &[text(kind), text(id), int(rev)],
-            |r| (r.text(0), r.opt_text(1)),
-        )?;
-        let Some((body, hash)) = record else {
+        let Some((mut value, hash)) = self.read_revision_metadata(kind, id, rev)? else {
             return Ok(None);
         };
-        let mut value: MemoryRecord = decode(&body)?;
         if let MemoryRecord::Entry(ref mut entry) = value {
             let version =
                 VersionFile::try_from(hash.ok_or_else(|| invalid("missing entry digest"))?)
@@ -809,9 +817,17 @@ impl TimelineStore {
     }
 
     pub(super) fn memory_note_readable(&self, id: &str, client: &str) -> Result<bool> {
-        Ok(self.db.scalar("SELECT COUNT(*) FROM memory_notes n JOIN clients c ON c.client_id=?
-            WHERE n.id=? AND n.kind IN ('statement','answer') AND n.target IS NULL AND c.transport='internal'
-            AND c.revoked_ms IS NULL",&[text(client),text(id)])?>0)
+        let note = self.db.first(
+            "SELECT n.kind,n.target FROM memory_notes n JOIN clients c ON c.client_id=?
+             WHERE n.id=? AND n.kind IN ('statement','answer') AND c.transport='internal'
+             AND c.revoked_ms IS NULL",
+            &[text(client), text(id)], |r| (r.text(0), r.opt_text(1)),
+        )?;
+        match note {
+            Some((_, None)) => Ok(true),
+            Some((kind, Some(question))) if kind == "answer" => self.question_answer_is_recorded(&question, id),
+            _ => Ok(false),
+        }
     }
 
     pub(super) fn memory_denials(&self) -> Result<Vec<Denial>> {
