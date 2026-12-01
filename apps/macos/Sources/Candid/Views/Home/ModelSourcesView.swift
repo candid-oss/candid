@@ -249,15 +249,14 @@ struct PresetTile: View {
                     .frame(width: 28, height: 28)
                     .background(Circle().fill(preset.destination.tint.opacity(0.12)))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(preset.name).typography(.body, .semibold).foregroundStyle(.primary)
+                    Text(preset.name).typography(.body, selected ? .semibold : .medium).foregroundStyle(.primary)
                     Text(preset.hint).typography(.caption, .regular).foregroundStyle(.secondary).lineLimit(2).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
             }
             .padding(10)
             .frame(maxWidth: .infinity, minHeight: 70, alignment: .topLeading)
-            .panelSurface(radius: Radius.medium, level: selected ? .hover : hovering ? .fill : .wash)
-            .selectionEdge(selected, radius: Radius.medium)
+            .panelSurface(radius: Radius.medium, level: selected ? .selected : hovering ? .hover : .wash)
             .contentShape(RoundedRectangle(cornerRadius: Radius.medium, style: .continuous))
         }
         .buttonStyle(.plain)

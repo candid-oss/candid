@@ -8,8 +8,7 @@ enum HomePage: Hashable {
     case connections, device, library, specimen
 }
 
-/// One continuous surface: no sidebar, no toolbar box. Navigation, search and
-/// capture state float over the ambient background and stay out of the way.
+/// The main window shares its backdrop with navigation, search and capture controls.
 struct HomeRootView: View {
     @Bindable var session: DesktopSession
     let media: MediaWorkspaceStore
@@ -308,6 +307,7 @@ private struct SearchCapsule: View {
                 .opacity(focused || !text.isEmpty ? 1 : 0)
                 .textFieldStyle(.plain).typography(.body)
                 .focused($focused)
+                .focusEffectDisabled()
                 .accessibilityIdentifier("candid.search")
                 .onChange(of: text) { _, _ in onEdit() }
                 .onSubmit(onEdit)
@@ -320,7 +320,13 @@ private struct SearchCapsule: View {
         .frame(width: focused || !text.isEmpty ? 220 : 30, height: 30)
         .contentShape(Capsule())
         .onTapGesture(perform: onSearch)
-        .background(Capsule().fill(focused ? Surface.hover.color : Surface.fill.color))
+        .background {
+            if focused || !text.isEmpty {
+                Color.clear.fieldSurface(focused: focused)
+            } else {
+                Capsule().fill(Surface.fill.color)
+            }
+        }
         .animation(Motion.bouncy, value: focused)
         .background {
             Button(L("搜索"), action: onSearch).keyboardShortcut("f", modifiers: .command).opacity(0).allowsHitTesting(false)

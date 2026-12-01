@@ -88,9 +88,9 @@ struct OnboardingView: View {
             HairlineDivider().padding(.vertical, Space.m)
             footer
         }
-        .padding(Space.xl)
+        .padding(Space.page)
         .frame(width: 600, height: 560)
-        .floatingSurface(radius: Radius.card)
+        .floatingSurface()
         .animation(reduceMotion ? nil : Motion.snappy, value: model.step)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in refreshPermissions() }
         .onReceive(DistributedNotificationCenter.default().publisher(for: Notification.Name("com.apple.accessibility.api"))) { _ in refreshPermissions() }

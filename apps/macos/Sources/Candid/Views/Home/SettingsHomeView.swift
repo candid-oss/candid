@@ -38,7 +38,7 @@ struct SettingsHomeView: View {
     }
 
     var body: some View {
-        HStack(alignment: .top, spacing: Space.xs) {
+        HStack(alignment: .top, spacing: 0) {
             sidebar
             detail
                 .id(route)
@@ -58,20 +58,23 @@ struct SettingsHomeView: View {
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: Space.m) {
-            Text(L("设置")).typography(.section).accessibilityAddTraits(.isHeader)
+            Text(L("设置")).typography(.secondary, .semibold).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
                 .padding(.horizontal, Space.s)
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.xxs) {
                     ForEach(main, id: \.id, content: row)
-                    HairlineDivider().padding(.vertical, Space.xs)
+                    Color.clear.frame(height: Space.m).accessibilityHidden(true)
                     ForEach(other, id: \.id, content: row)
                 }
                 .padding(.bottom, Space.m)
             }
             .scrollIndicators(.hidden)
         }
-        .frame(width: 166)
-        .padding(.leading, Space.page)
+        .padding(.horizontal, Space.s)
+        .padding(.top, Space.s)
+        .frame(width: 190)
+        .frame(maxHeight: .infinity, alignment: .topLeading)
+        .sidebarSurface()
     }
 
     private func row(_ item: Item) -> some View {
@@ -91,7 +94,7 @@ struct SettingsHomeView: View {
             .typography(.body, selected ? .semibold : .regular)
             .foregroundStyle(selected ? Color.primary : Color.secondary)
             .padding(.horizontal, Space.s).frame(height: ControlHeight.button + 4)
-            .background(selected ? Surface.selected.color : .clear, in: RoundedRectangle(cornerRadius: Radius.medium))
+            .background(selected ? Surface.selected.color : .clear, in: RoundedRectangle(cornerRadius: Radius.small))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -115,7 +118,7 @@ struct SettingsHomeView: View {
 struct AppearanceSettings: View {
     @AppStorage("console.appearance") private var appearance = "system"
     @AppStorage(Localization.languageKey) private var language = "system"
-    @AppStorage(VisualStyle.key) private var styleRaw = ""
+    private var visualPreference = VisualStylePreference()
     @AppStorage(BackgroundStyleKey.mode) private var mode = "app"
     @AppStorage(BackgroundStyleKey.color) private var hex = "#5B6CFF"
     @AppStorage(BackgroundStyleKey.intensity) private var intensity = 1.0
@@ -124,9 +127,9 @@ struct AppearanceSettings: View {
     @AppStorage(BackgroundStyleKey.styleTint) private var styleTint = ""
     @AppStorage(BackgroundStyleKey.frostTint) private var frostTint = 0.35
 
-    private var style: VisualStyle { VisualStyle.stored(styleRaw, mode: mode) }
+    private var style: VisualStyle { visualPreference.style }
     private var styleBinding: Binding<VisualStyle> {
-        Binding(get: { style }, set: { styleRaw = $0.rawValue; if mode == "plain" { mode = "app" } })
+        Binding(get: { style }, set: { visualPreference.style = $0; if mode == "plain" { mode = "app" } })
     }
 
     var body: some View {
@@ -154,8 +157,14 @@ struct AppearanceSettings: View {
             }
             .id(style).transition(Motion.enter)
             QuietButton(title: L("恢复默认")) {
-                styleRaw = VisualStyle.ambient.rawValue; mode = "app"; hex = "#5B6CFF"; intensity = 1.0; glass = 0.55
-                flow = false; styleTint = ""; frostTint = 0.35
+                visualPreference.style = VisualStyle.defaultStyle
+                mode = "app"
+                hex = "#5B6CFF"
+                intensity = 1.0
+                glass = 0.55
+                flow = false
+                styleTint = ""
+                frostTint = 0.35
             }
             .offset(x: -9)
         }
@@ -221,8 +230,7 @@ private struct StyleTile: View {
                     .foregroundStyle(selected ? Color.primary : Color.secondary)
             }
             .padding(Space.xs)
-            .panelSurface(radius: Radius.medium, level: selected ? .hover : hovering ? .fill : .wash)
-            .selectionEdge(selected)
+            .panelSurface(radius: Radius.medium, level: selected ? .selected : hovering ? .hover : .wash)
             .contentShape(RoundedRectangle(cornerRadius: Radius.medium, style: .continuous))
         }
         .buttonStyle(.plain)
@@ -257,9 +265,7 @@ private struct StyleTile: View {
                 }
                 .padding(8)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .environment(\.visualStyle, style)
-                .environment(\.insideRaisedPanel, false)
-                .panelSurface(radius: 6)
+                .panelSurface(radius: Radius.small)
             }
             .padding(10)
         }

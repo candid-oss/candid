@@ -1,7 +1,6 @@
 import SwiftUI
 
-// The two surface levels above the window's frosted background: a faint wash that unfolds in place,
-// and a floating material for things that hover over content. Nothing gets a border except focus and selection.
+// Shared panel, navigation and settings surfaces.
 
 /// A faint, borderless panel that unfolds under a row: the in-place alternative to a sheet.
 struct InlinePanel<Content: View>: View {
@@ -15,23 +14,31 @@ struct InlinePanel<Content: View>: View {
 }
 
 extension View {
-    /// Hover cards, peeks and popovers drawn by the app: material in the glass styles, a raised solid in the
-    /// flat style; always a hairline edge and a soft drop shadow.
-    func floatingSurface(radius: CGFloat = Radius.large) -> some View {
-        modifier(FloatingSurface(shape: RoundedRectangle(cornerRadius: radius, style: .continuous)))
+    /// Hover cards, popovers and their own windows share a distinct surface.
+    func floatingSurface(radius: CGFloat = Radius.large, castsShadow: Bool = true) -> some View {
+        modifier(FloatingSurface(shape: RoundedRectangle(cornerRadius: radius, style: .continuous),
+                                 castsShadow: castsShadow))
     }
 
-    /// A resting panel: a faint wash over glass, or a white (dark: lifted gray) panel with a soft shadow on flat.
-    /// `level` is the wash used over glass, so hover and selection stay visible in every style.
+    /// A quiet fill for content that expands in place.
     func panelSurface(radius: CGFloat = Radius.large, level: Surface = .wash) -> some View {
-        modifier(PanelSurface(radius: radius, level: level))
+        background(level.color, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
     }
 
-    /// Selection and focus are the only outlines: an accent edge, plus a soft glow while focused.
-    func selectionEdge(_ on: Bool, radius: CGFloat = Radius.medium, glow: Bool = false) -> some View {
-        overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Palette.accent.opacity(on ? 0.5 : 0), lineWidth: 1))
-            .shadow(color: Palette.accent.opacity(on && glow ? 0.12 : 0), radius: 8)
+    /// A custom focus outline for controls that draw their own keyboard navigation.
+    func focusOutline(_ focused: Bool, radius: CGFloat = Radius.small) -> some View {
+        overlay {
+            if focused {
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .strokeBorder(Palette.focus, lineWidth: Surface.focusWidth)
+                    .padding(-2)
+                    .allowsHitTesting(false)
+            }
+        }
     }
+
+    /// A secondary column with one fine edge in the solid style.
+    func sidebarSurface() -> some View { modifier(SidebarSurface()) }
 }
 
 extension View {
@@ -48,35 +55,15 @@ extension View {
     }
 }
 
-private struct InsideRaisedKey: EnvironmentKey { static let defaultValue = false }
-
-extension EnvironmentValues {
-    /// True inside a raised panel: nested panels use a tint instead of raising again.
-    var insideRaisedPanel: Bool {
-        get { self[InsideRaisedKey.self] }
-        set { self[InsideRaisedKey.self] = newValue }
-    }
-}
-
-private struct PanelSurface: ViewModifier {
-    let radius: CGFloat
-    let level: Surface
+private struct SidebarSurface: ViewModifier {
     @Environment(\.visualStyle) private var style
-    @Environment(\.insideRaisedPanel) private var nested
 
     func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        let raised = style == .flat && !nested
-        content
-            .environment(\.insideRaisedPanel, nested || raised)
-            .background {
-            if raised {
-                ZStack {
-                    shape.fill(Palette.raised).shadow(color: .black.opacity(0.07), radius: 6, y: 2)
-                    if level != .wash { shape.fill(level.color) }
+        content.background(alignment: .trailing) {
+            if style == .flat {
+                Palette.side.overlay(alignment: .trailing) {
+                    Rectangle().fill(Surface.hairline).frame(width: Surface.hairlineWidth)
                 }
-            } else {
-                shape.fill(level.color)
             }
         }
     }
@@ -84,15 +71,16 @@ private struct PanelSurface: ViewModifier {
 
 struct FloatingSurface<S: InsettableShape>: ViewModifier {
     let shape: S
+    var castsShadow = true
     @Environment(\.visualStyle) private var style
 
     func body(content: Content) -> some View {
         content
             .background {
-                if style == .flat { shape.fill(Palette.raised) } else { shape.fill(.regularMaterial) }
+                if style == .flat { shape.fill(Palette.floating) } else { shape.fill(.regularMaterial) }
             }
-            .overlay(shape.strokeBorder(Surface.hairline, lineWidth: Surface.hairlineWidth))
-            .shadow(color: .black.opacity(style == .flat ? 0.12 : 0.18), radius: 18, y: 10)
+            .overlay(shape.strokeBorder(Surface.fieldEdge, lineWidth: Surface.hairlineWidth).allowsHitTesting(false))
+            .shadow(color: .black.opacity(castsShadow ? 0.14 : 0), radius: 10, y: 4)
     }
 }
 
@@ -119,7 +107,7 @@ struct SettingsPage<Content: View>: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.l) {
                 HStack {
-                    Text(title).typography(.section)
+                    Text(title).typography(.title).accessibilityAddTraits(.isHeader)
                     Spacer()
                     accessory
                 }
@@ -141,7 +129,8 @@ struct SettingsGroup<Content: View, Accessory: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
-                Text(title).typography(.headline)
+                Text(title).typography(.secondary, .semibold).foregroundStyle(.secondary)
+                    .accessibilityAddTraits(.isHeader)
                 Spacer()
                 accessory
             }
@@ -203,10 +192,13 @@ struct SettingRow<Control: View>: View {
         HStack(alignment: .center, spacing: Space.m) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).typography(.body, .medium)
-                if let detail { Text(detail).typography(.secondary).foregroundStyle(.secondary) }
+                if let detail {
+                    Text(detail).typography(.secondary).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
-            Spacer(minLength: Space.m)
-            control
+            Spacer(minLength: 0)
+            control.layoutPriority(1)
         }
         .padding(.vertical, Space.row)
     }

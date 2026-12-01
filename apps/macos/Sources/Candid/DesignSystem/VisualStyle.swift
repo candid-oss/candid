@@ -31,10 +31,6 @@ enum VisualStyle: String, CaseIterable, Identifiable {
         default: return legacyAmbientTuned ? .ambient : defaultStyle
         }
     }
-
-    static func stored(_ raw: String, mode: String) -> VisualStyle {
-        stored(raw, legacyMode: mode)
-    }
 }
 
 private struct VisualStyleKey: EnvironmentKey {
@@ -63,8 +59,6 @@ extension Palette {
         })
     }
 
-    // Used by the existing floating hosts.
-    static let raised = floating
 }
 
 extension NSAppearance {

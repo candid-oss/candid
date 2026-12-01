@@ -216,7 +216,7 @@ struct DateJumperView: View {
         return Button { onPick(cell.date) } label: {
             Text("\(cell.day)")
                 .typography(.body, cell.isToday || cell.isSelected ? .semibold : nil, digits: true)
-                .foregroundStyle(cell.isSelected ? AnyShapeStyle(.white)
+                .foregroundStyle(cell.isSelected ? AnyShapeStyle(Palette.onAccent)
                                  : cell.isToday ? AnyShapeStyle(Palette.accent)
                                  : !cell.inMonth || cell.isFuture ? AnyShapeStyle(.quaternary)
                                  : empty ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.primary))
@@ -232,7 +232,7 @@ struct DateJumperView: View {
                         if cell.isToday && !cell.isSelected { shape.strokeBorder(Palette.accent.opacity(0.6), lineWidth: 1) }
                     }
                 }
-                .selectionEdge(isFocus, radius: Radius.small, glow: true)
+                .focusOutline(isFocus)
                 .contentShape(shape)
         }
         .buttonStyle(.plain)

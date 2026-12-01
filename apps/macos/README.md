@@ -28,7 +28,7 @@ apps/macos/script/build_and_run.sh
 | `--debug` | Debug build under LLDB |
 | `--logs` | Stream this app's system log |
 
-For QA, launch with `--mock --qa-snapshot-dir DIR --floating-ball`. Write commands to `DIR/request`, one per line. Use `page today`, `page review`, `page review-media` or `page about-me` to navigate. Use `shot NAME`, `menushot NAME` or `ballshot NAME` to save a PNG. `ball summon` exercises the floating shortcut’s action without registering a global key in the demo instance.
+For QA, launch with `--mock --qa-snapshot-dir DIR --floating-ball`. Write commands to `DIR/request`, one per line. Use `page today`, `page review`, `page review-media` or `page about-me` to navigate. Use `shot NAME`, `menushot NAME` or `ballshot NAME` to save a PNG. In mock mode, `size minimum` sizes the main window to its minimum, and `key tab` and `key return` send keys to it. `ball summon` exercises the floating shortcut’s action without registering a global key in the demo instance. With `--floating-ball`, use `ball dock left` or `ball dock right` to exercise placement and `ball escape` to dismiss. Mock voice states use `ball voice listening <text>`, `ball voice recognizing`, `ball voice failed`, and `ball voice result <text>`.
 
 ## Components
 
@@ -73,7 +73,7 @@ SwiftUI 客户端：菜单栏状态、今天、回看、关于我、设置、录
 
 **构建与启动**（在仓库根目录执行）：`apps/macos/script/build_and_run.sh`，产物在 `apps/macos/dist/Candid.app`，启动后默认暂停采集。`--mock` 使用隔离的合成时间线，不做真实采集也不请求权限；`--mock --dark` 为深色合成界面；`--build-only` 只构建打包；`--debug` 用 Debug 构建进入 LLDB；`--logs` 查看本 App 日志。
 
-**界面验收**：用 `--mock --qa-snapshot-dir DIR --floating-ball` 启动。往 `DIR/request` 写入命令，每行一条。`page today`、`page review`、`page review-media` 和 `page about-me` 切换页面。`shot NAME`、`menushot NAME` 和 `ballshot NAME` 保存 PNG。`ball summon` 在演示实例里直接执行唤起动作，无需注册全局按键。
+**界面验收**：用 `--mock --qa-snapshot-dir DIR --floating-ball` 启动。往 `DIR/request` 写入命令，每行一条。`page today`、`page review`、`page review-media` 和 `page about-me` 切换页面。`shot NAME`、`menushot NAME` 和 `ballshot NAME` 保存 PNG。演示模式下，`size minimum` 将主窗口缩到最小尺寸，`key tab` 和 `key return` 向主窗口送入按键。`ball summon` 在演示实例里直接执行唤起动作，无需注册全局按键。使用 `--floating-ball` 后，可用 `ball dock left` 或 `ball dock right` 验证停靠，用 `ball escape` 验证收起。合成听写状态用 `ball voice listening <text>`、`ball voice recognizing`、`ball voice failed` 和 `ball voice result <text>`。
 
 **组件**：对话需要的 Node 和 Pi **不随 App 打包**，在「设置 → 组件」里按需安装到 `~/Library/Application Support/Candid/components/`：系统已有 Node 22.19+ 时直接使用，否则从 nodejs.org 下载固定版本并校验 SHA-256；Pi 按扩展的锁文件用 `npm ci --ignore-scripts` 安装。你自己装的 Pi 会被识别并显示是否兼容，但 对话始终启动固定版本的副本，保证隔离参数与扩展一致。同一页面还显示可选的[语音服务](../../services/voice/README.md)是否在运行。
 

@@ -81,16 +81,24 @@ struct ChromeButton: View {
     let systemImage: String
     let help: String
     var active = false
+    var prominent = false
     let action: () -> Void
     @ViewState private var hovering = false
+    @Environment(\.isEnabled) private var enabled
+
+    private var fill: Color {
+        if prominent && enabled { return Palette.accent.opacity(hovering ? 0.78 : 1) }
+        if !enabled { return prominent ? Surface.fill.color : .clear }
+        return active ? Surface.selected.color : hovering ? Surface.hover.color : .clear
+    }
 
     var body: some View {
         Button(action: action) {
             Image(systemName: systemImage)
                 .typography(.headline, .medium)
-                .foregroundStyle(active ? Color.primary : Color.secondary)
+                .foregroundStyle(prominent && enabled ? Palette.onAccent : active && enabled ? Color.primary : Color.secondary)
                 .frame(width: ControlHeight.field, height: ControlHeight.field)
-                .background(Circle().fill(active ? Surface.selected.color : hovering ? Surface.hover.color : .clear))
+                .background(Circle().fill(fill))
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
