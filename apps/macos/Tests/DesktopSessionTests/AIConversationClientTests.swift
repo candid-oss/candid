@@ -1,0 +1,75 @@
+import CandidClient
+import Foundation
+import Testing
+@testable import Candid
+
+struct AIConversationClientTests {
+    private let id = UUID(uuidString: "7076C3B8-7B23-46D0-AE43-A262989A3B2B")!
+
+    @Test func sendsTypedRequestsAndReadsTheCoreFixture() async throws {
+        let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("../../../../core/fixtures/ai-chats/read-page.json").standardizedFileURL
+        let pageResponse = try Data(contentsOf: fixture)
+        let chatID = id
+        let client = AIConversationClient { method, path, body in
+            #expect(method == "POST" && path == "/local/ai-conversations")
+            let fields = try #require(try JSONSerialization.jsonObject(with: body) as? [String: Any])
+            let action = try #require(fields["action"] as? String)
+            if action != "list" {
+                #expect((fields["id"] as? String).flatMap(UUID.init(uuidString:)) == chatID)
+            }
+            switch action {
+            case "list":
+                #expect(fields["query"] as? String == "合成")
+                return Data(#"{"conversations":[],"next_cursor":null}"#.utf8)
+            case "read":
+                #expect(fields["limit"] as? Int == 1)
+                #expect(fields["cursor"] as? String == "synthetic-cursor")
+                return pageResponse
+            case "create":
+                #expect(fields["title"] as? String == "合成")
+                #expect(fields["created"] as? String == "2026-11-03T09:00:00.125Z")
+                #expect((fields["messages"] as? [Any])?.count == 1)
+                return Data(#"{"revision":1}"#.utf8)
+            case "update":
+                #expect(fields["expected_revision"] as? Int == 1)
+                #expect((fields["upsert"] as? [Any])?.count == 1)
+                #expect((fields["remove"] as? [Any])?.isEmpty == true)
+                return Data(#"{"revision":2}"#.utf8)
+            case "rename":
+                #expect(fields["title"] as? String == "合成改名")
+                #expect(fields["expected_revision"] as? Int == 2)
+                return Data(#"{"revision":3}"#.utf8)
+            case "delete":
+                #expect(fields["expected_revision"] as? Int == 3)
+                return Data("{\"deleted\":\"\(chatID.uuidString)\"}".utf8)
+            default:
+                Issue.record("unexpected synthetic action \(action)")
+                throw CoreError.badResponse
+            }
+        }
+        #expect(try await client.list(query: "合成").conversations.isEmpty)
+        let page = try await client.read(id, cursor: "synthetic-cursor", limit: 1)
+        #expect(page.conversation.id == id && page.conversation.revision == 2)
+        #expect(page.conversation.message_count == 5 && page.next_cursor == "synthetic-next-page")
+        let message = try #require(page.messages.first)
+        #expect(message.summaryOnly == true && message.references == ["synthetic-meeting"])
+
+        let draft = AIChatMessage(role: .user, text: "合成")
+        #expect(try await client.create(id, title: "合成", created: page.conversation.updated, messages: [draft]) == 1)
+        #expect(try await client.update(id, revision: 1, upsert: [draft], remove: []) == 2)
+        #expect(try await client.rename(id, revision: 2, title: "合成改名") == 3)
+        try await client.delete(id, revision: 3)
+    }
+
+    @Test func checksBodySizeBeforeWritingToTheSocket() async {
+        let client = AIConversationClient { _, _, _ in
+            Issue.record("an oversized request reached the transport")
+            return Data()
+        }
+        let draft = AIChatMessage(role: .user, text: String(repeating: "甲", count: AIConversationClient.maxBodyBytes))
+        await #expect(throws: CoreError.self) {
+            _ = try await client.create(id, title: "合成", created: Date(), messages: [draft])
+        }
+    }
+}

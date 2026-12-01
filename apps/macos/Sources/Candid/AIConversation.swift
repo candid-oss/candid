@@ -91,6 +91,9 @@ struct AIChatMessage: Codable, Identifiable, Equatable, Sendable {
     var calls: [AIToolCall]? = nil
     /// The user stopped this answer.
     var stopped: Bool? = nil
+    /// Retained text and citations from the core after the original answer expires.
+    var summaryOnly: Bool? = nil
+    var references: [String]? = nil
 
     /// 「查了 4 条记录 · 录音 11月12日 15:30、邮件 2 条」, or the tools used when nothing was found.
     var stepsSummary: String? {

@@ -83,6 +83,9 @@ private struct Sandbox {
         try await waitFor("core running") { ownedPID(supervisor) != nil }
         let channel = supervisor.channel
         let health = try await channel.health()
+        await #expect(throws: CoreError.badResponse) {
+            _ = try await channel.send("GET", "/health", maxResponseBytes: 1)
+        }
         #expect(health.pid == ownedPID(supervisor))
         #expect(health.parent_pid == getpid())
         let mode = { (url: URL) in ((try? FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions]) as? Int) ?? 0 }
