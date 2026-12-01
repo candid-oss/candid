@@ -115,3 +115,40 @@ fn legacy_import_and_retention_preserve_identity_and_user_text() {
     drop(store);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn managed_pi_compaction_keeps_current_requests_and_citations() {
+    use candid_store::ai_conversations::{compact_managed_pi, RETENTION_MS};
+    let en="Current local time: SYNTHETIC\n<candid_conversation>\nSYNTHETIC old reply\n</candid_conversation>\n\nThe user's current request:\nSYNTHETIC English request";
+    let cn="当前本地时间：合成\n<candid_conversation>\n合成过期回复\n</candid_conversation>\n\n用户当前请求：\n【合成】当前中文请求";
+    let lines = [
+        json!({"type":"message","message":{"role":"user","content":en}}),
+        json!({"type":"message","message":{"role":"user","content":[{"type":"text","text":cn}]}}),
+        json!({"type":"message","message":{"role":"toolResult","timestamp":0,"content":"SYNTHETIC tool content full original [[synthetic-ref]]","details":{"data":"SYNTHETIC raw tool detail"}}}),
+    ];
+    let original = lines
+        .iter()
+        .map(|line| format!("{line}\n"))
+        .collect::<String>();
+    let compacted = compact_managed_pi(original.as_bytes(), RETENTION_MS)
+        .unwrap()
+        .unwrap();
+    let parsed: Vec<Value> = String::from_utf8(compacted.clone())
+        .unwrap()
+        .lines()
+        .map(|s| serde_json::from_str(s).unwrap())
+        .collect();
+    assert_eq!(parsed[0]["message"]["content"], "SYNTHETIC English request");
+    assert_eq!(
+        parsed[1]["message"]["content"][0]["text"],
+        "【合成】当前中文请求"
+    );
+    assert_eq!(
+        parsed[2]["message"]["candid_references"],
+        json!(["synthetic-ref"])
+    );
+    assert!(parsed[2]["message"]["details"].is_null());
+    assert!(compact_managed_pi(&compacted, RETENTION_MS)
+        .unwrap()
+        .is_none());
+}

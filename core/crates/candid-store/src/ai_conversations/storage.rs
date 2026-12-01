@@ -99,15 +99,27 @@ fn collect_refs(message: &ChatMessage) -> BTreeSet<&str> {
     for call in message.calls.iter().flatten() {
         refs.extend(call.records.iter().map(|record| record.event_id.as_str()));
     }
-    for suffix in message.text.split("[[").skip(1) {
-        if let Some((id, _)) = suffix.split_once("]]") {
-            let id = id.trim();
-            if !id.is_empty() && !id.contains(char::is_whitespace) {
-                refs.insert(id);
-            }
-        }
-    }
+    refs.extend(markdown_references(&message.text));
     refs
+}
+
+fn markdown_references(text: &str) -> impl Iterator<Item = &str> {
+    text.split("[[").skip(1).filter_map(|suffix| {
+        let (id, _) = suffix.split_once("]]")?;
+        let id = id.trim();
+        (!id.is_empty() && !id.contains(char::is_whitespace)).then_some(id)
+    })
+}
+
+fn pi_current_request(text: &str) -> Option<&str> {
+    if !(text.starts_with("当前本地时间：") || text.starts_with("Current local time: ")) {
+        return None;
+    }
+    let (_, history) = text.split_once("\n<candid_conversation>\n")?;
+    let (_, request) = history.split_once("\n</candid_conversation>\n\n")?;
+    request
+        .strip_prefix("用户当前请求：\n")
+        .or_else(|| request.strip_prefix("The user's current request:\n"))
 }
 
 fn retained(message: &ChatMessage) -> Result<String> {
@@ -494,13 +506,14 @@ pub fn compact_managed_pi(bytes: &[u8], now: i64) -> Result<Option<Vec<u8>>> {
             let message = &mut row["message"];
             let role = message["role"].as_str().unwrap_or("").to_owned();
             if role == "user" {
-                for block in message["content"].as_array_mut().into_iter().flatten() {
-                    if let Some(text) = block["text"].as_str() {
-                        if let Some((_, suffix)) = text
-                            .split_once("</candid_conversation>\n\n用户当前请求：\n")
-                            .filter(|(prefix, _)| prefix.contains("<candid_conversation>\n"))
-                        {
-                            block["text"] = serde_json::json!(suffix);
+                let content = &mut message["content"];
+                if let Some(request) = content.as_str().and_then(pi_current_request) {
+                    *content = serde_json::json!(request);
+                    changed_row = true;
+                } else if let Some(blocks) = content.as_array_mut() {
+                    for block in blocks {
+                        if let Some(request) = block["text"].as_str().and_then(pi_current_request) {
+                            block["text"] = serde_json::json!(request);
                             changed_row = true;
                         }
                     }
@@ -509,13 +522,17 @@ pub fn compact_managed_pi(bytes: &[u8], now: i64) -> Result<Option<Vec<u8>>> {
                 && message["candid_summary_only"] != true
                 && timestamp.is_none_or(|at| at <= now.saturating_sub(RETENTION_MS))
             {
-                let prose = message["content"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|b| b["text"].as_str())
-                    .collect::<Vec<_>>()
-                    .join("\n");
+                let prose = if let Some(text) = message["content"].as_str() {
+                    text.to_owned()
+                } else {
+                    message["content"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|b| b["text"].as_str())
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                };
                 let calls:Vec<_>=message["content"].as_array().into_iter().flatten().filter(|b|b["type"]=="toolCall")
                     .map(|b|serde_json::json!({"type":"toolCall","id":b["id"],"name":b["name"],"arguments":{}})).collect();
                 let mut content = vec![serde_json::json!({"type":"text","text":summarize(&prose)})];
@@ -539,6 +556,10 @@ pub fn compact_managed_pi(bytes: &[u8], now: i64) -> Result<Option<Vec<u8>>> {
                     }
                 }
                 kept.insert("content".into(), serde_json::json!(content));
+                let references: BTreeSet<_> = markdown_references(&prose).collect();
+                if !references.is_empty() {
+                    kept.insert("candid_references".into(), serde_json::json!(references));
+                }
                 kept.insert("candid_summary_only".into(), serde_json::json!(true));
                 *message = serde_json::Value::Object(kept);
                 changed_row = true;
