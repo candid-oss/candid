@@ -6,7 +6,7 @@ import SwiftUI
 enum FloatingPreferences {
     /// The ball as a whole (the key the old floating toolbar used).
     static let ballKey = "candid.floating"
-    /// Voice input: holding the ball or the voice shortcut.
+    /// Voice input: holding the ball or clicking its microphone.
     static let voiceKey = "candid.floating.voice"
     static let engineKey = "candid.voice.engine"
     static let cloudProviderKey = "candid.voice.cloud.provider"
@@ -33,7 +33,6 @@ struct FloatingSettingsView: View {
     @AppStorage(FloatingPreferences.engineKey) private var engine = VoiceEngineChoice.automatic.rawValue
     @AppStorage(FloatingPreferences.cloudProviderKey) private var cloudProvider = ""
     @AppStorage(FloatingPreferences.cloudModelKey) private var cloudModel = FloatingPreferences.defaultCloudModel
-    private let hotkeys = GlobalHotkeys.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s) {
@@ -58,12 +57,6 @@ struct FloatingSettingsView: View {
                     }
                     Text(L("语音会发到这个来源的 /audio/transcriptions，用它已有的地址和密钥。")).typography(.caption).foregroundStyle(.secondary)
                 }
-                row(L("按住说话的快捷键")) {
-                    MenuChoice(options: [(-1, L("关闭"))] + GlobalHotkeys.voiceKeys.enumerated().map { ($0.offset, $0.element.title) },
-                               selection: Binding(get: { hotkeys.voiceKeyIndex },
-                                                  set: { hotkeys.configureVoice($0 < 0 ? nil : GlobalHotkeys.voiceKeys[$0].binding) }))
-                }
-                if let error = hotkeys.errors[GlobalHotkeys.voiceID] { Text(error).typography(.secondary).foregroundStyle(Palette.danger) }
                 HStack(spacing: Space.xxs) {
                     Text(L("现在会用：")).typography(.secondary).foregroundStyle(.secondary)
                     Text(voice.resolved?.title ?? L("检查中…")).typography(.secondary, .medium)

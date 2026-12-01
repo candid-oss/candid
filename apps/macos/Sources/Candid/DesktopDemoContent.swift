@@ -220,3 +220,29 @@ enum DesktopDemoContent {
         }
     }
 }
+
+/// Isolated demo agenda, independent of the system calendar and reminders.
+final class DemoAgenda: SystemAgenda {
+    func access(_ kind: AgendaKind) -> AgendaAccess { .granted }
+    func requestAccess(_ kind: AgendaKind) async -> AgendaAccess { .granted }
+
+    func events(from start: Date, to end: Date, excluding: Set<String>) async throws -> [AgendaEvent] {
+        let time = start.addingTimeInterval(16 * 3600)
+        guard time < end else { return [] }
+        return [AgendaEvent(id: "synthetic-review", title: L("演示 · 项目回顾"), start: time, end: time.addingTimeInterval(1800),
+                            calendarID: "synthetic", calendar: L("合成样例"))]
+    }
+
+    func reminders(dueBefore end: Date, excluding: Set<String>) async throws -> [AgendaReminder] {
+        [AgendaReminder(id: "synthetic-notes", title: L("演示 · 整理会议笔记"), due: end.addingTimeInterval(-30 * 3600),
+                        listID: "synthetic", list: L("合成样例"))]
+    }
+
+    func createReminder(_ draft: AgendaDraft) async throws -> AgendaReceipt { throw AgendaWriteError.noAccess(.reminders) }
+    func createEvent(_ draft: AgendaDraft) async throws -> AgendaReceipt { throw AgendaWriteError.noAccess(.calendar) }
+    func updateReminder(_ id: String, _ draft: AgendaDraft) async throws -> AgendaReceipt { throw AgendaWriteError.noAccess(.reminders) }
+    func completeReminder(_ id: String) async throws -> AgendaReceipt { throw AgendaWriteError.noAccess(.reminders) }
+    func deleteReminder(_ id: String) async throws -> AgendaReceipt { throw AgendaWriteError.noAccess(.reminders) }
+    func updateEvent(_ id: String, _ draft: AgendaDraft) async throws -> AgendaReceipt { throw AgendaWriteError.noAccess(.calendar) }
+    func deleteEvent(_ id: String) async throws -> AgendaReceipt { throw AgendaWriteError.noAccess(.calendar) }
+}

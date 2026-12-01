@@ -133,17 +133,17 @@ private let clip = VoiceClip(samples: Array(repeating: 0.1, count: 16_000))
     #expect(FloatingStatus.state(recording: true, recordingAudio: false, problems: ["窗口截图需要屏幕录制授权"]) == .problem("窗口截图需要屏幕录制授权"))
 }
 
-@MainActor @Test func voiceHotkeyStartsOnOptionSpaceAndCanBeTurnedOff() throws {
+@MainActor @Test func floatingShortcutStartsOnOptionSpaceAndPreservesAnExplicitOff() throws {
     let name = "synthetic.hotkeys." + UUID().uuidString
     let defaults = try #require(UserDefaults(suiteName: name))
     defer { defaults.removePersistentDomain(forName: name) }
     let model = GlobalHotkeys(defaults: defaults)
-    #expect(model.voiceBinding == .init(key: 49, modifiers: UInt32(Carbon.optionKey)))
-    #expect(model.voiceKeyIndex == 0)
-    model.configureVoice(nil)
-    #expect(GlobalHotkeys(defaults: defaults).voiceBinding == nil)
-    model.configureVoice(GlobalHotkeys.voiceKeys[1].binding)
-    #expect(GlobalHotkeys(defaults: defaults).voiceKeyIndex == 1)
+    #expect(model.floatingBinding == .init(key: 49, modifiers: UInt32(Carbon.optionKey)))
+    #expect(model.floatingKeyIndex == 0)
+    model.configureFloating(nil)
+    #expect(GlobalHotkeys(defaults: defaults).floatingBinding == nil)
+    model.configureFloating(GlobalHotkeys.floatingKeys[1].binding)
+    #expect(GlobalHotkeys(defaults: defaults).floatingKeyIndex == 1)
 }
 
 /// Real Qwen3-ASR on this Mac: `CANDID_VOICE_WAV=<16 kHz mono 16-bit wav>` with the voice service running.

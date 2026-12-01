@@ -150,15 +150,6 @@ enum AgendaDate {
 
 // MARK: Layout
 
-enum AIPageTab: String, Hashable, Sendable { case today, chat }
-
-enum AIPageLayout {
-    /// Narrower than this, the two columns become the 「今天 / 对话」 switch (no drawer).
-    static let splitWidth: CGFloat = 900
-    static let todayWidth: CGFloat = 300
-    static func isSplit(_ width: CGFloat) -> Bool { width >= splitWidth }
-}
-
 // MARK: Chat agent
 
 /// What the page needs from the attached agent; `PiAgent` in the App, a scripted fake in unit tests.
@@ -208,12 +199,6 @@ enum AIRun: Equatable, Sendable {
     var problems: [String: String] = [:]
     private(set) var working: Set<String> = []
 
-    // Layout
-    var tab: AIPageTab = .today
-    /// The chat answered while the narrow layout showed 「今天」.
-    private(set) var chatUnread = false
-    var isSplit = true
-
     // Chat
     private(set) var conversation = AIConversation()
     private(set) var history: [AIConversation] = []
@@ -222,7 +207,6 @@ enum AIRun: Equatable, Sendable {
     private(set) var turnRunning = false
     private(set) var agentProblem: String?
 
-    let workflows: WorkflowControlModel
     /// Skills Pi can run (agents/skills).
     private let skillDefinitions: [AISkill]
     let automation: AutomationModel
@@ -279,7 +263,6 @@ enum AIRun: Equatable, Sendable {
          channel: @escaping () -> LocalChannel? = { TimelineService.shared.channel },
          agent: AIChatAgent? = nil,
          store: AIConversationStore = .standard,
-         workflows: WorkflowControlModel? = nil,
          now: @escaping () -> Date = Date.init,
          excludedCalendars: @escaping () -> Set<String> = { Set(UserDefaults.standard.stringArray(forKey: "ai.agenda.excludedCalendars") ?? []) },
          remoteAllowed: @escaping @MainActor () -> Bool = { AIPageModel.qaAgentIsRemote() },
@@ -291,7 +274,6 @@ enum AIRun: Equatable, Sendable {
         self.people = PeopleCandidatesModel(channel: channel)
         self.agent = agent ?? PiAgent(channel: channel)
         self.store = store
-        self.workflows = workflows ?? WorkflowControlModel()
         self.now = now
         self.excludedCalendars = excludedCalendars
         self.remoteAllowed = remoteAllowed
@@ -319,7 +301,7 @@ enum AIRun: Equatable, Sendable {
 
     // MARK: Today
 
-    /// Everything the left column shows. System calendar items are read fresh, never stored.
+    /// Everything shown on Today. System calendar items are read fresh, never stored.
     func refresh() async {
         loading = true
         defer { loading = false }
@@ -328,7 +310,6 @@ enum AIRun: Equatable, Sendable {
         async let people: Void = refreshSpeakers()
         async let merges: Void = self.people.refresh()
         _ = await (system, core, people, merges)
-        await workflows.refresh()
     }
 
     func refreshSystem() async {
@@ -393,10 +374,6 @@ enum AIRun: Equatable, Sendable {
     var waitingCount: Int { waiting.count + speakers.count + items.count + memos.count + people.candidates.count }
     var eventItems: [AgendaItem] { items.filter(\.isEvent) }
     var reminderItems: [AgendaItem] { items.filter { !$0.isEvent } }
-    /// Jobs still running or failed, for the footer line.
-    var activeJobs: [WorkflowControlModel.Job] { workflows.jobs.filter { ["queued", "running"].contains($0.state) } }
-    var failedJobs: [WorkflowControlModel.Job] { workflows.jobs.filter { $0.state == "failed" } }
-
     // MARK: Decisions
 
     private func agendaCall(_ body: [String: Any]) async throws -> Data {
@@ -544,24 +521,14 @@ enum AIRun: Equatable, Sendable {
         } catch { problems[key] = L("没能确认：%@", error.localizedDescription) }
     }
 
-    func cancel(_ job: WorkflowControlModel.Job) async { await workflows.command("cancel", job: job) }
-    func retry(_ job: WorkflowControlModel.Job) async { await workflows.command("restart", job: job) }
-
     // MARK: Chat
 
-    /// 「问 AI」: brings an item into the chat; in the narrow layout this switches to 「对话」.
+    /// 「问 AI」 attaches an agenda item to the composer.
     func ask(_ item: AIContextItem) {
         if !context.contains(item) { context.append(item) }
-        if !isSplit { tab = .chat }
-        chatUnread = false
     }
 
     func removeContext(_ item: AIContextItem) { context.removeAll { $0 == item } }
-
-    func show(_ tab: AIPageTab) {
-        self.tab = tab
-        if tab == .chat { chatUnread = false }
-    }
 
     /// What Pi receives: the context lines, then the user's words.
     static func prompt(_ text: String, context: [AIContextItem]) -> String {
@@ -610,7 +577,6 @@ enum AIRun: Equatable, Sendable {
         guard canRunSkill(skill.id) else { problems["run:" + AIRun.skill(skill.id).key] = L("技能已关闭，可在 AI 功能设置中开启"); return }
         if skill.input != nil && context.isEmpty {
             pendingSkill = skill
-            show(.chat)
             return
         }
         await submit(display: L("运行「%@」", skill.title), context: context, prompt: skill.prompt(today: now(), context: context), run: .skill(skill.id))
@@ -835,7 +801,6 @@ enum AIRun: Equatable, Sendable {
             if aborted, let i = answerIndex, i == conversation.messages.count - 1 { conversation.messages[i].stopped = true }
             if case .skill = run { Task { await refreshCore() } }
             dropEmptyAnswer()
-            if !isSplit && tab == .today { chatUnread = true }
             persist()
         case .error(let message):
             skillError = message

@@ -2,7 +2,11 @@ import ConsoleCore
 import CandidLocalization
 import SwiftUI
 
-enum HomePage: Hashable { case timeline, library, ai, connections, device, settings, specimen }
+enum HomePage: Hashable {
+    case today, review, aboutMe, settings
+    // Legacy QA and integration routes outside the main navigation.
+    case connections, device, library, specimen
+}
 
 /// One continuous surface: no sidebar, no toolbar box. Navigation, search and
 /// capture state float over the ambient background and stay out of the way.
@@ -18,8 +22,11 @@ struct HomeRootView: View {
     @ViewState private var actionError: String?
     @ViewState private var showingNote = false
     @FocusState private var searchFocused: Bool
-    @AppStorage("candid.floating") private var floating = false
-    @ViewState private var page: HomePage = .timeline
+    @AppStorage(FloatingPreferences.ballKey) private var floating = false
+    @ViewState private var page: HomePage = .today
+    @ViewState private var showingReviewLibrary = false
+    @ViewState private var importingMedia = false
+    @ViewState private var opensConversation = false
     @ViewState private var ambientTint: Color = .accentColor
     @ViewState private var pendingJump: Date?
     @ViewState private var requestedSkill: String?
@@ -38,18 +45,18 @@ struct HomeRootView: View {
         enablesQuickControls || (session.isDemo && ProcessInfo.processInfo.arguments.contains("--floating-ball"))
     }
     private var forcesFloatingBall: Bool { session.isDemo && ProcessInfo.processInfo.arguments.contains("--floating-ball") }
-    /// The AI page and the floating ball share one conversation.
+    /// Today and the floating ball share one conversation.
     private var assistant: FloatingAssistant { FloatingAssistant.shared(session: session, media: media) }
 
     /// The window surface; `body` adds the routing handlers (split in two so the compiler can type-check it).
     private var surface: some View {
         ZStack(alignment: .top) {
-            WindowBackdrop(tint: page == .timeline ? ambientTint : page == .ai ? MediaGlyph.tint(.audio) : .accentColor)
+            WindowBackdrop(tint: page == .review && !showingReviewLibrary ? ambientTint : .accentColor)
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             chrome
             VStack(spacing: 10) {
-                DraftBar(media: media, openLibrary: { page = .library })
+                DraftBar(media: media, openLibrary: openReviewLibrary)
                 feedback
             }
             .padding(.top, 58)
@@ -63,74 +70,116 @@ struct HomeRootView: View {
         .onPreferenceChange(WindowOverlayKey.self) { overlayID = $0?.id }
         .ignoresSafeArea()
         .visualStyleFromSettings()
-        .onAppear { if showMediaOnLaunch { page = .library } else if showsSpecimen { page = .specimen } }
         .onAppear {
-            if enablesQuickControls { GlobalHotkeys.shared.start() }
+            if showMediaOnLaunch { openReviewLibrary() } else if showsSpecimen { page = .specimen }
+            if page != .review || showingReviewLibrary { session.setTimelineVisible(false) }
+        }
+        .onAppear {
             if enablesFloatingBall { FloatingControl.shared.setVisible(floating || forcesFloatingBall, session: session, media: media) }
         }
+        .onChange(of: page) { _, destination in
+            if destination != .review { searchFocused = false }
+        }
         .onChange(of: floating) { _, value in
-            if enablesFloatingBall { FloatingControl.shared.setVisible(value, session: session, media: media) }
+            if enablesFloatingBall { FloatingControl.shared.setVisible(value || forcesFloatingBall, session: session, media: media) }
         }
     }
 
     var body: some View {
+        routedSurface
+            .onReceive(NotificationCenter.default.publisher(for: QASnapshot.command)) { note in
+                guard let line = note.object as? String else { return }
+                var transaction = Transaction()
+                transaction.disablesAnimations = true
+                withTransaction(transaction) { handleQA(line) }
+            }
+            .mediaFileImporter(isPresented: $importingMedia, store: media)
+            .sheet(isPresented: Binding(get: { requestedAutomationRun != nil }, set: { if !$0 { requestedAutomationRun = nil } })) { // style-exempt: task workspace sheet
+                AIWorkspaceSheet(title: L("技能运行记录")) { AutomationRunsView(requestedRun: requestedAutomationRun) }
+            }
+    }
+
+    private var routedSurface: some View {
         surface
-        .onReceive(NotificationCenter.default.publisher(for: .candidOpenAIChat)) { note in
-            page = .ai
-            assistant.ai.show(note.object as? String == "today" ? .today : .chat)
-            NSApp.windows.first { $0.contentView != nil && $0.frame.width > 600 }?.makeKeyAndOrderFront(nil)
-            NSApp.activate(ignoringOtherApps: true)
+        .onChange(of: assistant.mainWindowTarget, initial: true) { _, target in
+            guard let target else { return }
+            switch target {
+            case .today: page = .today
+            case .conversation: page = .today; opensConversation = true
+            case .quickAction(let action): perform(action)
+            }
+            assistant.mainWindowTarget = nil
         }
         .onReceive(NotificationCenter.default.publisher(for: .candidQuickAction)) { note in
-            if note.object as? String == "settings" { page = .settings; NSApp.windows.first { $0.frame.width > 600 }?.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true); return }
-            guard let action = note.object as? QuickAction else { return }
-            if action == .search || action == .note {
-                NSApp.windows.first { $0.contentView != nil && $0.frame.width > 600 }?.makeKeyAndOrderFront(nil)
-            }
-            switch action {
-            case .search: requestSearch()
-            case .compose: ComposePanel.shared.show()
-            case .note: quickNote.target = nil; showingNote = true; NSApp.activate(ignoringOtherApps: true)
-            case .marker: if !session.isDemo { session.addMarker() }
-            case .screenshot: if !session.isDemo && media.canCapture { Task { await media.captureRegion() } }
-            case .recording:
-                if !session.isDemo { Task { if media.isRecording { await media.stopRecording() } else if media.canCapture { await media.startRecording() } } }
-            }
+            if note.object as? String == "settings" { page = .settings; raiseMainWindow(); return }
+            if let action = note.object as? QuickAction { perform(action) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .candidCaptureAllowedWindow)) { _ in
+            if !session.isDemo { session.captureNow() }
         }
         .onReceive(NotificationCenter.default.publisher(for: AIFunctionSettingsView.open)) { _ in
             settingsTab = "ai-functions"; page = .settings
         }
         .onReceive(NotificationCenter.default.publisher(for: .candidRunSkill)) { note in
-            requestedSkill = note.object as? String; page = .ai
+            requestedSkill = note.object as? String; page = .today
         }
         .onReceive(NotificationCenter.default.publisher(for: .candidAutomationRun)) { note in
-            requestedAutomationRun = note.object as? String; page = .ai
+            requestedAutomationRun = note.object as? String; settingsTab = "diagnostics"; page = .settings; raiseMainWindow()
         }
         .onReceive(NotificationCenter.default.publisher(for: .candidOpenRecord)) { note in
             guard let id = note.object as? String, let channel = TimelineService.shared.channel else { return }
             Task {
                 if let data = try? await channel.send("POST", "/v1/get_event", body: JSONSerialization.data(withJSONObject: ["event_id": id])).checked(),
                    let ref = PiToolResult.records("<candid_data>" + (String(data: data, encoding: .utf8) ?? "") + "</candid_data>").first,
-                   let start = AgendaDate.parse(ref.start) { pendingJump = start; page = .timeline }
+                   let start = AgendaDate.parse(ref.start) { openReviewTimeline(at: start) }
                 else { actionError = L("这条来源已不可用") }
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .candidActionError)) { actionError = $0.object as? String }
-        .onReceive(NotificationCenter.default.publisher(for: .candidOpenDay)) { note in if let day = note.object as? Date { pendingJump = day; page = .timeline } }
-        .onReceive(NotificationCenter.default.publisher(for: .candidOpenSearch)) { note in if let text = note.object as? String { session.searchText = text; page = .timeline } }
+        .onReceive(NotificationCenter.default.publisher(for: .candidOpenDay)) { note in if let day = note.object as? Date { openReviewTimeline(at: day) } }
+        .onReceive(NotificationCenter.default.publisher(for: .candidOpenSearch)) { note in if let text = note.object as? String { session.searchText = text; openReviewTimeline() } }
         .onReceive(NotificationCenter.default.publisher(for: .candidNoteReference)) { note in
             quickNote.target = note.object as? String; showingNote = true
         }
         .popover(isPresented: $showingNote) { QuickNoteView(model: quickNote) { showingNote = false } }
         .onChange(of: session.isRecording) { _, value in WidgetPublisher.updateFlags(isRecording: value, isMicRecording: media.isRecording) }
         .onChange(of: media.isRecording) { _, value in WidgetPublisher.updateFlags(isRecording: session.isRecording, isMicRecording: value) }
-        .onReceive(NotificationCenter.default.publisher(for: QASnapshot.command)) { note in
-            let pages: [String: HomePage] = ["timeline": .timeline, "library": .library, "ai": .ai,
-                                             "connections": .connections, "device": .device, "settings": .settings, "specimen": .specimen]
-            if let line = note.object as? String, line.hasPrefix("page "), let target = pages[String(line.dropFirst(5))] { page = target }
-            // Self-test only: `search <text>` types into the search capsule (`search` alone clears it).
-            if let line = note.object as? String, line == "search" || line.hasPrefix("search ") {
-                session.searchText = String(line.dropFirst(min(7, line.count))); page = .timeline
+    }
+
+    private func handleQA(_ line: String) {
+        switch line {
+        case "page today", "page ai": page = .today
+        case "page review", "page timeline": openReviewTimeline()
+        case "page about-me", "page about": page = .aboutMe
+        case "page review-media", "page library": openReviewLibrary()
+        case "page connections": page = .connections
+        case "page device": page = .device
+        case "page settings": page = .settings
+        case "page specimen": page = .specimen
+        case "ball summon" where enablesFloatingBall:
+            FloatingControl.shared.toggleFromShortcut(session: session, media: media)
+        case "search": session.searchText = ""; openReviewTimeline()
+        default:
+            if line.hasPrefix("search ") { session.searchText = String(line.dropFirst(7)); openReviewTimeline() }
+        }
+    }
+
+    private func perform(_ action: QuickAction) {
+        switch action {
+        case .search: requestSearch()
+        case .compose: ComposePanel.shared.show()
+        case .note: quickNote.target = nil; showingNote = true; raiseMainWindow()
+        case .marker: if !session.isDemo { session.addMarker() }
+        case .screenshot:
+            guard !session.isDemo else { return }
+            guard media.canCapture else { actionError = L("请先结束正在进行的资料操作"); return }
+            Task { await media.captureRegion() }
+        case .recording:
+            if !session.isDemo {
+                Task {
+                    if media.isRecording { await media.stopRecording() }
+                    else if media.canCapture { await media.startRecording() }
+                }
             }
         }
     }
@@ -140,19 +189,28 @@ struct HomeRootView: View {
     @ViewBuilder private var content: some View {
         ZStack {
             switch page {
-            case .timeline:
-                TimelineHomeView(session: session, media: media, ambientTint: $ambientTint, pendingJump: $pendingJump, autofocus: !searchFocused)
+            case .today:
+                AIHomeView(requestedSkill: $requestedSkill, opensConversation: $opensConversation,
+                           model: assistant.ai, showInTimeline: { openReviewTimeline(at: $0) })
                     .transition(pageTransition)
-            case .library:
-                MediaWorkspaceView(store: media, showInTimeline: { date in pendingJump = date; page = .timeline })
-                    .transition(pageTransition)
-            case .ai:
-                AIHomeView(session: session, requestedSkill: $requestedSkill, requestedAutomationRun: $requestedAutomationRun,
-                           model: assistant.ai, showInTimeline: { date in pendingJump = date; page = .timeline })
-                    .transition(pageTransition)
+            case .review, .library:
+                if showingReviewLibrary || page == .library {
+                    MediaWorkspaceView(store: media, showInTimeline: { openReviewTimeline(at: $0) },
+                                       backToReview: { openReviewTimeline() })
+                        .transition(pageTransition)
+                } else {
+                    TimelineHomeView(session: session, media: media, ambientTint: $ambientTint, pendingJump: $pendingJump,
+                                     autofocus: !searchFocused, openLibrary: openReviewLibrary,
+                                     importMedia: { importingMedia = true })
+                        .transition(pageTransition)
+                }
+            case .aboutMe:
+                AboutMePlaceholder().transition(pageTransition)
             case .connections:
                 ConnectionsView(session: session, media: media, deviceStore: deviceStore,
-                                open: { page = $0 })
+                                open: { target in
+                                    if target == .library { openReviewLibrary() } else { page = target }
+                                })
                     .transition(pageTransition)
             case .device:
                 Group {
@@ -191,25 +249,37 @@ struct HomeRootView: View {
             HomeNav(page: $page)
             Spacer(minLength: 12)
             HStack(spacing: 8) {
-                SearchCapsule(text: $session.searchText, focused: $searchFocused, onSearch: requestSearch) { if page != .timeline { page = .timeline } }
+                SearchCapsule(text: $session.searchText, focused: $searchFocused, onSearch: requestSearch) { openReviewTimeline() }
                 CaptureControls(session: session, media: media, openSettings: { settingsTab = "capture"; page = .settings })
                 if showsSpecimen {
-                    ChromeButton(systemImage: "swatchpalette", help: L("设计样张"), active: page == .specimen) { toggle(.specimen) }
+                    ChromeButton(systemImage: "swatchpalette", help: L("设计样张"), active: page == .specimen) { page = page == .specimen ? .today : .specimen }
                 }
-                ChromeButton(systemImage: "gearshape", help: L("设置"), active: page == .settings) { toggle(.settings) }
             }
         }
         .padding(.horizontal, 14)
         .frame(height: 52)
     }
 
+    private func openReviewTimeline(at date: Date? = nil) {
+        if let date { pendingJump = date }
+        showingReviewLibrary = false; page = .review
+    }
+
+    private func openReviewLibrary() {
+        searchFocused = false
+        showingReviewLibrary = true; page = .review
+    }
+
     private func requestSearch() {
-        page = .timeline
-        NSApp.windows.first { $0.contentView != nil && $0.frame.width > 600 }?.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        openReviewTimeline()
+        raiseMainWindow()
         searchFocused = true
     }
-    private func toggle(_ target: HomePage) { page = page == target ? .timeline : target }
+
+    private func raiseMainWindow() {
+        NSApp.windows.first { $0.identifier?.rawValue.hasPrefix("desktop") == true }?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
 
     @ViewBuilder private var feedback: some View {
         let message = actionError ?? session.error ?? media.error ?? session.notice

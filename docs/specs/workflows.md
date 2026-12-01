@@ -22,7 +22,7 @@ Candid 里的 AI 功能分两种，另有对外接口：
 | 方式 | 是什么 | 由谁调度 | 例子 |
 |---|---|---|---|
 | 核心内自动 | 固定步骤，至多调一次角色模型，输出经校验后存为派生草稿 | Rust 核心：scan → 作业队列 → prepare → 模型 → complete | 转写、录音命名、摘要、屏幕摘录、人物判断、条目抽取 |
-| 挂接的 agent | [Pi](../glossary.md) 以 RPC 模式由 App 管理，用我们的技能、插件工具和护栏；由 AI 页对话或技能运行启动 | App 的 `SkillRunner` 向核心领取运行，核心冻结范围与预算 | AI 页对话、日回顾、资料与回复检索 |
+| 挂接的 agent | [Pi](../glossary.md) 以 RPC 模式由 App 管理，用我们的技能、插件工具和护栏；由 「今天」里的对话或技能运行启动 | App 的 `SkillRunner` 向核心领取运行，核心冻结范围与预算 | 「今天」里的对话、日回顾、资料与回复检索 |
 | 对外接口 | MCP 与 API，Claude Code、Codex 等接入，同一套工具与权限 | 外部 agent 自己 | 见 [查询接口](query.md) |
 
 另有「帮我写」（第 8 节）：一次模型调用，由 App 快捷键触发，不属于上面两种方式的运行记录。
@@ -70,7 +70,7 @@ Candid 同时是两样东西：
 | **挂接的 agent** | 在 App 里对话并操作内容 | 查找、整理、改标题、标资料；本库内写入可撤销，App 外动作走提案 | 已实现 |
 | | 日回顾 | 技能 `daily-review`；定时钩子，存为天级草稿；推送默认关 | 已实现（自动触发受质量门槛限制，第 5.4 节） |
 | | 资料与回复检索 | 技能 `references-replies`，返回带出处的原文和回复草稿，不代发 | 已实现 |
-| | 问问你的一天（带引用的问答） | AI 页对话；外部 AI 经对外接口用同一套工具 | 已实现 |
+| | 问问你的一天（带引用的问答） | 「今天」里的对话；外部 AI 经对外接口用同一套工具 | 已实现 |
 | | 会议回顾、项目历史、承诺跟踪 | 技能 `meeting-review`、`project-history`、`commitment-tracker`，均为手动 | 已实现 |
 | **对外接口（MCP/API）** | 人和项目页面 | 基于人物与条目，见 [人物与条目](people-items.md) | 已实现（`person` 工具；项目页未验证） |
 | | 提案审批 | 只供 App，带令牌的请求一律拒绝（第 6 节） | 已实现 |
@@ -96,7 +96,7 @@ Candid 同时是两样东西：
 
 | 文件 | 内容 |
 |---|---|
-| `catalog.json`（`candid-workflows/1`） | `workflows`：版本化的流程定义；`features`：功能目录，登记核心内功能与技能，设置页、AI 页和对外接口都读它 |
+| `catalog.json`（`candid-workflows/1`） | `workflows`：版本化的流程定义；`features`：功能目录，登记核心内功能与技能，设置页、对外接口都读它 |
 | `prompts.json`（`candid-prompts/1`） | 固定流程的提示模板：`title`、`summary`、`decisions`、`tags`、`screenshot`、`daily` |
 | `outputs.schema.json`（`candid-workflow-output/1`） | 输出类型：`draft/1`（`text` 1–16000 字符、`source_revision`、`producer`、`prompt_version`、`job_id`）、`candid-voice-result/1` 等 |
 
@@ -143,14 +143,14 @@ Candid 同时是两样东西：
 
 ## 5. 两种方式：核心内自动与挂接的 agent
 
-AI 页在 App 里保留，能和 AI 对话、操作内容。agent 不自己做：挂接外部的 Pi，用我们自己的界面、插件和严格护栏，不用 pi-agent-core 自建循环。
+App 的「今天」和悬浮球可以与 AI 对话、操作内容。agent 不自己做：挂接外部的 Pi，用我们自己的界面、插件和严格护栏，不用 pi-agent-core 自建循环。
 
 <a id="pi-attach"></a>
 
 ### 5.1 Pi 的接入方式
 
 - 版本：`@earendil-works/pi-coding-agent` 1.5.2，锁定在 `agents/pi-extension/package-lock.json`。Node 与 Pi 不随 App 打包：在「设置 → 组件」按需安装；系统已有 Node 22.19+ 时直接使用，否则下载官方 Node 24.22.2 并按固定 SHA-256 校验，Pi 按锁文件安装。升级 Pi 须重新核实下列参数与隔离。
-- 以 RPC 模式（`--mode rpc`，标准输入输出上的 JSON 行协议）作为 App 管理的后台进程运行；聊天界面由 AI 页自己画。
+- 以 RPC 模式（`--mode rpc`，标准输入输出上的 JSON 行协议）作为 App 管理的后台进程运行；App 提供对话界面。
 - 启动参数（`apps/macos/Sources/Candid/PiAgent.swift`，`agents/pi-extension/test/e2e.mjs` 用同一组）：`--no-builtin-tools --no-extensions -e <插件> --tools 'pv_*' --no-mcp --no-skills --no-prompt-templates --no-themes --no-context-files --no-approve --offline --system-prompt <系统提示> --provider candid --model agent_chat`。`--no-extensions` 同时关掉内置插件；显式 `-e` 仍加载。
 - 隔离：环境变量只给 `HOME` 与 `PI_CODING_AGENT_DIR`（指向 App 数据目录下的 `pi/`）、`PI_OFFLINE`、`PI_SKIP_VERSION_CHECK`、`PI_TELEMETRY=0` 和本次运行的核心地址与令牌，不继承用户的环境。工作目录是空目录，项目信任一律拒绝。
 - 模型：插件注册唯一的提供方 `candid`（OpenAI 兼容），指向插件在本机回环上开的随机端口与随机路径；每次请求转给核心 `POST /local/pi/model`，核心用冻结的 `agent_chat` 模型和钥匙串里的密钥发出，记入 `ai_calls`（`client = pi`）。Pi 和模型都拿不到服务商密钥。核心对上游不流式（`stream: false`），插件把整段回答按 SSE 一次回放给 Pi，文字不逐字出现。目前只接 OpenAI 兼容（`openai-chat`）与 Ollama 接口；云端模型须本次运行允许远程。
@@ -230,15 +230,15 @@ AI 页在 App 里保留，能和 AI 对话、操作内容。agent 不自己做�
 | 汇总抽检 | 检查数 > 0 且编造错误 = 0 |
 | 每条要点可点回原处 | `grounded = true` |
 
-评估集本身见 [整理层](curation.md)。AI 页对话接通即可用，回答都带引用；达标前钩子启动的技能只能手动运行。
+评估集本身见 [整理层](curation.md)。「今天」里的对话接通即可用，回答都带引用；达标前钩子启动的技能只能手动运行。
 
 <a id="ai-page"></a>
 
-### 5.5 AI 页与日程
+### 5.5 「今天」与日程
 
-设置页的模型、功能与技能开关见 [模型](models.md)。AI 页是在 App 里使用 AI 的地方，不放开关：
+设置页的模型、功能与技能开关见 [模型](models.md)。App 的「今天」呈现日程和对话：
 
-- 一页两栏：左栏「今天」，自上而下为日程（系统日历，只读）、提醒（系统「提醒事项」今天和逾期的，加上 AI 提的候选）、待你处理（待批准的提案、要你确认的说话人和资料候选）、回顾（最近一次日回顾）；右栏对话，左栏任何一条可「问 AI」作为上下文带入。窗口窄于 900pt 时变成顶部切换。
+- 日程、提醒、待你处理和日回顾沿同一列排列。对话接在这些内容下方，输入框固定在页底。点「问 AI」把日程或候选带到输入框。悬浮球与「今天」共用当前对话。有排队中、运行中或失败的处理任务时，「今天」显示计数，可展开取消或重试。
 - 日程与提醒通过 EventKit 读，不入库，每次打开取今天和逾期的；你自己新建、修改、完成、删除提醒与日程不走提案（删除再确认一次）；Pi 做同样的改动只能提案，删除的提案批准时同样再确认一次。
 - 技能与耗时操作点后变成进度加「取消」，取消即中止这一轮。
 - 对话的呈现：回答上方一行写它查了什么，可展开看每次调用；引用写成 `[[event_id]]`，界面显示为可点的引用并跳到时间线；输入 `@` 可引用一条记录。对话只存在本机，可搜索、可删除。
@@ -251,7 +251,7 @@ AI 页在 App 里保留，能和 AI 对话、操作内容。agent 不自己做�
 ## 6. 承诺与提醒
 
 1. 抽取（`item-extract`，见 [人物与条目](people-items.md)）从对话、邮件、录音里产出承诺、请求、截止时间等候选；候选也可由 Pi 的 `pv_commitment` 写入，存为 `memories`（`kind = commitment`，候选状态）。
-2. 候选出现在日回顾和 AI 页「待你处理」，可以确认、修改或忽略。
+2. 候选出现在日回顾和 「今天」的「待你处理」，可以确认、修改或忽略。
 3. 确认后生成提案（`create_reminder` 或 `create_calendar_event`）；你逐条批准后，App 通过系统接口写入「提醒事项」或日历，回执写回提案。暂不做自动批准。
 4. 你的处理回传给下一次抽取；「后来没再出现」不当作已完成（未验证）。
 
@@ -263,7 +263,7 @@ AI 页在 App 里保留，能和 AI 对话、操作内容。agent 不自己做�
 | `proposal`（`decision`：`approve`、`reject`、`executed`、`failed`；可带 `receipt`、`error`） | 推进提案：`pending → approved → executed \| failed`；失败可重试或拒绝；`approve` 只对 `pending`、`failed` 且属于可执行种类的提案有效；批准先记入核心再写系统，回执（`receipt.item_id`）或失败原因写回提案 |
 | `commitment`（`decision`：`confirm`、`ignore`；可带 `due`） | 决定候选；`confirm` 生成 `create_reminder` 提案 |
 
-可执行种类是 `AGENDA_EXECUTABLE_KINDS`（七种，同第 5.2 节提案档）。AI 页「加到提醒」= 确认候选 + 生成提案 + 批准。
+可执行种类是 `AGENDA_EXECUTABLE_KINDS`（七种，同第 5.2 节提案档）。「今天」里点「加到提醒」= 确认候选 + 生成提案 + 批准。
 
 <a id="references-skill"></a>
 
@@ -301,7 +301,7 @@ Rust store 保存作业与结果，service 调度并路由模型；语音与其�
 
 模型调用分两条通道，互不等待：交互通道（`complete()`、「帮我写」、Pi）给有人在等的事；后台通道是串行的作业 worker（`candid-service/src/workflows.rs`）。HTTP 处理不长期持有 store 互斥锁。
 
-挂接的 agent：Pi 以 RPC 模式作为 App 管理的进程运行，界面由 AI 页自己画，工具只有我们插件提供的读、本库写和提案三档。Codex、Claude Code 等外部 AI 经 MCP/API 使用同一套技能和工具；pi 会话的读取保留（`pv_agent_session`）。核心里不做 Agent 后端或工具循环。
+挂接的 agent：Pi 以 RPC 模式作为 App 管理的进程运行，对话界面由 App 提供，工具只有我们插件提供的读、本库写和提案三档。Codex、Claude Code 等外部 AI 经 MCP/API 使用同一套技能和工具；pi 会话的读取保留（`pv_agent_session`）。核心里不做 Agent 后端或工具循环。
 
 <a id="code"></a>
 
@@ -337,14 +337,14 @@ Rust store 保存作业与结果，service 调度并路由模型；语音与其�
 | 「帮我写」的原计划增强 | 未实现 | 见第 8 节末尾：截图实时识别、人物与条目预取、关键词检索、屏幕问答、标签可删后重生成、`compose_context` |
 | 派生旧修订 30 天清理 | 未验证 | 未查到对应清理任务 |
 | 日回顾通知的默认与推送 | 部分实现 | `notify` 默认关；系统通知由 App 取 `notifications_only` 状态后发出，未逐项核对 |
-| AI 页左右栏、历史对话、`@` 引用等界面细节 | 未验证 | Swift 侧有对应文件，未逐项核对 |
+| 「今天」的历史对话、`@` 引用等界面细节 | 未验证 | Swift 侧有对应文件，未逐项核对 |
 | 模型统计卡片、小图、额外能力推理测试 | 未实现 | 原进度说明里列为未加入 |
 
 <a id="sources"></a>
 
 ## 12. 来源
 
-- 旧 `agent-platform-v1.md`：第 1 节（`#position`）、第 3 节（`#features`）、第 4 节（`#tasks`，含「来源、权限与修订」；「调度、成本与恢复」去 [模型](models.md)）、第 4.1 节（`#skills-triggers`）、第 4.3 节（`#commitments`）、第 4.4 节（`#references-skill`）、第 5 节（`#executors`）。第 4.2 节（`#ai-settings`）的设置部分去 [模型](models.md)，AI 页部分在本文第 5.5 节。
+- 旧 `agent-platform-v1.md`：第 1 节（`#position`）、第 3 节（`#features`）、第 4 节（`#tasks`，含「来源、权限与修订」；「调度、成本与恢复」去 [模型](models.md)）、第 4.1 节（`#skills-triggers`）、第 4.3 节（`#commitments`）、第 4.4 节（`#references-skill`）、第 5 节（`#executors`）。第 4.2 节（`#ai-settings`）的设置部分去 [模型](models.md)，「今天」与对话部分在本文第 5.5 节。
 - 旧 `timeline-v1.md` 第 7 节：取消内置助手的决定去 [决定流水](../decisions/log.md)，现行规则并入第 5、9 节。
 - 旧 `ai-v1-plan.md` 第 4 节（M3）：并入第 8 节，按现状重写。
 - 带日期的决定句（含「设计决定：」引用块）去 [决定流水](../decisions/log.md)；实施进度去 [版本记录](../changelog.md)。
