@@ -756,6 +756,7 @@ impl TimelineStore {
             if request["client"] != "app" && request["job"]["id"].is_string() {
                 self.organization_job_allows(&request["job"])?;
             }
+            self.reserve_activity_model_input(request)?;
             let id = uuid_v4();
             let p = &request["provider"];
             let model = &request["assignment"]["model"]["model_id"];

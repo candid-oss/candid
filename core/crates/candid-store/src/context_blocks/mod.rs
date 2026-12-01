@@ -1,6 +1,7 @@
 //! In-memory curation of already admitted evidence. See docs/specs/curation.md#context-block-rules.
 
 mod evidence;
+mod ownership;
 mod partition;
 pub(crate) mod reader;
 mod replay;
@@ -325,6 +326,8 @@ pub struct BlockDraft {
     pub sources: BTreeSet<String>,
     pub primary: Topic,
     pub members: Vec<BlockMember>,
+    #[serde(default)]
+    pub layout_event_ids: BTreeSet<String>,
 }
 
 fn invalid(reason: &str) -> TimelineError {

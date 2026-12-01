@@ -371,9 +371,13 @@ impl TimelineStore {
             return Err(bad("cache_hit"));
         }
         self.workflow_budget(&c, a, input.content.len())?;
+        let ownership_evidence = input.evidence.iter().cloned()
+            .chain(ep.frames.iter().map(|f|f.event_id.clone()))
+            .collect::<std::collections::BTreeSet<_>>();
+        self.context_legacy_preflight(&ownership_evidence)?;
         let prompt = self.activity_prompt();
         Ok(
-            json!({"job":job,"speech":false,"step":"screen-episodes","provider":provider,"assignment":a,"content":input.content,"prompt":prompt,"json_mode":true,"response_schema":{"type":"object","properties":{"title":{"type":"string"},"summary":{"type":"string"},"citations":{"type":"array","items":{"type":"string"}}},"required":["title","summary","citations"],"additionalProperties":false},"refs":input.refs,"evidence":input.evidence,"cache_key":cache_key,"source_revision":data["digest"],"config_revision":sha256_hex(&serde_json::to_vec(&c)?),"feature_revision":self.feature_settings()?["items"]["screen-episodes"]}),
+            json!({"job":job,"speech":false,"step":"screen-episodes","provider":provider,"assignment":a,"content":input.content,"prompt":prompt,"json_mode":true,"response_schema":{"type":"object","properties":{"title":{"type":"string"},"summary":{"type":"string"},"citations":{"type":"array","items":{"type":"string"}}},"required":["title","summary","citations"],"additionalProperties":false},"refs":input.refs,"evidence":input.evidence,"ownership_evidence":ownership_evidence,"cache_key":cache_key,"source_revision":data["digest"],"config_revision":sha256_hex(&serde_json::to_vec(&c)?),"feature_revision":self.feature_settings()?["items"]["screen-episodes"]}),
         )
     }
     /// A deterministic provider rejection blocks this configuration instead of charging every queued episode.

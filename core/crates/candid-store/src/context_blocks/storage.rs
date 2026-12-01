@@ -28,7 +28,6 @@ pub(super) struct StoredBlock {
 
 struct DaySlot {
     id: String,
-    last: i64,
     rev: Option<i64>,
     draft: Option<BlockDraft>,
 }
@@ -38,12 +37,15 @@ impl TimelineStore {
         self.finished_work_account(CUT_JOB_KIND, &day.to_string(), "blocks/1", cpu, wall)
     }
 
-    pub fn context_dirty_day(&self) -> Result<Option<i64>> {
-        // Recent changes first. Backfill enumerates days with evidence only once and skips the empty intervals.
+    pub fn context_dirty_day(&self) -> Result<Option<(i64, i64)>> {
+        // Coalesce foreground bursts until quiet/self-contained for replay, with an hour cap.
+        // The due time belongs to recorded changes. Empty windows never register a deadline.
+        let now = self.clock.now_ms();
         self.db.first(
-            "SELECT day_ms FROM block_dirty ORDER BY day_ms DESC LIMIT 1",
-            &[],
-            |r| r.int(0),
+            "SELECT day_ms,MIN(first_ms+3600000,last_ms+300000) AS due FROM block_dirty
+           ORDER BY (due<=?) DESC, CASE WHEN due<=? THEN -day_ms ELSE due END LIMIT 1",
+            &[int(now), int(now)],
+            |r| (r.int(0), r.int(1)),
         )
     }
 
@@ -93,14 +95,26 @@ impl TimelineStore {
             },
         )?;
         let slots = self.context_slots(day)?;
+        let old_layout = slots
+            .iter()
+            .filter_map(|slot| {
+                slot.draft
+                    .as_ref()
+                    .map(|draft| (&draft.id, &draft.layout_event_ids))
+            })
+            .collect::<BTreeMap<_, _>>();
         let previous = slots
             .iter()
             .filter_map(|row| row.draft.clone())
+            .map(|mut draft| {
+                draft.layout_event_ids.clear();
+                draft
+            })
             .collect::<Vec<_>>();
         let erased = slots
             .iter()
             .any(|slot| slot.rev.is_some() && slot.draft.is_none());
-        let patch = timeline.recut(
+        let mut patch = timeline.recut(
             &previous,
             &[if erased {
                 window
@@ -108,6 +122,36 @@ impl TimelineStore {
                 dirty.unwrap_or(window)
             }],
         )?;
+        let layout_for = |range: TimeRange| {
+            snapshot
+                .layout
+                .iter()
+                .filter(|(time, _)| time.start_ms <= range.end_ms && time.end_ms >= range.start_ms)
+                .map(|(_, id)| id.clone())
+                .collect::<BTreeSet<_>>()
+        };
+        for draft in &mut patch.upserted {
+            draft.layout_event_ids = layout_for(draft.time);
+        }
+        let touched = dirty.unwrap_or(window);
+        for prior in &previous {
+            if prior.time.start_ms > touched.end_ms
+                || prior.time.end_ms < touched.start_ms
+                || patch.removed_ids.contains(&prior.id)
+                || patch.upserted.iter().any(|d| d.id == prior.id)
+            {
+                continue;
+            }
+            let new_layout = layout_for(prior.time);
+            if old_layout
+                .get(&prior.id)
+                .is_some_and(|old| **old != new_layout)
+            {
+                let mut draft = prior.clone();
+                draft.layout_event_ids = new_layout;
+                patch.upserted.push(draft);
+            }
+        }
         let removed: BTreeSet<_> = patch
             .removed_ids
             .iter()
@@ -131,10 +175,13 @@ impl TimelineStore {
                 self.record_change("block",id,"delete")?;
             }
             for mut draft in patch.upserted {
-                // Reuse a wiped slot if the fresh block is still anchored to the same beginning.
-                if let Some(existing) = slots.iter().find(|row|row.id==draft.id && row.rev.is_none() && row.last>0) {
-                    let seed = draft.id.clone();
-                    draft.id = format!("block:{}",crate::sha256_hex(format!("{seed}/{}",existing.last)));
+                // Preserve the same currently invalidated ID when its beginning still matches.
+                // Previously retired IDs stay reserved even when a similar block reappears.
+                let seed = draft.id.clone();
+                let mut suffix=1;
+                while slots.iter().any(|row|row.id==draft.id && row.rev.is_none()) {
+                    draft.id=format!("block:{}",crate::sha256_hex(format!("{seed}/{suffix}")));
+                    suffix+=1;
                 }
                 self.append_context_revision(day,&draft,None,None)?;
                 self.record_change("block",&draft.id,"update")?;
@@ -146,12 +193,12 @@ impl TimelineStore {
 
     fn context_slots(&self, day: i64) -> Result<Vec<DaySlot>> {
         self.db.query(
-            "SELECT b.block_id,b.last_rev,b.current_rev,r.draft_json
+            "SELECT b.block_id,b.current_rev,r.draft_json
              FROM blocks b LEFT JOIN block_revisions r ON r.block_id=b.block_id AND r.rev=b.current_rev
              WHERE b.day_ms=? ORDER BY b.start_ms,b.block_id",
-            &[int(day)],|r|(r.text(0),r.int(1),r.opt_int(2),r.opt_text(3))
-        )?.into_iter().map(|(id,last,rev,draft)|{
-            Ok(DaySlot{id,last,rev,draft:draft.map(|raw|serde_json::from_str(&raw)).transpose()?})
+            &[int(day)],|r|(r.text(0),r.opt_int(1),r.opt_text(2))
+        )?.into_iter().map(|(id,rev,draft)|{
+            Ok(DaySlot{id,rev,draft:draft.map(|raw|serde_json::from_str(&raw)).transpose()?})
         }).collect()
     }
 
@@ -200,6 +247,12 @@ impl TimelineStore {
                     ],
                 )?;
             }
+        }
+        for event in &draft.layout_event_ids {
+            self.db.execute(
+                "INSERT INTO block_evidence VALUES(?,?,-1,?,'layout',?)",
+                &[text(id), int(rev), text(event), text(event)],
+            )?;
         }
         self.db.execute(
             "UPDATE blocks SET start_ms=?,end_ms=?,last_rev=?,current_rev=? WHERE block_id=?",
@@ -319,6 +372,7 @@ pub(super) fn all_events(draft: &BlockDraft) -> BTreeSet<String> {
         .members
         .iter()
         .flat_map(|member| member.raw_event_ids.iter().cloned())
+        .chain(draft.layout_event_ids.iter().cloned())
         .collect()
 }
 
@@ -335,7 +389,8 @@ fn projection(block: &StoredBlock) -> Value {
     view["start"] = json!(d.time.start_ms);
     view["end"] = json!(d.time.end_ms);
     view["sources"] = json!(d.sources);
-    view["refs"] = json!(refs);
+    view["refs"] = json!(refs.iter().take(64).collect::<Vec<_>>());
+    view["ref_count"] = json!(refs.len());
     view["threads"] = json!([]);
     view["status"] = json!("draft");
     view

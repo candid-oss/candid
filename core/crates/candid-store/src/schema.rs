@@ -398,6 +398,12 @@ CREATE TABLE block_evidence (
 ) STRICT;
 CREATE INDEX block_evidence_event ON block_evidence(event_id,block_id,rev);
 CREATE INDEX block_evidence_object ON block_evidence(object_kind,object_id,block_id,rev);
+CREATE TABLE block_model_owners (
+  event_id TEXT NOT NULL,
+  fingerprint TEXT NOT NULL,
+  lane TEXT NOT NULL CHECK (lane IN ('legacy','context')),
+  PRIMARY KEY(event_id,fingerprint)
+) STRICT;
 CREATE TABLE block_dirty (
   day_ms INTEGER PRIMARY KEY,
   first_ms INTEGER NOT NULL,
@@ -430,9 +436,11 @@ pub(crate) fn install_context_blocks(db: &crate::db::Db) -> crate::Result<()> {
             UNION ALL SELECT d+86400000 FROM days WHERE d<{last}) SELECT d FROM days) WHERE 1
           ON CONFLICT(day_ms) DO UPDATE SET first_ms=MIN(first_ms,excluded.first_ms),last_ms=MAX(last_ms,excluded.last_ms);")
     };
-    let event_change = |row: &str| enqueue(&format!("{row}.start_ms"), &format!("{row}.end_ms"),
-        &format!("{row}.kind IN ('app.focus','window.focus','speech.segment','coverage.gap')"));
     let relevant = "('app.focus','window.focus','screen.text','mail.message','ai.prompt','ai.turn','speech.segment','calendar.event','project.file_change','coverage.gap','system.state')";
+    let event_change = |row: &str| enqueue(
+        &format!("CASE WHEN {row}.kind IN {relevant} AND {row}.time_basis<>'imported' THEN {row}.start_ms END"),
+        &format!("{row}.end_ms"), &format!("{row}.kind IN ('app.focus','window.focus','speech.segment','coverage.gap')"));
+
     // Invalidation happens even with background processing suspended. Reverse keys stay available to I1b.
     let invalidate = |selection: &str| format!(
         "UPDATE block_revisions SET draft_json=NULL,reading_json=NULL,invalidated_ms=unixepoch('now')*1000

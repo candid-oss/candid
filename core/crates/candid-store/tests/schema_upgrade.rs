@@ -31,7 +31,7 @@ fn strip_v16(db: &Db) {
     for name in db.query("SELECT name FROM sqlite_master WHERE type='trigger' AND (name GLOB 'block_*' OR name GLOB 'blocks_*')", &[], |r| r.text(0)).unwrap() {
         db.script(&format!("DROP TRIGGER {name}")).unwrap();
     }
-    db.script("DROP TABLE block_evidence; DROP TABLE block_revisions; DROP TABLE blocks; DROP TABLE block_dirty;").unwrap();
+    db.script("DROP TABLE block_evidence; DROP TABLE block_revisions; DROP TABLE blocks; DROP TABLE block_dirty; DROP TABLE block_model_owners; DELETE FROM store_meta WHERE key='blocks.backfill/1';").unwrap();
 }
 
 fn open(root: &std::path::Path) -> Result<TimelineStore> {

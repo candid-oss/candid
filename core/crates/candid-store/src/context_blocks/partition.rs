@@ -221,6 +221,7 @@ impl<'a> BlockTimeline<'a> {
                     sources,
                     primary: primary.clone(),
                     members,
+                    layout_event_ids: BTreeSet::new(),
                 })
             })
             .collect()

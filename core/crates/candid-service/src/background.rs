@@ -89,7 +89,7 @@ pub const AUDIO_COMPACTION_NEW: Trigger = Trigger { name: "audio_compaction", re
 /// The service's own steps (the store's scans are [`candid_store::background::SCANS`]).
 const CONTEXT_CUT: Trigger = Trigger { name: "context_cut", reads: &["block_dirty", "store_meta:power."] };
 const CHAT_RETENTION: Trigger = Trigger { name: "chat_retention", reads: &["ai_chat_messages", "store_meta:power."] };
-pub const STEPS: &[Trigger] = &[JOB_QUEUE, VOICE_CLEANUP, AUDIO_COMPACTION, CHAT_RETENTION];
+pub const STEPS: &[Trigger] = &[JOB_QUEUE, VOICE_CLEANUP, AUDIO_COMPACTION, CHAT_RETENTION, CONTEXT_CUT];
 
 /// Whether a write to `table` can give some step work: only those wake the thread (an audit row of an App query
 /// does not).
@@ -129,6 +129,7 @@ impl Background {
                 on_start();
             }
         }
+        self.context_cut(store, outside);
         let queue = {
             let s = lock(store);
             let stamp = Gate::stamp(&s, &JOB_QUEUE, outside.wrapping_add(crate::workflows::authorization_revision()));
@@ -153,7 +154,6 @@ impl Background {
             self.gate.ran(&JOB_QUEUE, stamp, due);
             again |= outcome.ran;
         }
-        self.context_cut(store, outside);
         self.audio_compaction(store);
         self.chat_retention(store, outside);
         again || self.due_now(store, outside)
@@ -187,7 +187,7 @@ impl Background {
             let run = (|| {
                 let seeded = s.seed_context_backfill()?;
                 let day = s.context_dirty_day()?;
-                if let Some(day) = day {
+                if let Some((day, _)) = day.filter(|(_, due)| *due <= now) {
                     s.refresh_context_blocks(day)?;
                     s.context_cut_account(day, crate::scheduling::thread_cpu_ms() - cpu, started.elapsed().as_millis() as i64)?;
                 } else if seeded {
@@ -196,7 +196,7 @@ impl Background {
                 s.context_dirty_day()
             })();
             match run {
-                Ok(Some(_)) => due = Some(now),
+                Ok(Some((_, next))) => due = Some(next),
                 Err(error) => {
                     eprintln!("后台：跨来源切块 {}", error.message());
                     due = Some(now + FALLBACK.as_millis() as i64);

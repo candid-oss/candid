@@ -25,6 +25,7 @@ pub(super) struct EvidenceWindow {
     pub evidence: Vec<Evidence>,
     pub interruptions: Vec<Interruption>,
     pub transitions: Vec<i64>,
+    pub layout: Vec<(TimeRange, String)>,
 }
 
 const EVENT_COLUMNS: &str = "e.event_id,e.source_id,s.kind,e.kind,e.start_ms,e.end_ms,e.time_uncertainty_ms,e.actor,e.thread_id,e.parent_event_id,e.url,e.payload_json";
@@ -33,7 +34,7 @@ impl TimelineStore {
     pub(super) fn organization_context(&self) -> Result<ClientContext> {
         let mut allowed_sources = Vec::new();
         for source in self.sources()? {
-            if source.status == "revoked" || !source.policy.store_text {
+            if source.status == "revoked" {
                 continue;
             }
             if source.kind == "agent.transcript" {
@@ -44,6 +45,8 @@ impl TimelineStore {
                 if !(policy.read && policy.activity && policy.content.user) {
                     continue;
                 }
+            } else if !source.policy.store_text {
+                continue;
             }
             allowed_sources.push(source.source_id);
         }
@@ -98,16 +101,18 @@ impl TimelineStore {
               AND COALESCE(json_extract(e.payload_json,'$.native_hidden'),0)=0 AND ({})
               ORDER BY e.start_ms,e.event_id", source_rule(), scope.sql()
         );
-        let args = scope.with(vec![
+        let mut args = vec![
             int(window.start_ms),
             int(window.end_ms),
             int(window.start_ms),
             int(window.start_ms),
-        ]);
+        ];
+        args.extend(scope.params);
         let mut out = EvidenceWindow {
             evidence: Vec::new(),
             interruptions: Vec::new(),
             transitions: Vec::new(),
+            layout: Vec::new(),
         };
         let mut departure = None;
         let mut covered = BTreeMap::new();
@@ -143,16 +148,19 @@ impl TimelineStore {
                     };
                     if let Some(time) = row.interval() {
                         out.interruptions.push(Interruption { time, kind });
+                        out.layout.push((time, row.id.clone()));
                     }
                     continue;
                 }
                 "system.state" if row.source_kind == "mac.desktop" => {
                     match row.payload["change"].as_str() {
                         Some("lock" | "locked" | "sleep" | "session_inactive") => {
-                            departure.get_or_insert(row.start);
+                            departure.get_or_insert((row.start, row.id.clone()));
                         }
                         Some("unlock" | "unlocked" | "wake" | "session_active") => {
-                            if let Some(start_ms) = departure.take().filter(|at| *at < row.start) {
+                            if let Some((start_ms, id)) =
+                                departure.take().filter(|(at, _)| *at < row.start)
+                            {
                                 out.interruptions.push(Interruption {
                                     time: TimeRange {
                                         start_ms,
@@ -160,14 +168,33 @@ impl TimelineStore {
                                     },
                                     kind: InterruptionKind::Away,
                                 });
+                                let range = TimeRange {
+                                    start_ms,
+                                    end_ms: row.start,
+                                };
+                                out.layout.push((range, id));
+                                out.layout.push((range, row.id.clone()));
                             }
                         }
                         _ => {}
                     }
                     continue;
                 }
-                "window.focus" => out.transitions.push(row.start),
-                "ai.prompt" | "mail.message" | "screen.text" if covered.contains_key(&row.id) => {
+                "window.focus" => {
+                    out.transitions.push(row.start);
+                    out.layout.push((
+                        TimeRange {
+                            start_ms: row.start,
+                            end_ms: row.start.saturating_add(1),
+                        },
+                        row.id.clone(),
+                    ));
+                }
+                "ai.prompt" | "mail.message" if covered.contains_key(&row.id) => continue,
+                "screen.text"
+                    if covered.contains_key(&row.id)
+                        && row.payload["record_evidence"]["active"] != true =>
+                {
                     continue
                 }
                 _ => {}
@@ -176,7 +203,7 @@ impl TimelineStore {
                 out.evidence.push(entry);
             }
         }
-        if let Some(start_ms) = departure.filter(|at| *at < window.end_ms) {
+        if let Some((start_ms, id)) = departure.filter(|(at, _)| *at < window.end_ms) {
             out.interruptions.push(Interruption {
                 time: TimeRange {
                     start_ms,
@@ -184,6 +211,13 @@ impl TimelineStore {
                 },
                 kind: InterruptionKind::Away,
             });
+            out.layout.push((
+                TimeRange {
+                    start_ms,
+                    end_ms: window.end_ms,
+                },
+                id,
+            ));
         }
         out.evidence.extend(messages);
         out.evidence.extend(excerpts);
@@ -205,12 +239,18 @@ impl TimelineStore {
         if let Some(url) = row.url.as_ref().filter(|url| url.starts_with("file://")) {
             strong.insert(StrongAnchor::Document(url.clone()));
         }
+        let capture = &row.payload["record_evidence"];
+        if let Some(path) = capture["object"]["key"]
+            .as_str()
+            .filter(|_| capture["object"]["basis"] == "path")
+        {
+            strong.insert(StrongAnchor::Document(path.into()));
+        }
         let activity = match row.kind.as_str() {
             "app.focus" | "window.focus" => {
-                let Some(time) = row.interval() else {
-                    return Ok(None);
-                };
-                occurrence = Occurrence::Interval { time };
+                if let Some(time) = row.interval() {
+                    occurrence = Occurrence::Interval { time };
+                }
                 Activity::Desktop
             }
             "speech.segment" => {
@@ -251,6 +291,7 @@ impl TimelineStore {
                     Activity::Passive
                 }
             }
+            "screen.text" if capture["active"] == true => Activity::Desktop,
             "ai.prompt" | "ai.turn" if row.actor == "self" => Activity::Action,
             "mail.message" if row.actor == "self" && row.payload["direction"] == "sent" => {
                 outcome = Some(Outcome::Sent);
@@ -376,13 +417,28 @@ impl TimelineStore {
     ) -> Result<BTreeSet<String>> {
         let sql = format!("SELECT event_id FROM {table} WHERE {key}=?");
         let ids = self.db.query(&sql, &[text(id)], |r| r.text(0))?;
-        let mut deps: BTreeSet<_> = ids.iter().cloned().collect();
-        for id in ids {
+        let mut deps = BTreeSet::new();
+        let mut pending = ids;
+        while let Some(id) = pending.pop() {
+            if !deps.insert(id.clone()) {
+                continue;
+            }
+            if let Some(parent) = self
+                .db
+                .first(
+                    "SELECT parent_event_id FROM events WHERE event_id=?",
+                    &[text(&id)],
+                    |r| r.opt_text(0),
+                )?
+                .flatten()
+            {
+                pending.push(parent);
+            }
             let linked = self.db.query(
                 "SELECT json_extract(l.value,'$.event_id') FROM events e,json_each(e.payload_json,'$.source_links.refs') l
                  WHERE e.event_id=? AND json_extract(l.value,'$.event_id') IS NOT NULL",
                 &[text(&id)], |r|r.text(0))?;
-            deps.extend(linked);
+            pending.extend(linked);
         }
         Ok(deps)
     }
@@ -424,6 +480,7 @@ impl TimelineStore {
                 }
                 self.field_text(id, "transcript")
             }
+            "screen.text" => self.field_text(id, "body"),
             "ai.prompt" => self.field_text(id, "prompt"),
             "ai.turn" | "mail.message" => self.field_text(id, "body"),
             _ => Ok(self
@@ -451,7 +508,9 @@ impl Event {
 }
 
 fn source_rule() -> &'static str {
-    "s.status<>'revoked' AND json_extract(s.policy_json,'$.store_text')=1
+    "s.status<>'revoked' AND (json_extract(s.policy_json,'$.store_text')=1 OR
+      (s.kind='agent.transcript' AND json_extract(s.policy_json,'$.read')=1 AND
+       json_extract(s.policy_json,'$.activity')=1 AND json_extract(s.policy_json,'$.content.user')=1))
      AND NOT EXISTS (SELECT 1 FROM json_each(s.policy_json,'$.exclude.apps') x WHERE x.value=e.app_bundle_id)
      AND NOT EXISTS (SELECT 1 FROM json_each(s.policy_json,'$.exclude.threads') x WHERE x.value=e.thread_id)
      AND NOT EXISTS (SELECT 1 FROM json_each(s.policy_json,'$.exclude.patterns'))"

@@ -31,10 +31,10 @@ impl TimelineStore {
         let now = self.clock.now_ms();
         let unowned = "b.current_rev IS NOT NULL AND r.invalidated_ms IS NULL AND r.reading_json IS NULL
           AND NOT EXISTS(SELECT 1 FROM block_dirty d WHERE d.day_ms=b.day_ms AND d.first_ms<b.end_ms)
-          AND NOT EXISTS(SELECT 1 FROM block_evidence be JOIN events e USING(event_id) JOIN sources s USING(source_id)
+          AND (NOT EXISTS(SELECT 1 FROM block_evidence be JOIN events e USING(event_id) JOIN sources s USING(source_id)
               WHERE be.block_id=b.block_id AND be.rev=b.current_rev AND s.kind='mac.desktop')
-          AND NOT EXISTS(SELECT 1 FROM episodes ep WHERE ep.episode_id GLOB 'screen:*'
-              AND ep.start_ms<b.end_ms AND ep.end_ms>b.start_ms AND ep.status NOT IN ('superseded','rejected'))";
+            OR (SELECT COUNT(DISTINCT e.source_id) FROM block_evidence be JOIN events e USING(event_id)
+              WHERE be.block_id=b.block_id AND be.rev=b.current_rev)>1)";
         let version = self.block_read_config_key()?;
         let rows=self.db.query(&format!(
           "SELECT b.block_id, r.input_key FROM blocks b JOIN block_revisions r ON r.block_id=b.block_id AND r.rev=b.current_rev
@@ -42,6 +42,11 @@ impl TimelineStore {
             ORDER BY b.day_ms DESC,b.start_ms LIMIT 64"),
           &[int(now-QUIET_MS),text(JOB_KIND),text(&version)],|r|(r.text(0),r.text(1)))?;
         for (id, key) in &rows {
+            if let Some(block) = self.context_current(id)? {
+                if self.project_legacy_reading(&block)? {
+                    continue;
+                }
+            }
             self.job_command(&json!({"action":"enqueue","kind":JOB_KIND,"feature":FEATURE,"input_ref":id,"config_version":format!("{key}:{version}")}))?;
         }
         let next_due=self.db.first(&format!(
@@ -85,14 +90,9 @@ impl TimelineStore {
         if time.end_ms.saturating_add(QUIET_MS) > self.clock.now_ms() {
             return Err(denied("waiting_for_context_seal"));
         }
-        // Screen-window summaries own the overlapping legacy supply. Preserve all old articles and
-        // their projection until a compatible cutover is available.
-        if self.db.scalar("SELECT EXISTS(
-              SELECT 1 FROM episodes WHERE episode_id GLOB 'screen:*' AND start_ms<? AND end_ms>? AND status NOT IN ('superseded','rejected')
-              UNION SELECT 1 FROM block_evidence be JOIN events e USING(event_id) JOIN sources s USING(source_id)
-                WHERE be.block_id=? AND be.rev=? AND s.kind='mac.desktop')",
-            &[int(time.end_ms),int(time.start_ms),text(id),int(block.rev)]
-        )?>0 {return Err(denied("legacy_activity_owns_input"));}
+        if self.has_legacy_model_input(&all_events(&block.draft))? {
+            return Err(denied("legacy_activity_owns_input"));
+        }
         Ok(block)
     }
 
@@ -137,13 +137,48 @@ impl TimelineStore {
             }
         }
         let packet = self.context_packet(&block.draft)?;
+        let owned_by_context = all_events(&block.draft);
         if preflight {
             self.workflow_budget(&config, a, packet.content.len() + PROMPT.len())?;
         }
         Ok(
             json!({"job":job,"step":FEATURE,"speech":false,"provider":provider,"assignment":a,
-          "json_mode":true,"prompt":PROMPT,"content":packet.content,"slots":packet.slots,"context_rev":block.rev}),
+          "json_mode":true,"prompt":PROMPT,"content":packet.content,"slots":packet.slots,"context_rev":block.rev,"ownership_evidence":owned_by_context}),
         )
+    }
+
+    pub(super) fn block_context_policy_allows(&self, id: &str, rev: i64) -> Result<bool> {
+        let config = self.model_config()?;
+        let Some(a) = config["roles"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|a| a["role"] == "summary" && a["model"].is_object())
+        else {
+            return Ok(false);
+        };
+        let Some(provider) = config["providers"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|p| p["provider_id"] == a["model"]["provider_id"] && p["enabled"] == true)
+        else {
+            return Ok(false);
+        };
+        let local = provider["destination"] == "on_device"
+            && crate::feature_settings::is_loopback(provider["base_url"].as_str().unwrap_or(""));
+        let approvals = self.automation_config()?;
+        let allow_remote = self.feature_settings()?["items"][FEATURE]["allow_remote"] == true;
+        for source in self.context_block_source_ids(id, rev)? {
+            if self
+                .feature_check(FEATURE, &json!({"source":source}), None)
+                .is_err()
+                || (!local && (!allow_remote || !approvals.remote_sources.contains(&source)))
+            {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     fn context_block_source_ids(&self, id: &str, rev: i64) -> Result<Vec<String>> {
@@ -174,7 +209,16 @@ impl TimelineStore {
         for index in first.into_iter().chain(rest) {
             let member = &block.members[index];
             let id = format!("e{}", slots.len() + 1);
-            let mut body = self.context_evidence_text(member)?;
+            let represented_by_curation = member.reference.kind == "screen.text"
+                && block.members.iter().any(|other| {
+                    matches!(other.reference.kind.as_str(), "excerpt" | "message")
+                        && other.raw_event_ids.contains(&member.reference.id)
+                });
+            let mut body = if represented_by_curation {
+                String::new()
+            } else {
+                self.context_evidence_text(member)?
+            };
             if body.len() > 600 {
                 let boundary = body.floor_char_boundary(600);
                 body.truncate(boundary);
@@ -226,12 +270,13 @@ impl TimelineStore {
             "content",
             "slots",
             "context_rev",
+            "ownership_evidence",
         ] {
             if fresh[field] != request[field] {
                 return Err(denied("source_or_configuration_changed"));
             }
         }
-        let current = self.job_command(&json!({"action":"get","id":job["id"]}))?;
+        let current = self.job_get(job["id"].as_str().unwrap_or(""))?;
         if current["state"] != "running"
             || current["owner"] != job["owner"]
             || current["attempt"] != job["attempt"]
