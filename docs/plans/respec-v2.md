@@ -251,6 +251,8 @@ C 阶段（并行实现）
 - **依据**：[工作链路闭环](pipeline-loop-v1.md#recovery)；[模型调用](../specs/models.md#retry)。
 - **验收**：全流程测试加上离线、超额、积压三个场景；规格同步更新。
 
+<a id="e2-cloud-baseline"></a>
+
 ### E2 云端基线
 
 - **分支**：`codex/cloud-baseline`。**依赖**：无（E7 合并后再用缓存重放一遍）。**表结构**：不改。
@@ -446,17 +448,17 @@ C 阶段（并行实现）
 | E3 设置与引导 | `codex/settings-onboarding` | 已合并。项目文件夹、金额上限、链路账和日历接线已复验，完整回填等 C 阶段 |
 | E4 主窗口与入口 | `codex/home-entries` | 已合并，构建、Swift 与中文浅色和英文深色演示通过 |
 | E5 项目文件夹 | `codex/project-folders` | 已合并至表结构 v14，主分支复验通过，设置接线由 E3 完成 |
-| E6 AI 对话存储 | `codex/ai-chats-core` | v15 已交付候选，等待主分支复验 |
-| E7 数据准确性 | `codex/data-accuracy` | 已合并，缓存对照和主分支检查通过，演示验收中 |
+| E6 AI 对话存储 | `codex/ai-chats-core` | 已合并至 v15，主分支检查通过，真实副本迁入 7 份对话和 21 条用户消息，演示验收中 |
+| E7 数据准确性 | `codex/data-accuracy` | 已合并，缓存对照、主分支检查和今天与回看演示通过 |
 | E8 日历接通 | `codex/calendar` | 已合并，Rust、Swift、合成入库和隔离菜单验收通过 |
-| E9 保留与清理 | `codex/retention` | 进行中 |
+| E9 保留与清理 | `codex/retention` | 合成生命周期已通过，标准日副本验收中 |
 | C1 设计交叉核对 | `codex/design-review` | [报告](design-review.md)已合并，接缝 v2 已定 |
-| I1a 跨来源块 | `codex/context-blocks` | 纯规则与合成测试先行，等 E6 后改表 |
+| I1a 跨来源块 | `codex/context-blocks` | 纯规则与合成测试已完成，E6 合并后开始表结构与生产接线 |
 | I1b 事、观察、认识与发布 | `codex/memory-publication` | 发布和恢复的合成验证先行，等 I1a 后改表 |
 | I2 AI 任务与运行时 | `codex/memory-runtime` | 准备提示词、技能和模拟运行 |
-| I3 新界面 | `codex/context-ui` | 准备合成界面状态，等 E3/E4 后接入 |
+| I3 新界面 | `codex/context-ui` | 合成界面已跑通，开始接入核心对话，真实投影等 I4 |
 | I4 对外接口 | `codex/context-tools` | 准备兼容和权限夹具，等 E1 后接共享路由 |
-| U1 简洁单色主题 | `codex/monochrome-ui` | 已安排设计系统工作，等 E3/E4 的界面合并后接入 |
+| U1 简洁单色主题 | `codex/monochrome-ui` | 主题和新悬浮球候选已交付，正准备主分支合并与界面验收 |
 
 <a id="decisions"></a>
 
