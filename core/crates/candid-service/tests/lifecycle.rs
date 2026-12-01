@@ -17,7 +17,7 @@ use serde_json::{json, Value};
 use snapshot::Snapshots;
 use std::io::{Read, Write};
 use std::net::TcpListener;
-use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU16, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use support::*;
@@ -90,6 +90,10 @@ fn lifecycle_three_days_through_the_real_worker() {
     let texts = |sql: &str| -> Vec<String> { s.raw_db().query(sql, &[], |r| r.text(0)).unwrap() };
 
     // 1. Ingest: every fixture record is stored, screenshots with their OCR child.
+    if std::env::var_os("CANDID_TEST_CPU").is_some() {
+        eprintln!("E1 lifecycle kind:count:CPU ms {:?}", texts(
+            "SELECT kind||':'||COUNT(*)||':'||COALESCE(SUM(cpu_ms),0) FROM jobs WHERE cpu_ms IS NOT NULL GROUP BY kind ORDER BY kind"));
+    }
     let stored = texts("SELECT kind||':'||COUNT(*) FROM events GROUP BY kind ORDER BY kind");
     assert_eq!(stored, ["ai.prompt:2", "audio.recording:1", "image.text:2", "mail.message:3", "screen.shot:2", "screen.text:6", "speech.segment:3"]);
 
@@ -134,7 +138,7 @@ fn lifecycle_three_days_through_the_real_worker() {
     // 7. MCP: what an external agent reads, through the MCP shell itself.
     let shell = mcp_shell(&store, &client);
     drop(s);
-    let queries: [(&str, &str, Value); 7] = [
+    let queries: [(&str, &str, Value); 8] = [
         ("day-1", "day", json!({"date": days[0]})),
         ("find-quote", "find", json!({"q": "报价单"})),
         ("conversations", "conversations", json!({})),
@@ -142,6 +146,7 @@ fn lifecycle_three_days_through_the_real_worker() {
         ("person-zhangsan", "person", json!({"who": "张三"})),
         ("items", "items", json!({})),
         ("find-agent", "find", json!({"q": "报价单", "conversation_kind": "agent"})),
+        ("ledger", "ledger", json!({"date": days[0]})),
     ];
     for (name, tool, args) in queries {
         let out = mcp_call(&shell, tool, &args);
@@ -261,11 +266,12 @@ fn lifecycle_power_gate_holds_local_model_work_until_plugged_in() {
     assert!(!manual.is_empty() && manual.iter().all(|r| r == "waiting_manual"), "{manual:?}");
     assert_eq!(stub.calls().len(), 1);
 
-    // Back to 省电, plugged in, the daily limit restored: everything completes.
+    // Back to 省电 and plugged in, with more than 24 hours elapsed: the daily allowance
+    // resets and the delayed screenshot can still complete.
+    now.fetch_add(25 * 3_600_000, Ordering::SeqCst);
     {
         let s = store.lock().unwrap();
         s.power_command(&json!({"action": "set_pace", "pace": "saver"})).unwrap();
-        s.workflow_command(&json!({"action": "features", "config": features})).unwrap();
         let status = s.power_command(&json!({"action": "report", "external_power": true, "battery_percent": 81, "low_power_mode": false, "thermal": "nominal", "idle_seconds": 0})).unwrap();
         assert_eq!((status["heavy_allowed"].as_bool(), status["changed"].as_bool()), (Some(true), Some(true)));
     }
@@ -281,6 +287,195 @@ fn lifecycle_power_gate_holds_local_model_work_until_plugged_in() {
     let runs: i64 = summary["days"].as_array().unwrap().iter().map(|d| d["runs"].as_i64().unwrap()).sum();
     assert_eq!((runs, summary["waiting"]["total"].as_i64()), (calls.len() as i64, Some(0)), "{summary}");
     stub.stop();
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn lifecycle_offline_batch_waits_then_processes_todays_window_first() {
+    let world: Value = serde_json::from_slice(&std::fs::read(snapshot::fixtures_dir().join("lifecycle/world.json")).unwrap()).unwrap();
+    let days: Vec<String> = world["days"].as_array().unwrap().iter().map(|d| d.as_str().unwrap().to_string()).collect();
+    let stub = Stub::start();
+    stub.response_status.store(0, Ordering::SeqCst);
+    let now = Arc::new(AtomicI64::new(local_ms(&days[0], "06:00")));
+    let read_clock = now.clone();
+    let clock = Clock::with(move || read_clock.load(Ordering::SeqCst), Zone::named("Asia/Shanghai").unwrap());
+    let root = std::env::temp_dir().join(format!("candid-lifecycle-recovery-{}", &uuid_v4()[..8]));
+    let s = TimelineStore::open(&root, "candid/lifecycle-test", true, clock).unwrap();
+    s.power_declare(Some(true)).unwrap();
+    let source = s.register_source("mac.desktop", "SYNTHETIC Mac", &SourcePolicy::new(true, true)).unwrap();
+    let local = s.internal_client("SYNTHETIC App", &ClientScope::unbounded()).unwrap();
+    let source_scope = ClientScope { sources: vec![source.clone()], ..ClientScope::unbounded() };
+    let external = s.register_client("SYNTHETIC agent", "mcp", &source_scope, None).unwrap().client_id;
+    s.model_command(&json!({"action":"save","config":model_config(&stub.base_url())})).unwrap();
+    let mut settings = s.feature_settings().unwrap();
+    settings["items"]["screen-excerpt"]["enabled"] = json!(true);
+    settings["items"]["screen-excerpt"]["sources"] = json!(["*"]);
+    s.save_feature_settings(&settings).unwrap();
+
+    let image = snapshot::fixtures_dir().join("lifecycle/screenshot.jpg");
+    let mut shots: Vec<_> = day_batches(&world, 1, &days, &source, &image, &s).into_iter()
+        .filter(|(_, b)| b.events.iter().any(|e| e.kind=="screen.shot")).collect();
+    assert_eq!(shots.len(), 2);
+    // Separate the windows so the backlog has no chronological append dependency.
+    shots[0].1.events[0].title = Some("SYNTHETIC older window".into());
+    let (old_at, old) = shots.remove(0);
+    let (_, mut today) = shots.remove(0);
+    let today_at = local_ms(&days[1], "08:00");
+    for e in &mut today.events { e.start_ms = Some(today_at); }
+    let store: workflows_store::Shared = Arc::new(Mutex::new(s));
+    let mut worker = background::Background::default();
+    drain(&store, &mut worker);
+    now.store(old_at + 30_000, Ordering::SeqCst);
+    store.lock().unwrap().ingest(&old).unwrap();
+    drain(&store, &mut worker);
+    now.fetch_add(120_000, Ordering::SeqCst);
+    drain(&store, &mut worker);
+    for delta in [30_000, 120_000, 600_000, 600_000] {
+        now.fetch_add(delta, Ordering::SeqCst);
+        drain(&store, &mut worker);
+    }
+    assert_eq!(stub.calls().len(), 5);
+    let state = |kind: &str| store.lock().unwrap().raw_db().scalar(
+        &format!("SELECT COUNT(*) FROM jobs WHERE kind='screen.excerpt' AND state='{kind}'"), &[]).unwrap();
+    assert_eq!(state("queued"), 1);
+    assert_eq!(state("failed"), 0);
+
+    now.store(today_at + 120_000, Ordering::SeqCst);
+    store.lock().unwrap().ingest(&today).unwrap();
+    drain(&store, &mut worker);
+    now.fetch_add(120_000, Ordering::SeqCst);
+    drain(&store, &mut worker);
+    assert_eq!(stub.calls().len(), 6, "only one job probes the down route");
+    let ledger = |client: &str, date: &str| call(&store.lock().unwrap(), client, "ledger", json!({"date":date}));
+    assert_eq!(ledger(&local, &days[0])["steps"][0]["jobs"]["screen.excerpt"]["waiting"]["waiting_model_offline"], 1);
+    assert!(ledger(&external, &days[0])["cleaned"].is_null());
+    assert_eq!(ledger(&external, &days[0])["steps"][0]["jobs"]["screen.excerpt"]["waiting"]["waiting_model_offline"], 1);
+
+    stub.response_status.store(200, Ordering::SeqCst);
+    now.fetch_add(600_000, Ordering::SeqCst);
+    drain(&store, &mut worker);
+    assert_eq!(state("done"), 2);
+    let completed = store.lock().unwrap().raw_db().query(
+        "SELECT e.source_key FROM ai_calls c JOIN jobs j ON j.job_id=c.run_id
+         JOIN events e ON e.event_id=j.input_ref WHERE c.status='ok' ORDER BY c.rowid",
+        &[], |r| r.text(0)).unwrap();
+    assert_eq!(completed, [today.events[0].source_key.clone(), old.events[0].source_key.clone()]);
+    assert_eq!(ledger(&local, &days[0])["steps"][0]["jobs"]["screen.excerpt"]["completed"], 1);
+    assert_eq!(ledger(&local, &days[1])["steps"][0]["jobs"]["screen.excerpt"]["completed"], 1);
+
+    let calls = stub.calls();
+    assert!(calls[6..].iter().all(|c| !c["reply"].is_null()), "{:?}", &calls[6..]);
+    let s = store.lock().unwrap();
+    let cpu = s.raw_db().query("SELECT kind,COALESCE(SUM(cpu_ms),0),COUNT(*) FROM jobs GROUP BY kind", &[],
+        |r| (r.text(0), r.int(1), r.int(2))).unwrap();
+    if std::env::var_os("CANDID_TEST_CPU").is_some() { eprintln!("E1 recovery CPU ms: {cpu:?}"); }
+    drop(s);
+    stub.stop();
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn lifecycle_global_budget_is_shared_and_resets_at_local_midnight() {
+    let stub = Stub::start();
+    let now = Arc::new(AtomicI64::new(local_ms("2026-11-26", "23:59")));
+    let read_clock = now.clone();
+    let clock = Clock::with(move || read_clock.load(Ordering::SeqCst), Zone::named("Asia/Shanghai").unwrap());
+    let root = std::env::temp_dir().join(format!("candid-lifecycle-budget-{}", &uuid_v4()[..8]));
+    let s = TimelineStore::open(&root, "candid/lifecycle-test", true, clock).unwrap();
+    let mut config = model_config(&stub.base_url());
+    // Synthetic remote destinations use one loopback stub. The money gate uses cloud classification;
+    // the test never transmits a request outside this process's machine.
+    config["providers"][0]["destination"] = json!("cloud");
+    let mut provider = config["providers"][0].clone();
+    provider["provider_id"] = json!("second");
+    config["providers"].as_array_mut().unwrap().push(provider);
+    let second_model = json!({"provider_id":"second","model_id":"second-text"});
+    config["models"].as_array_mut().unwrap().push(second_model.clone());
+    let save = |s: &TimelineStore, config: &Value| s.model_command(&json!({"action":"save","config":config})).unwrap();
+    save(&s, &config);
+    assert_eq!(s.model_command(&json!({"action":"budget"})).unwrap(), json!({"limit_usd":1.0}));
+    let store: workflows_store::Shared = Arc::new(Mutex::new(s));
+    let answer = |model: Value| candid_service::workflows::complete(&store, &json!({
+        "model":model,"messages":[{"role":"user","content":"SYNTHETIC budget price fixture"}],"max_tokens":1000,
+    }));
+    let first_model = json!({"provider_id":"stub","model_id":"stub-text"});
+    assert!(answer(first_model.clone()).unwrap_err().ends_with("waiting_global_budget_cost_unknown"));
+    assert!(stub.calls().is_empty(), "a missing quote never reaches the model");
+
+    let prices = json!({"currency":"USD","per_mtok":{"input":1.0,"output":600.0}});
+    config["models"][1]["cost_json"] = prices.clone();
+    config["models"][2]["cost_json"] = prices;
+    save(&store.lock().unwrap(), &config);
+    assert!(answer(first_model.clone()).is_ok(), "a priced model works at the default cap");
+    assert!(answer(second_model.clone()).unwrap_err().ends_with("waiting_global_budget"));
+    assert_eq!(stub.calls().len(), 1, "the first provider's charge counts against the second");
+
+    now.fetch_add(60_000, Ordering::SeqCst);
+    assert!(answer(second_model.clone()).is_ok(), "allowance renews at local midnight while UTC date is unchanged");
+    let set = |amount: f64| store.lock().unwrap().model_command(&json!({"action":"set_budget","limit_usd":amount})).unwrap();
+    assert_eq!(set(0.0), json!({"limit_usd":0.0}));
+    assert!(answer(first_model).unwrap_err().ends_with("waiting_global_budget"));
+    assert_eq!(stub.calls().len(), 2, "explicit zero stops the cloud lane");
+    assert_eq!(set(2.0), json!({"limit_usd":2.0}));
+    assert!(answer(second_model).is_ok());
+    stub.stop();
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn lifecycle_ledger_distinguishes_recorded_repaired_and_unlocated_gaps() {
+    let day = "2026-11-26";
+    let now = local_ms(day, "18:00");
+    let root = std::env::temp_dir().join(format!("candid-lifecycle-ledger-{}", &uuid_v4()[..8]));
+    let s = TimelineStore::open(&root, "candid/lifecycle-test", true,
+        Clock::fixed(now, Zone::named("Asia/Shanghai").unwrap())).unwrap();
+    let source = s.register_source("mac.desktop", "SYNTHETIC visible", &SourcePolicy::new(true, true)).unwrap();
+    let withheld = s.register_source("mac.desktop", "SYNTHETIC withheld", &SourcePolicy::new(true, true)).unwrap();
+    let capture = |key: &str| {
+        let mut e = IngestEvent::new(key, "coverage.gap", Some(local_ms(day, "08:00")));
+        e.end_ms = Some(local_ms(day, "09:00"));
+        e.payload = json!({"reason_code":"paused"});
+        e
+    };
+    s.ingest(&IngestBatch::events(&source, vec![capture("synthetic-known")])).unwrap();
+    s.ingest(&IngestBatch::events(&withheld, vec![capture("synthetic-withheld")])).unwrap();
+    let mut shot = IngestEvent::new("synthetic-expired-shot", "screen.shot", Some(local_ms(day, "10:00")));
+    shot.app_name = Some("SYNTHETIC".into());
+    s.ingest(&IngestBatch::events(&source, vec![shot])).unwrap();
+    let shot = s.raw_db().query("SELECT event_id FROM events WHERE source_key='synthetic-expired-shot'", &[], |r| r.text(0)).unwrap().remove(0);
+    use candid_store::testing::rusqlite::types::Value as Sql;
+    let jobs = s.raw_db();
+    for (id, kind, input, state, reason) in [
+        ("old-shot","screen.excerpt",shot.as_str(),"cancelled",Some("expired")),
+        ("repaired","screen.excerpt",shot.as_str(),"done",None),
+        ("old-items","items.extract","missing-conversation","failed",Some("offline")),
+    ] {
+        jobs.execute("INSERT INTO jobs(job_id,kind,input_ref,config_version,state,created_ms,updated_ms,error_code)
+                      VALUES(?,?,?,?,?,?,?,?)", &[Sql::Text(id.into()), Sql::Text(kind.into()), Sql::Text(input.into()), Sql::Text(id.into()),
+                          Sql::Text(state.into()), Sql::Integer(now), Sql::Integer(now),
+                          reason.map_or(Sql::Null, |code| Sql::Text(code.into()))]).unwrap();
+    }
+    let local = s.internal_client("SYNTHETIC app", &ClientScope::unbounded()).unwrap();
+    let scoped = s.register_client("SYNTHETIC external", "mcp",
+        &ClientScope { sources: vec![source], ..ClientScope::unbounded() }, None).unwrap().client_id;
+    let store = Arc::new(Mutex::new(s));
+    let shell = mcp_shell(&store, &scoped);
+    let result = mcp_call(&shell, "ledger", &json!({"date":day}));
+    assert!(result["isError"] != true, "{result}");
+    let external: Value = serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap();
+    let local = call(&store.lock().unwrap(), &local, "ledger", json!({"date":day}));
+    assert_eq!(local["steps"][0]["gaps"].as_array().unwrap().len(), 3);
+    let gaps = external["steps"][0]["gaps"].as_array().unwrap();
+    assert_eq!(gaps.len(), 2);
+    assert_eq!(gaps[0]["reason_code"], "paused");
+    assert_eq!(gaps[0]["start"], local_ms(day, "08:00"));
+    assert_eq!(gaps[0]["end"], local_ms(day, "09:00"));
+    assert_eq!(gaps[1]["reason_code"], "expired");
+    assert_eq!(gaps[1]["filled"], true);
+    assert_eq!(local["steps"][6]["jobs"]["items.extract"]["unlocated_gaps"], 1);
+    assert_eq!(local["steps"][6]["gaps"], json!([]));
+    assert!(external["steps"][6]["jobs"].is_null());
+    drop(store);
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -370,6 +565,7 @@ struct Stub {
     port: u16,
     calls: Arc<Mutex<Vec<Value>>>,
     stop: Arc<AtomicBool>,
+    response_status: Arc<AtomicU16>,
     thread: std::thread::JoinHandle<()>,
 }
 
@@ -381,19 +577,20 @@ impl Stub {
         let port = listener.local_addr().unwrap().port();
         let calls = Arc::new(Mutex::new(vec![]));
         let stop = Arc::new(AtomicBool::new(false));
+        let response_status = Arc::new(AtomicU16::new(200));
         let thread = {
-            let (calls, stop) = (calls.clone(), stop.clone());
+            let (calls, stop, status) = (calls.clone(), stop.clone(), response_status.clone());
             std::thread::spawn(move || {
                 while !stop.load(Ordering::SeqCst) {
                     match listener.accept() {
-                        Ok((stream, _)) => serve(stream, &rules, &calls),
+                        Ok((stream, _)) => serve(stream, &rules, &calls, status.load(Ordering::SeqCst)),
                         Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(2)),
                         Err(e) => panic!("{e}"),
                     }
                 }
             })
         };
-        Stub { port, calls, stop, thread }
+        Stub { port, calls, stop, response_status, thread }
     }
 
     fn base_url(&self) -> String {
@@ -410,7 +607,7 @@ impl Stub {
     }
 }
 
-fn serve(mut stream: std::net::TcpStream, rules: &Value, calls: &Mutex<Vec<Value>>) {
+fn serve(mut stream: std::net::TcpStream, rules: &Value, calls: &Mutex<Vec<Value>>, response_status: u16) {
     stream.set_nonblocking(false).unwrap();
     stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
     let (mut bytes, mut buf) = (Vec::new(), [0u8; 16384]);
@@ -427,11 +624,17 @@ fn serve(mut stream: std::net::TcpStream, rules: &Value, calls: &Mutex<Vec<Value
         }
     };
     let mut record = describe(&body);
-    let reply = answer(rules, &record);
+    let budget_fixture = body["messages"][0]["content"] == "SYNTHETIC budget price fixture";
+    let reply = if budget_fixture { Some(json!("SYNTHETIC priced answer")) }
+        else if response_status == 200 { answer(rules, &record) } else { None };
     record["reply"] = reply.clone().unwrap_or(Value::Null);
     calls.lock().unwrap().push(record);
+    if response_status == 0 { return; } // Network drops before the first response byte.
     let (status, answer) = match reply {
+        Some(r) if budget_fixture => ("200 OK", json!({"choices":[{"message":{"content":r}}],
+            "usage":{"cost":0.55,"currency":"USD","prompt_tokens":100,"completion_tokens":20}}).to_string()),
         Some(r) => ("200 OK", json!({"choices": [{"message": {"content": r.to_string()}}], "usage": {"prompt_tokens": 100, "completion_tokens": 20}}).to_string()),
+        None if response_status == 400 => ("400 Bad Request", "{}".to_string()),
         None => ("500 Internal Server Error", "{}".to_string()),
     };
     let _ = write!(stream, "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}", answer.len());

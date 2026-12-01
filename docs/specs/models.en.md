@@ -177,11 +177,11 @@ For one conversation, its extraction is not triggered until its excerpt jobs are
 
 ### 6.1 Scheduling
 
-- The background lane is the only consumer of the job queue. One work loop takes due jobs by "priority, then creation time", pre-checks them one by one, and claims and runs the first one that can run. Screenshot excerpts are ordered by screenshot capture time, so chat messages are appended in order.
+- The background lane first takes jobs with evidence from the current local day, then sorts by priority and enqueue time. Jobs without an evidence time use their enqueue date. Screenshot excerpts use capture order. A window with earlier and current-day frames waiting processes the earlier frames first to preserve chat append order.
 - Priority table (`candid-store/src/job_priority.rs`, one row per job type): P1 `screen.excerpt`, `items.extract`; P2 `speech.recording`, `workflow.*`; P3 `screen.summarize`, `people.judge`. A job type not in the table is not taken by the background lane. Interactive calls (P0) do not enter the queue.
 - The work loop does not spin. It reads the queue only when the version counter of jobs, workflow configuration or data changes, when authorization changes, or when the next due time arrives. There is no fixed period: the background thread is woken by ingest, job, power and settings changes (`Core::wake_background`); the legacy mirroring pass has a 10-minute fallback.
 - The scans that enqueue jobs (recording, curated-layer sync, people, screenshot excerpts, items, activity blocks, automations) run before the queue is read, in the same loop round.
-- Claiming uses a lease (180 seconds) and an attempt number. After a crash, expired tasks are claimed again in the next round. When a result is submitted, the attempt number, cancellation, source revision, permission and configuration hash are checked, so a late result cannot overwrite a newer one. Completed voice blocks have checkpoints, so a restart does not charge them again.
+- Claiming uses a lease (180 seconds) and an attempt number. The background worker records expired leases as interrupted to avoid automatically resending a possibly billed request. When a result is submitted, the attempt number, cancellation, source revision, permission and configuration hash are checked, so a late result cannot overwrite a newer one. Completed voice blocks have checkpoints, so a restart does not charge them again.
 - Job states: `queued`, `running`, `done`, `failed`, `cancelled`. A waiting condition is not a separate state. It is `queued` plus an `error_code` (see 6.4). The same reason is logged only once and not written to the database again.
 
 <a id="power"></a>
@@ -213,9 +213,11 @@ The background lane yielding while an interactive call runs: not implemented. Th
 | Daily money limit | Role `daily_budget`: if the cost already recorded for the same model that day, plus the reservation for this call (input bytes × input price + output limit × output price), exceeds the limit, the job waits with `waiting_budget`. If the price is missing, an existing call's cost is unknown, or currencies differ, it waits with `waiting_budget_cost_unknown` and does not treat it as zero. The money for voice and image input cannot be reserved, so if a money limit is set, they wait | `limits_json`; prices in `cost_json` |
 | Each Pi run | Four items: model calls, tool calls, output tokens, request bytes. Frozen at start | See 7.2 |
 
-The plan's "a separate global daily money limit for cloud, default 0" is not implemented. Today there is only the per-role `daily_budget`, and with none set there is no money limit. A feature's `allow_remote` defaults to `false` (`agent_chat` follows the user's configuration).
+Background, interactive and Pi model calls through the core share a daily money limit of USD 1 by default. It resets at local midnight. An explicit zero stops these remote calls. On-device loopback services do not use that allowance. Insufficient allowance reports `waiting_global_budget`; unavailable pricing, currency or reservation inputs report `waiting_global_budget_cost_unknown`. The core records a reservation before sending using configured USD prices. Text uses request size; media uses the model's declared `context_window`. The core settles using the provider's reported amount or token-based estimate, retains the reservation when cost is unknown, and preserves unknown legacy costs. A feature's `allow_remote` defaults to `false` (`agent_chat` follows the user's configuration).
 
-Handling after a limit is exceeded: a screenshot excerpt stays in the queue waiting for the next day's quota, and is voided (`expired`) after more than 24 hours in the queue. Item extraction, recording calls, person judgment and activity blocks do not expire by time. The job stays in the queue and runs again after the quota recovers (the next item extraction merges a batch that covers more messages).
+The app reads through `POST /local/models` with `{"action":"budget"}` and writes with `{"action":"set_budget","limit_usd":number}`. Both return `{"limit_usd":number}` in USD. An absent or negative amount returns 400.
+
+Jobs stay queued and resume when allowance returns. Screenshot excerpts have no 24-hour job expiry; removal of underlying evidence can still void that work. The next item extraction can cover a larger batch.
 
 <a id="retry"></a>
 
@@ -223,17 +225,17 @@ Handling after a limit is exceeded: a screenshot excerpt stays in the queue wait
 
 | Case | Handling |
 |---|---|
-| Timeout (`timeout`), model offline (`offline`) | A background job backs off 30 seconds, 2 minutes, 10 minutes and tries again, for at most 4 attempts (3 retries), then `failed`. The reason is on the job and visible in the interface. Interactive calls are not retried |
-| Other HTTP errors, transport errors | No retry, the job is `failed`. For an activity block, a deterministic refusal such as 400/401/403/404/422 blocks that configuration, to avoid charging again for every queued block (`waiting_model_request_rejected`) |
+| Timeout, network interruption, offline model, HTTP 408/429/5xx | Background work waits. Each route shares a 30-second, 2-minute, then 10-minute backoff for as long as it takes. One job probes the route after each deadline. The rest of the batch resumes on recovery. Interactive calls return the error |
+| Deterministic refusal or invalid response | No retry, the job is `failed`. For an activity block, a deterministic refusal such as 400/401/403/404/422 blocks that configuration, to avoid charging again for every queued block (`waiting_model_request_rejected`) |
 | A step that needs JSON (item extraction, person judgment) gets a reply with no JSON object | Ask once more, with the bad reply and "output only JSON that matches the structure" (`json_repair`). The second reply is judged by the step's own parser |
 | Model missing or source not enabled | Wait with `waiting_model` |
 | Key not handed to the core, source not approved | Wait with `waiting_authorization` |
-| Over the feature limit / over the money limit | Wait with `waiting_feature_budget`, `waiting_budget`, `waiting_budget_cost_unknown` |
+| Over the feature limit / over the money limit | Wait with `waiting_feature_budget`, `waiting_budget`, `waiting_budget_cost_unknown` or a global budget reason from the preceding section |
 | Feature off, source not in the allowed range, remote not allowed | `feature_disabled`, `waiting_feature_source`, `waiting_feature_remote`. Turning it on again restores only the jobs cancelled by that switch |
 | When the result returns, the source has changed, permission is revoked, or the configuration or feature setting has changed | Discard the result, record the call as `cancelled` |
 | At pre-check, the input no longer holds (the source is gone, the needed transcript is missing, and so on) | Void it (`cancelled`, with a reason), no retry |
 
-Never switch to a remote model silently. A timed-out or interrupted attempt does not fall back to another model. During retries, the `ai_calls` rows already written are kept honestly, one row per attempt.
+Never switch to a remote model silently. Retries use the configured route. If the core exited after a call started and before its result was committed, the job records `interrupted_unknown_charge` and can be rerun manually. During retries, the `ai_calls` rows already written are kept honestly, one row per attempt.
 
 <a id="ai-settings"></a>
 
@@ -308,7 +310,6 @@ The rule is that the platform app does not call models directly. The current sta
 | The Mac App calls the provider directly from Swift for cloud speech transcription | Not implemented | It bypasses the core and does not enter `ai_calls`. This conflicts with "only the core calls models". See [Architecture](../architecture.md#debts) |
 | The Swift side keeps its own model configuration and usage log, then syncs into the core | Not implemented | There should be only one copy, in the core. See [Architecture](../architecture.md#debts) |
 | Background yields to interactive calls | Not implemented | The two lanes do not know about each other; the power gate is in 6.2 |
-| Global daily money limit for cloud (default 0) | Not implemented | Today there is only the per-role `daily_budget` |
 | 「帮我写」 (Help Me Write) "current frame excerpt" and image input for screen Q&A | Not implemented | 「帮我写」 currently reads text context only |
 | Hourly / weekly digests (`hourly-weekly`) | Not implemented | Catalog placeholder |
 | `ai_models` capability-probe columns, `fallback_json` | Not implemented | The columns exist, but the core neither writes nor reads them. Design constraint: `fallback_json` may fall back only to a provider with the same `destination` or a more local one, and `limits_json` includes per-call input and output token limits and the daily budget (old text, unverified) |

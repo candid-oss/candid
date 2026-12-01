@@ -23,8 +23,8 @@
 
 | # | 契约 | 谁依赖 | 规格 | 守护它的测试或快照 | 状态 |
 |---|---|---|---|---|---|
-| 1 | MCP 工具：23 个工具的名字、说明、参数 schema | 外部 agent、Pi | [查询接口](../specs/query.md#tools) | `core/crates/candid-service/tests/mcp_contract.rs`；快照 `core/fixtures/contract/mcp-tools.json`、`mcp-initialize.json` | 已守护 |
-| 2 | MCP 查询的输出字段 | 外部 agent、技能 | [查询接口](../specs/query.md) | 全流程测试的 `core/fixtures/lifecycle/snapshots/mcp/` | 已守护，抽样 7 个查询 |
+| 1 | MCP 工具：24 个工具的名字、说明、参数 schema | 外部 agent、Pi | [查询接口](../specs/query.md#tools) | `core/crates/candid-service/tests/mcp_contract.rs`；快照 `core/fixtures/contract/mcp-tools.json`、`mcp-initialize.json` | 已守护 |
+| 2 | MCP 查询的输出字段 | 外部 agent、技能 | [查询接口](../specs/query.md) | 全流程测试的 `core/fixtures/lifecycle/snapshots/mcp/` | 已守护，抽样 8 个查询 |
 | 3 | `candid` 命令行 | 脚本、外部 agent | [查询接口](../specs/query.md#access)、[core/README](../../core/README.md) | `core/crates/candid-cli/tests/contract.rs`；快照 `core/fixtures/contract/candid-tools.txt` | 已守护 |
 | 4 | 入库协议（`IngestBatch`） | Mac 采集、各连接器；以后的 Windows 与手机端 | [连接器与入库协议](../specs/connectors.md#ingest-connectors) | `core/crates/candid-store/tests/ingest.rs`、`merge.rs` | 部分：行为有测试，协议的字段没有快照 |
 | 5 | 本地通道（`/local/…`，约 34 条路径） | Mac App；以后的其他平台端 | [查询接口的本地通道附录](../specs/query.md#local-channel) | `core/crates/candid-service/tests/local.rs`；Swift 的 `CandidClientTests` | 缺口：没有接口清单快照 |

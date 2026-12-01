@@ -1,0 +1,108 @@
+{
+  "arguments": {
+    "date": "2026-11-23"
+  },
+  "result": {
+    "cleaned": null,
+    "date": "2026-11-23",
+    "steps": [
+      {
+        "gaps": [],
+        "gaps_truncated": false,
+        "jobs": {
+          "screen.excerpt": {
+            "completed": 2,
+            "discarded": 0,
+            "failed": 0,
+            "incoming": 2,
+            "running": 0,
+            "unlocated_gaps": 0,
+            "waiting": {}
+          }
+        },
+        "sources": {
+          "mac.desktop": 8
+        },
+        "step": 1
+      },
+      {
+        "gaps": [],
+        "gaps_truncated": false,
+        "jobs": null,
+        "sources": null,
+        "step": 2
+      },
+      {
+        "gaps": [],
+        "gaps_truncated": false,
+        "jobs": null,
+        "sources": null,
+        "step": 3
+      },
+      {
+        "gaps": [],
+        "gaps_truncated": false,
+        "jobs": null,
+        "sources": null,
+        "step": 4
+      },
+      {
+        "gaps": [],
+        "gaps_truncated": false,
+        "jobs": null,
+        "sources": null,
+        "step": 5
+      },
+      {
+        "gaps": [],
+        "gaps_truncated": false,
+        "jobs": null,
+        "sources": null,
+        "step": 6
+      },
+      {
+        "gaps": [],
+        "gaps_truncated": false,
+        "jobs": null,
+        "sources": null,
+        "step": 7
+      },
+      {
+        "gaps": [],
+        "gaps_truncated": false,
+        "jobs": null,
+        "sources": null,
+        "step": 8
+      },
+      {
+        "gaps": [],
+        "gaps_truncated": false,
+        "jobs": null,
+        "sources": null,
+        "step": 9
+      },
+      {
+        "gaps": [],
+        "gaps_truncated": false,
+        "jobs": null,
+        "sources": null,
+        "step": 10
+      },
+      {
+        "gaps": [],
+        "gaps_truncated": false,
+        "jobs": null,
+        "sources": null,
+        "step": 11
+      },
+      {
+        "gaps": [],
+        "gaps_truncated": false,
+        "jobs": null,
+        "sources": null,
+        "step": 12
+      }
+    ]
+  },
+  "tool": "ledger"
+}

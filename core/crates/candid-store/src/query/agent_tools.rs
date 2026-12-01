@@ -540,34 +540,33 @@ impl TimelineStore {
 
     /// Opens an `ai_calls` row for one model call of the attached agent (`client = pi`). Until finished it reads as an
     /// interrupted call of unknown cost, as the App's own calls do.
-    pub fn agent_call_start(&self, feature: &str, run_id: &str, provider_id: &str, model_id: &str, destination: &str, request_bytes: i64) -> Result<String> {
-        let id = crate::ids::uuid_v4();
-        self.db.execute(
-            "INSERT INTO ai_calls(call_id,started_ms,feature,client,run_id,provider_id,model_id,destination,status,error_code,cost_source,request_bytes) VALUES(?,?,?,'pi',?,?,?,?,'error','interrupted_unknown_charge','unknown',?)",
-            &[text(&id), int(self.clock.now_ms()), text(feature), text(run_id), text(provider_id), text(model_id), text(destination), int(request_bytes)],
-        )?;
-        Ok(id)
+    pub fn agent_call_start(&self, feature: &str, run_id: &str, provider: &Value, request: &Value) -> Result<String> {
+        self.db.transaction(|| {
+            let id = crate::ids::uuid_v4();
+            let model = request["model"].as_str().unwrap_or("");
+            let destination = provider["destination"].as_str().unwrap_or("");
+            let local = destination != "cloud" && provider["base_url"].as_str().map_or(
+                destination == "on_device", crate::is_loopback,
+            );
+            let cap = request["max_tokens"].as_u64().unwrap_or(4096);
+            let prices = self.model_call_prices(provider, model, request, cap, local)?;
+            self.db.execute(
+                "INSERT INTO ai_calls(call_id,started_ms,feature,client,run_id,provider_id,model_id,destination,status,error_code,cost_source,request_bytes) VALUES(?,?,?,'pi',?,?,?,?,'error','interrupted_unknown_charge','unknown',?)",
+                &[text(&id), int(self.clock.now_ms()), text(feature), text(run_id), text(provider["provider_id"].as_str().unwrap_or("")), text(model), text(destination), int(request.to_string().len() as i64)],
+            )?;
+            self.wf_put(&format!("models.call-prices/1:{id}"), &prices)?;
+            Ok(id)
+        })
     }
 
     pub fn agent_call_finish(&self, id: &str, status: &str, error: Option<&str>, usage: &Value, response_bytes: Option<i64>) -> Result<()> {
-        let now = self.clock.now_ms();
-        let cost = usage["cost"].as_f64().filter(|c| c.is_finite() && *c >= 0.0);
-        self.db.execute(
-            "UPDATE ai_calls SET ended_ms=?,latency_ms=?-started_ms,status=?,error_code=?,input_tokens=?,output_tokens=?,cache_read_tokens=?,cost=?,cost_source=?,response_bytes=? WHERE call_id=?",
-            &[
-                int(now),
-                int(now),
-                text(status),
-                opt_text(error),
-                crate::db::opt_int(usage["prompt_tokens"].as_i64()),
-                crate::db::opt_int(usage["completion_tokens"].as_i64()),
-                crate::db::opt_int(usage["prompt_tokens_details"]["cached_tokens"].as_i64()),
-                cost.map(P::Real).unwrap_or(P::Null),
-                text(if cost.is_some() { "provider" } else { "unknown" }),
-                crate::db::opt_int(response_bytes),
-                text(id),
-            ],
-        )
+        self.db.transaction(|| {
+            self.workflow_call_finish(id, status, error, usage)?;
+            self.db.execute(
+                "UPDATE ai_calls SET cache_read_tokens=?,response_bytes=? WHERE call_id=?",
+                &[crate::db::opt_int(usage["prompt_tokens_details"]["cached_tokens"].as_i64()), crate::db::opt_int(response_bytes), text(id)],
+            )
+        })
     }
 }
 
