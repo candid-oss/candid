@@ -448,17 +448,17 @@ C 阶段（并行实现）
 | E3 设置与引导 | `codex/settings-onboarding` | 已合并。项目文件夹、金额上限、链路账和日历接线已复验，完整回填等 C 阶段 |
 | E4 主窗口与入口 | `codex/home-entries` | 已合并，构建、Swift 与中文浅色和英文深色演示通过 |
 | E5 项目文件夹 | `codex/project-folders` | 已合并至表结构 v14，主分支复验通过，设置接线由 E3 完成 |
-| E6 AI 对话存储 | `codex/ai-chats-core` | v15 已合并并通过核心检查，真实副本迁入 7 份对话和 21 条用户消息。已合入共用对话入口修正，演示复验中 |
+| E6 AI 对话存储 | `codex/ai-chats-core` | v15 已合并。真实副本迁入 7 份对话和 21 条用户消息，主分支检查及原生历史、原话、保留摘要与引用复验通过 |
 | E7 数据准确性 | `codex/data-accuracy` | 已合并，缓存对照、主分支检查和今天与回看演示通过 |
 | E8 日历接通 | `codex/calendar` | 已合并，Rust、Swift、合成入库和隔离菜单验收通过 |
 | E9 保留与清理 | `codex/retention` | 已合并。标准日副本的成绩与引用保持一致，老化副本通过 90 天边界验证。主分支检查、签名构建和演示回看通过 |
 | C1 设计交叉核对 | `codex/design-review` | [报告](design-review.md)已合并，接缝 v2 已定 |
-| I1a 跨来源块 | `codex/context-blocks` | 纯规则与合成测试已完成，E6 合并后开始表结构与生产接线 |
-| I1b 事、观察、认识与发布 | `codex/memory-publication` | 发布和恢复的合成验证先行，等 I1a 后改表 |
-| I2 AI 任务与运行时 | `codex/memory-runtime` | 准备提示词、技能和模拟运行 |
+| I1a 跨来源块 | `codex/context-blocks` | v16 已合并并复验。标准日得 81 块、其中 29 块跨来源，旧 day 和成绩单一致。真实模型的跨来源答案质量待评测 |
+| I1b 事、观察、认识与发布 | `codex/memory-publication` | 发布和恢复的合成验证已完成，I1a 合并后开始接 v17 |
+| I2 AI 任务与运行时 | `codex/memory-runtime` | 组织开关核心已合并，暂停整理时保留维护仍按电源规则执行。正在验证实际 Pi 运行和取消 |
 | I3 新界面 | `codex/context-ui` | 合成界面已跑通，开始接入核心对话，真实投影等 I4 |
 | I4 对外接口 | `codex/context-tools` | 准备兼容和权限夹具，等 E1 后接共享路由 |
-| U1 简洁单色主题 | `codex/monochrome-ui` | 新主题与悬浮球已合并，主分支检查和原生悬浮球操作通过，输入提示对比度与英文单数修正中 |
+| U1 简洁单色主题 | `codex/monochrome-ui` | 已合并。主分支检查、原生悬浮操作、浅深主题和中英文回看复验通过 |
 
 <a id="decisions"></a>
 
