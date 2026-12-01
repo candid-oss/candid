@@ -5,6 +5,7 @@ import SwiftUI
 /// Mail sources: the Mail.app data on this Mac and any IMAP accounts, then the rules every mail source shares.
 struct MailConnectorPane: View {
     let model: ConnectorsModel
+    var showsRules = true
     @ViewState private var adding = false
     @ViewState private var address = ""
     @ViewState private var host = ""
@@ -49,7 +50,7 @@ struct MailConnectorPane: View {
             }
             MailScopePanel(model: model)
             MailStoragePanel(model: model)
-            MailRulesPanel(model: model)
+            if showsRules { MailRulesPanel(model: model) }
             MailRecentPanel(model: model)
             messages
         }

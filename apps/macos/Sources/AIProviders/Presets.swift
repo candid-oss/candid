@@ -17,6 +17,8 @@ public struct ProviderPreset: Sendable, Identifiable, Hashable {
     }
 
     public static let all: [ProviderPreset] = [
+        .init(id: "siliconflow", name: L("硅基流动"), api: .openaiChat, baseURL: "https://api.siliconflow.cn/v1", destination: .cloud,
+              needsKey: true, hint: L("云端，内容会发往硅基流动")),
         .init(id: "lmstudio", name: "LM Studio", api: .openaiChat, baseURL: "http://localhost:1234/v1", destination: .onDevice,
               needsKey: false, hint: L("本机服务，在 LM Studio 里打开“本地服务器”")),
         .init(id: "ollama", name: "Ollama", api: .ollama, baseURL: "http://localhost:11434", destination: .onDevice,

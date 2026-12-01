@@ -33,6 +33,22 @@ private func event(_ key: String, run: String = "run", activity: String? = nil) 
         #expect(next > entries[2].seq)
     }
 
+    @Test func oldAutomaticRetentionDoesNotConsumeAnExplicitDeletion() async throws {
+        let dir = folder(); defer { try? FileManager.default.removeItem(at: dir) }
+        let outbox = try DesktopOutbox(directory: dir)
+        let automatic = try await outbox.append(.retention(beforeMs: 42))
+        let confirmed = try await outbox.append(.deleteBefore(beforeMs: 84))
+        let entries = await outbox.peek(10)
+        let channel = LocalChannel(socketPath: dir.appendingPathComponent("absent.sock").path)
+
+        let (completed, _) = try await DesktopDelivery.deliver(entries, channel: channel, sourceID: "synthetic-desktop")
+        #expect(completed == [automatic])
+        await outbox.remove(completed)
+        let remaining = await outbox.peek(10)
+        #expect(remaining.map(\.seq) == [confirmed])
+        #expect(remaining.map(\.command) == [.deleteBefore(beforeMs: 84)])
+    }
+
     @Test func aCrashBeforeCommitLeavesNothingBehind() async throws {
         let dir = folder(); defer { try? FileManager.default.removeItem(at: dir) }
         _ = try DesktopOutbox(directory: dir)

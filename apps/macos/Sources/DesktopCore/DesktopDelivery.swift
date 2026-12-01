@@ -19,7 +19,10 @@ public enum DesktopDelivery {
         case .deleteActivity(let id):
             _ = try await channel.deleteDesktopActivity(id)
             return ([first.seq], nil)
-        case .retention(let before):
+        case .retention:
+            // A legacy startup outbox entry must not apply the previous automatic retention policy.
+            return ([first.seq], nil)
+        case .deleteBefore(let before):
             _ = try await channel.deleteDesktopBefore(before)
             return ([first.seq], nil)
         case .ingest:

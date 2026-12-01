@@ -52,6 +52,7 @@ final class BackgroundPower {
     private(set) var reason: String?
     private(set) var todayCPUSeconds: Double = 0
     private(set) var waiting = 0
+    private(set) var waitingForModelQuote = 0
     private(set) var error: String?
 
     @ObservationIgnored private var observation: DesktopRecognitionPowerObservation?
@@ -92,7 +93,11 @@ final class BackgroundPower {
             let summary = try JSONSerialization.jsonObject(with: data) as? [String: Any]
             let days = summary?["days"] as? [[String: Any]] ?? []
             todayCPUSeconds = days.reduce(0) { $0 + (($1["cpu_seconds"] as? NSNumber)?.doubleValue ?? 0) }
-            waiting = ((summary?["waiting"] as? [String: Any])?["total"] as? NSNumber)?.intValue ?? 0
+            let queued = summary?["waiting"] as? [String: Any]
+            waiting = (queued?["total"] as? NSNumber)?.intValue ?? 0
+            let items = queued?["items"] as? [[String: Any]] ?? []
+            waitingForModelQuote = items.filter { ($0["reason"] as? String) == "waiting_global_budget_cost_unknown" }
+                .reduce(0) { $0 + (($1["count"] as? NSNumber)?.intValue ?? 0) }
             error = nil
         } catch { self.error = error.localizedDescription }
     }
@@ -196,6 +201,7 @@ final class BackgroundPower {
 
 /// The 「后台处理」 card at the top of the AI settings: the pace and one line of the day's ledger.
 struct BackgroundPaceSettings: View {
+    var showsEnergy = true
     @ViewState private var power = BackgroundPower.shared
 
     private func choose(_ pace: BackgroundPace) {
@@ -208,9 +214,7 @@ struct BackgroundPaceSettings: View {
                 CapsuleChoice(options: BackgroundPace.allCases.map { ($0, $0.title) },
                               selection: Binding(get: { power.pace }, set: { pace in choose(pace) }))
             }
-            Text(L("今天后台计算 %@ 分钟，等待 %@ 项", Int((power.todayCPUSeconds / 60).rounded(.up)), power.waiting))
-                .typography(.secondary).foregroundStyle(.secondary)
-                .accessibilityIdentifier("background-energy-line")
+            if showsEnergy { BackgroundEnergyLine() }
             if let reason = power.reason, reason != "waiting_manual" {
                 InlineMessage(kind: .note, text: L("本机模型作业：%@", BackgroundPower.label(reason))).padding(.top, Space.xs)
             }

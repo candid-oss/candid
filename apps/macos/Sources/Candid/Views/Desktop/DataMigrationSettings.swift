@@ -20,7 +20,7 @@ struct DataMigrationGroup: View {
                 QuietButton(title: L("恢复…")) { model.chooseRestore() }
             }
             HairlineDivider()
-            SettingRow(title: L("移动数据位置…"), detail: model.location) {
+            SettingRow(title: L("移动数据位置…"), detail: session.isDemo ? TimelineService.shared.rootPath : model.location) {
                 QuietButton(title: L("移动数据位置…")) { model.chooseMove() }
             }
             if let pending = model.pending {

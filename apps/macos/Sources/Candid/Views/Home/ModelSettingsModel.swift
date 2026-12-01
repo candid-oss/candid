@@ -35,17 +35,21 @@ import Observation
         })
     }
 
-    private func commit(_ change: (inout ProviderConfig) throws -> Void) {
-        var next = config
+    @discardableResult
+    private func commit(_ change: (inout ProviderConfig) throws -> Void) -> Bool {
         do {
+            var next = try store.load()
             try change(&next); try store.save(next); config = next; error = nil
             NotificationCenter.default.post(name: Self.configChanged, object: nil)
             if !AIRuntime.isTesting {
                 UserDefaults.standard.set(true, forKey: AIRuntime.pendingCoreConfig)
                 Task { do { try await AIRuntime.shared.syncCore() } catch { self.error = L("模型设置等待核心恢复后同步") } }
             }
+            return true
+        } catch {
+            self.error = L("保存失败：%@", error)
+            return false
         }
-        catch { self.error = L("保存失败：%@", error) }
     }
 
     // MARK: Providers
@@ -121,6 +125,96 @@ import Observation
         return await CapabilityProbe(secrets: secretStore).probe(p)
     }
 
+    static let quickRoles = ["vision", "summary", "agent_chat", "episode", "title"]
+
+    func quickProvider(for preset: ProviderPreset) -> AIProvider {
+        var provider = config.providers.first {
+            AIRuntime.sameEndpoint($0.baseURL, preset.baseURL) && $0.api == preset.api && $0.destination == preset.destination
+        } ?? preset.makeProvider()
+        provider.enabled = true
+        return provider
+    }
+
+    /// Save only after discovery succeeds. A failed save must not replace the previous key.
+    @discardableResult
+    func connect(_ preset: ProviderPreset, key: String) async -> Bool {
+        let key = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        var provider = quickProvider(for: preset)
+        if let saved = config.provider(provider.providerID) {
+            provider.secretRef = saved.secretRef
+        }
+        if !key.isEmpty, provider.secretRef == nil { provider.secretRef = "provider.\(provider.providerID)" }
+        if preset.needsKey && key.isEmpty && !keyPresent.contains(provider.providerID) {
+            error = L("还没有保存密钥")
+            return false
+        }
+        let result = await trial(provider, key: key)
+        guard !Task.isCancelled else { return false }
+        guard result.reachable, !result.models.isEmpty else {
+            error = result.error ?? L("这个模型服务没有可用模型")
+            return false
+        }
+        var keyRollback: (() -> Void)?
+        if !key.isEmpty, let ref = provider.secretRef {
+            do {
+                let previous = try secrets.secret(for: ref)
+                try secrets.setSecret(key, for: ref)
+                keyRollback = { [secrets] in
+                    if let previous { try? secrets.setSecret(previous, for: ref) }
+                    else { try? secrets.deleteSecret(for: ref) }
+                }
+            } catch {
+                self.error = L("钥匙串写入失败：%@", error)
+                return false
+            }
+        }
+        let saved = commit { config in
+            try config.upsert(provider)
+            config.merge(probed: result.models, for: provider.providerID)
+            for id in Self.quickRoles {
+                var assignment = config.assignment(id) ?? RoleAssignment(role: id)
+                guard assignment.engine == nil, assignment.model == nil else { continue }
+                guard let model = Self.suggested(id, from: provider, in: config) else { continue }
+                assignment.model = model
+                assignment.fallback = config.allowedFallbacks(for: assignment)
+                try config.setAssignment(assignment)
+            }
+        }
+        if saved { reload() } else { keyRollback?() }
+        return saved
+    }
+
+    private static func suggested(_ id: String, from provider: AIProvider, in config: ProviderConfig) -> ModelRef? {
+        let models = config.models(of: provider.providerID)
+        guard let task = ModelRoleInfo.info(id) else { return nil }
+        if provider.baseURL == "https://api.siliconflow.cn/v1" {
+            let model = id == "vision" ? "Qwen/Qwen3-VL-8B-Instruct" : "deepseek-ai/DeepSeek-V3.2"
+            if let pick = models.first(where: { $0.modelID == model }) { return pick.ref }
+        }
+        return models.first {
+            $0.modalities.contains("text") && (!task.needsImages || $0.supportsImages == true) &&
+            (!task.needsTools || $0.supportsTools == true)
+        }?.ref
+    }
+
+    func taskModelLabel(_ id: String) -> String {
+        if let assignment = config.assignment(id), assignment.model != nil || assignment.engine != nil {
+            return assignedName(for: id) ?? L("自动")
+        }
+        return L("自动")
+    }
+
+    func useAutomaticModel(for id: String) {
+        commit { config in
+            var assignment = config.assignment(id) ?? RoleAssignment(role: id)
+            assignment.engine = nil
+            assignment.model = Self.quickRoles.contains(id) ? config.providers.reversed().filter(\.enabled)
+                .compactMap { Self.suggested(id, from: $0, in: config) }.first : nil
+            assignment.fallback = config.allowedFallbacks(for: assignment)
+            try config.setAssignment(assignment)
+        }
+    }
+
     // MARK: Roles
 
     func builtinEngine(for info: ModelRoleInfo) -> BuiltinEngine? {
@@ -184,6 +278,45 @@ import Observation
         guard var a = config.assignment(role) else { return }
         a.limits = limits
         commit { try $0.setAssignment(a) }
+    }
+
+    var remoteModels: [AIModel] {
+        config.models.filter { model in
+            guard let provider = config.provider(model.providerID), provider.enabled else { return false }
+            if provider.destination == .cloud { return true }
+            let host = URL(string: provider.baseURL)?.host?.lowercased()
+            return !["localhost", "127.0.0.1", "::1", "[::1]"].contains(host)
+        }
+    }
+
+    func hasUSDQuote(_ model: AIModel) -> Bool {
+        guard let cost = model.cost, cost.currency == "USD",
+              let input = cost.perMtok.input, let output = cost.perMtok.output else { return false }
+        return input.isFinite && output.isFinite && input >= 0 && output >= 0
+    }
+
+    var hasIncompleteRemoteAssignments: Bool {
+        let remote = Dictionary(uniqueKeysWithValues: remoteModels.map { ($0.ref, $0) })
+        return config.roles.contains { role in
+            guard let ref = role.model, let model = remote[ref] else { return false }
+            let needsContext = ModelRoleInfo.info(role.role)?.needsImages == true || model.supportsImages == true
+            return !hasUSDQuote(model) || (needsContext && (model.contextWindow ?? 0) <= 0)
+        }
+    }
+
+    @discardableResult
+    func savePricing(for ref: ModelRef, input: Double, output: Double, contextWindow: Int?) -> Bool {
+        guard input.isFinite, output.isFinite, input >= 0, output >= 0,
+              contextWindow.map({ $0 > 0 }) ?? true else { return false }
+        return commit { config in
+            guard let index = config.models.firstIndex(where: { $0.ref == ref }) else { throw ConfigError.unknownModel(ref) }
+            let existing = config.models[index].cost
+            var prices = existing?.currency == "USD" ? existing?.perMtok ?? .init() : .init()
+            prices.input = input
+            prices.output = output
+            config.models[index].cost = ModelCost(perMtok: prices, source: .manual)
+            config.models[index].contextWindow = contextWindow
+        }
     }
 
     // MARK: Usage

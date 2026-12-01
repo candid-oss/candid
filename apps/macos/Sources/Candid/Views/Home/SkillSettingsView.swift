@@ -7,12 +7,14 @@ struct SkillSettingsView: View {
     @ViewState private var model = AutomationModel()
     private var refreshOnAppear = true
     let openRole: (String) -> Void
+    var isDemo = false
 
-    init(model: AutomationModel = AutomationModel(), expanded: String? = nil, refreshOnAppear: Bool = true, openRole: @escaping (String) -> Void = { _ in }) {
+    init(model: AutomationModel = AutomationModel(), expanded: String? = nil, refreshOnAppear: Bool = true, isDemo: Bool = false, openRole: @escaping (String) -> Void = { _ in }) {
         _model = ViewState(wrappedValue: model)
         _expanded = ViewState(initialValue: expanded)
         self.refreshOnAppear = refreshOnAppear
         self.openRole = openRole
+        self.isDemo = isDemo
     }
     @ViewState private var expanded: String?
     @ViewState private var evaluation = false
@@ -41,6 +43,7 @@ struct SkillSettingsView: View {
         .task(id: TimelineService.shared.channel?.socketPath) {
             if refreshOnAppear { await model.refresh(includeRuns: false) }
         }
+        .disabled(isDemo)
         .fileImporter(isPresented: $evaluation, allowedContentTypes: [.json]) { result in
             if case .success(let url) = result {
                 let scoped = url.startAccessingSecurityScopedResource(); defer { if scoped { url.stopAccessingSecurityScopedResource() } }
@@ -70,6 +73,11 @@ struct SkillSettingsView: View {
                     expanded = expanded == feature.id ? nil : feature.id
                 }
                 .accessibilityValue(expanded == feature.id ? L("已展开") : L("已收起"))
+                QuietButton(title: L("运行")) {
+                    NotificationCenter.default.post(name: .candidRunSkill, object: feature.id)
+                }
+                .disabled(isDemo || !policy.enabled)
+                .accessibilityLabel(L("运行 %@", L(feature.title)))
             }
             if expanded == feature.id {
                 InlinePanel { policyEditor(feature.id, policy) }
