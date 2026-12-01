@@ -221,7 +221,7 @@ struct DraftBar: View {
                 QuietButton(title: L("丢弃"), role: .destructive) { media.discardDraft() }
                 Button { Task { await media.saveDraft() } } label: {
                     Text(L("保存")).typography(.secondary, .semibold).padding(.horizontal, 12).frame(height: 26)
-                        .background(Capsule().fill(Color.accentColor)).foregroundStyle(.white)
+                        .background(Capsule().fill(Palette.accent)).foregroundStyle(Palette.onAccent)
                 }
                 .buttonStyle(.plain).disabled(media.busy)
             }

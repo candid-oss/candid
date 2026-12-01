@@ -31,7 +31,7 @@ struct AIHomeView: View {
                         header
                         if showingHistory { AIHistoryPanel(model: model) { showingHistory = false } }
                         if showingSkills { AISkillsPanel(model: model) { showingSkills = false } }
-                        AITodayColumn(model: model)
+                        AITodayColumn(model: model).padding(.top, Space.xs)
                         AIChatTranscript(model: model)
                     }
                     .padding(.bottom, Space.s)
@@ -82,7 +82,7 @@ struct AIHomeView: View {
 
     private var header: some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.s) {
-            Text(L("今天")).typography(.display).accessibilityAddTraits(.isHeader)
+            Text(L("今天")).typography(.title).accessibilityAddTraits(.isHeader)
             Text(model.currentTime.formatted(Self.dateStyle))
                 .typography(.secondary, digits: true).foregroundStyle(.secondary)
             Spacer(minLength: Space.xs)
