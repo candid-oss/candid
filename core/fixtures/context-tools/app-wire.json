@@ -16,7 +16,12 @@
   },
   "history": {
     "request": {"action":"today","date":"2026-12-01"},
-    "response": {"date":"2026-12-01","now":null,"waiting_on_you":null,"waiting_on_you_total":null,"near_meetings":null,"schedule":[],"threads":[],"changes":[],"gaps":[],"review":"Synthetic day review"}
+    "response": {
+      "date":"2026-12-01","now":null,"waiting_on_you":null,"waiting_on_you_total":null,"near_meetings":null,
+      "schedule":[],"threads":[],"changes":[],"gaps":[],"review":"Synthetic day review",
+      "review_refs":[{"id":"msg:synthetic","kind":"message","revision":2}],
+      "activity_blocks":{"items":[{"id":"block:synthetic-unread","start":1796097600000,"end":1796097660000,"main":null,"refs":[{"id":"msg:synthetic","kind":"message","revision":2}]}],"next_cursor":null}
+    }
   },
   "work_thread": {
     "request": {"action":"work_thread","id":"thread:synthetic"},
