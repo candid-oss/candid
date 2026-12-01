@@ -22,3 +22,4 @@ usage	Candid 里 AI 调用的次数、token 和费用统计
 energy_summary	Candid 后台计算的能耗账：按天和作业种类给出次数、CPU 秒、墙钟秒、用电池时的 CPU 秒，以及现在等待中的作业数量和原因（如 waiting_power 等待接入电源）
 propose	提交一个提案（如新建提醒、修正片段），只进入待批准列表，用户批准前不会执行
 ledger	某一个本地日期的链路账
+day_blocks	读取某个本地日期获准的跨来源活动块，按时间返回主线、出处和进展

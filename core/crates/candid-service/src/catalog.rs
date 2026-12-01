@@ -149,6 +149,12 @@ pub fn tools() -> Vec<Tool> {
             r#"{"type":"object","properties":{"date":{"type":"string","description":"YYYY-MM-DD、today 或 yesterday，默认今天"}},"additionalProperties":false}"#,
             false,
         ),
+        t(
+            "day_blocks",
+            format!("读取某个本地日期获准的跨来源活动块，按时间返回主线、出处和进展。仍待整理的块主线为空。按 next_cursor 续读。{EVIDENCE_NOTE}"),
+            r#"{"type":"object","properties":{"date":{"type":"string","format":"date","description":"本地日期 YYYY-MM-DD"},"limit":{"type":"integer","minimum":1,"maximum":200},"cursor":{"type":"string"}},"required":["date"],"additionalProperties":false}"#,
+            false,
+        ),
     ]
 }
 

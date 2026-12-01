@@ -79,6 +79,14 @@ fn same_app_name_merges_and_other_app_does_not() {
     assert!(!texts.contains(&"qq私聊张三"));
     // A name shared by two people lists candidates.
     assert_eq!(person(&fx, "张三")["candidates"].as_array().unwrap().len(), 2);
+
+    let read = |args: Value| fx.store.call_tool("person", args.to_string().as_bytes(), &fx.client).unwrap();
+    let newest = read(json!({"person_id": wx,"limit":1}));
+    let before = newest["before"].as_str().unwrap();
+    assert_eq!(newest["messages"][0]["text"], "wx新消息张三");
+    let older = read(json!({"person_id": wx,"before":before,"limit":1}));
+    assert_eq!(older["person_id"], newest["person_id"]);
+    assert_eq!(older["messages"][0]["text"], "wx群里张三");
 }
 
 #[test]

@@ -1,0 +1,62 @@
+{
+  "today": {
+    "request": {"action":"today","date":"2026-12-02"},
+    "response": {
+      "date":"2026-12-02",
+      "now":null,
+      "waiting_on_you":[],
+      "waiting_on_you_total":0,
+      "near_meetings":[],
+      "schedule":[],
+      "threads":[],
+      "changes":[],
+      "gaps":[{"id":"gap:synthetic-open","start":1796169600000,"end":null,"step":1,"reason_code":"source_offline","filled":false,"source":"synthetic.mail","needs_user_action":true}],
+      "review":null
+    }
+  },
+  "history": {
+    "request": {"action":"today","date":"2026-12-01"},
+    "response": {"date":"2026-12-01","now":null,"waiting_on_you":null,"waiting_on_you_total":null,"near_meetings":null,"schedule":[],"threads":[],"changes":[],"gaps":[],"review":"Synthetic day review"}
+  },
+  "work_thread": {
+    "request": {"action":"work_thread","id":"thread:synthetic"},
+    "response": {
+      "id":"thread:synthetic","title":"Synthetic thread","summary":"Synthetic summary","detail":"Synthetic detail","state":"active","last_active":1796169600000,
+      "blocks":[{"id":"block:synthetic","start":1796169500000,"end":1796169600000,"main":"Synthetic block","refs":[{"id":"msg:synthetic","kind":"message","revision":2,"span":{"start":4,"end":11}}]}],
+      "refs":[{"id":"msg:synthetic","kind":"message","revision":2}]
+    }
+  },
+  "loops": {
+    "request": {"action":"loops","owner":"other","state":"open","cursor":"synthetic-page-one"},
+    "response": {"items":[{"id":"synthetic-item","owner":"other","counterpart":null,"what":"Synthetic promise","since":null,"due":null,"state":"open","refs":[{"id":"msg:synthetic","kind":"message","revision":2,"span":{"start":4,"end":11}}]}],"next_cursor":"synthetic-page-two"}
+  },
+  "coldstart": {
+    "request": {"action":"coldstart"},
+    "response": {"state":"processing_recent","sources":[{"source":"synthetic.mail","processed":3,"total":null,"phase":"waiting","reason":"source_offline","needs_user_action":true}]}
+  },
+  "about_me": {
+    "request": {"action":"about_me","entries":["A2"],"level":"evidence"},
+    "response": {"items":[{"id":"A2","question":"Synthetic question","line":"Synthetic description","paragraph":"Synthetic detail","refs":[{"id":"msg:synthetic","kind":"message","revision":1}],"counterexamples":[],"status":"stable","audience":"local_ai","version":3,"updated_at":1796169600000,"valid_from":1796169500000,"valid_to":null,"confirmed_at":null,"method":"Synthetic observation"}],"next_cursor":null}
+  },
+  "attention": {
+    "request": {"action":"attention"},
+    "response": {"items":[{"id":"synthetic-question","kind":"question","text":"Synthetic question","expires_at":1796256000000,"needs_user_action":true,"refs":[],"question_version":2,"options":[{"id":"later","label":"Synthetic later"},{"id":"now","label":"Synthetic now"}]}],"next_cursor":null}
+  },
+  "attention_empty": {
+    "request": {"action":"attention"},
+    "response": {"items":[],"next_cursor":null}
+  },
+  "answer": {
+    "request": {"action":"answer","question":"synthetic-question","version":2,"choice":"later"}
+  },
+  "answer_invalid": [
+    {"action":"answer","question":"synthetic-question","choice":"later"},
+    {"action":"answer","question":"synthetic-question","version":0,"choice":"later"},
+    {"action":"answer","question":"synthetic-question","version":-1,"choice":"later"},
+    {"action":"answer","question":"synthetic-question","version":2.5,"choice":"later"},
+    {"action":"answer","question":"synthetic-question","version":"2","choice":"later"},
+    {"action":"answer","question":"synthetic-question","version":true,"choice":"later"},
+    {"action":"answer","question":"synthetic-question","version":2,"choice":""},
+    {"action":"answer","question":" ","version":2,"choice":"later"}
+  ]
+}

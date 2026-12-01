@@ -2,7 +2,7 @@
 
 **中文** · [English](query.en.md)
 
-**状态**：部分实现。24 个对外工具、四种访问方式、范围过滤、审计和提案已实现；整理层的独立 `raw` 授权、限时媒体地址、提案过期未实现。
+**状态**：部分实现。25 个对外工具、四种访问方式、范围过滤、审计和提案已实现；整理层的独立 `raw` 授权、限时媒体地址、提案过期未实现。
 
 本文规定外部 AI 和 App 如何读取时间线：工具清单、共同规则、访问方式与鉴权、访问方（clients）与范围、审计（access_log）、提案（proposals）。
 不规定工具读到的数据怎么产生（见 [整理层](curation.md)、[存储](storage.md)），不规定提案批准后由谁执行和固定流程（见 [工作流](workflows.md)），不规定连接器（见 [连接器](connectors.md)）。
@@ -12,7 +12,7 @@
 
 ## 1. 概览
 
-时间线服务对外只有一套**工具**（24 个），工具名和参数在四种访问方式上完全相同。每次调用先解析访问方，再按访问方的范围在 SQL 里过滤、之后才排序和截取片段，最后写一条审计记录。
+时间线服务对外只有一套**工具**（25 个），工具名和参数在四种访问方式上完全相同。每次调用先解析访问方，再按访问方的范围在 SQL 里过滤、之后才排序和截取片段，最后写一条审计记录。
 
 | 方式 | 谁用 | 见 |
 |---|---|---|
@@ -44,7 +44,7 @@
 
 ## 3. 工具清单
 
-共 24 个，顺序与快照一致。层次：**整理好的内容**（读整理层，优先使用）、**原始记录**（读事件和索引）、**写与提案**、**状态与用量**。
+共 25 个，顺序与快照一致。层次：**整理好的内容**（读整理层，优先使用）、**原始记录**（读事件和索引）、**写与提案**、**状态与用量**。
 
 | 工具 | 一句话用途 | 层次 |
 |---|---|---|
@@ -72,6 +72,7 @@
 | `energy_summary` | 后台计算的能耗账：按天和作业种类给出次数、CPU 秒、墙钟秒、用电池时的 CPU 秒，以及等待中的作业数量和原因 | 状态与用量 |
 | `propose` | 提交提案，只进入待批准列表（唯一的写工具，MCP 注解 `readOnlyHint: false`） | 写与提案 |
 | `ledger` | 按本地日期查链路账，包含获准来源的计数、作业状态和缺口 | 状态与用量 |
+| `day_blocks` | 按本地日期查获准的跨来源活动块和出处 | 整理好的内容 |
 
 要点（行为，细节以快照和测试为准）：
 
@@ -97,6 +98,16 @@
   "ref": {"event_id": "01933c2a-…", "field": "body", "chunk_ord": 3, "char_range": [120, 168]}
 }
 ```
+
+<a id="day-blocks"></a>
+
+### 跨来源活动块
+
+`day_blocks(date, limit, cursor)` 按开始时间与块 ID 返回和本地日期相交的已发布块。`date` 必填，格式为 `YYYY-MM-DD`。默认每页 50 条，上限 200。App、Pi、MCP 和 CLI 使用同一查询和审计。结果以 `items` 列出块，以 `next_cursor` 续页。空页返回 `{"items":[],"next_cursor":null}`。
+
+块的 `start` 和 `end` 用 Unix 毫秒。`main` 是已发布主线的一句话，尚待读懂时为空值。已发布主线自带 `main_refs`，块的 `refs` 最多列 64 条，`ref_count` 给出全部可读出处的条数。出处当前沿用已有记录 ID，无编号修订的旧证据以整数 `1` 返回。调用方只看见所有必要出处仍可读的块。
+
+游标绑定访问方、日期范围和页大小。续页只读首屏时已发布的结果，已删、撤权或由新修订取代的块会消失。查询按访问方的响应字节上限截取完整前缀，截断时用 `truncated_by_size` 标明。若首条可读块放不进一页，返回 `max_result_bytes_too_small`。
 
 <a id="ledger"></a>
 
@@ -134,7 +145,7 @@
 规则：
 
 - 管理、变更推送、健康检查和入库等 `/local/…`、`/health` 路径在回环 HTTP 上一律拒绝（403 `local_only`），无论令牌。完整清单见[附录](#local-channel)。
-- 回环 HTTP 和本地通道上的 `/v1/<工具>` 走同一段代码（`run_tool`），范围过滤与审计一致。回环 HTTP 只认 24 个对外工具；App 自用的 `app_*` 读工具和 agent 写工具不在对外目录里，本地通道带令牌调用它们返回 403 `internal_only`。
+- 回环 HTTP 和本地通道上的 `/v1/<工具>` 走同一段代码（`run_tool`），范围过滤与审计一致。回环 HTTP 只认 25 个对外工具；App 自用的 `app_*` 读工具和 agent 写工具不在对外目录里，本地通道带令牌调用它们返回 403 `internal_only`。
 - 令牌只在登记时显示一次，库里只存 SHA-256；访问方被撤销后令牌立即失效（401），已知访问方被撤销后的调用写 `client_revoked`。
 - 访问方在 设置 →「外部访问」登记（`POST /local/clients`）：每个工具一个令牌，同时给出 Claude Code 命令、Codex 配置和通用 JSON。登记默认范围见[第 6 节](#clients)。
 - 环境变量 `CANDID_TOKEN`、`CANDID_ENDPOINT`、`CANDID_RUN_DIR` 覆盖令牌、地址和运行目录；命令行和 MCP 外壳按 App 的「网络代理」设置连接（默认系统代理，可选不走代理），`CANDID_PROXY` 可覆盖。
@@ -227,7 +238,7 @@
 
 | 路径 | 方法 | 一句话用途 |
 |---|---|---|
-| `/v1/<24 个工具>` | POST | 查询工具；无令牌按 App，有令牌按该访问方 |
+| `/v1/<25 个工具>` | POST | 查询工具；无令牌按 App，有令牌按该访问方 |
 | `/v1/app_*`（10 个：`app_person_correct`、`app_people_candidates`、`app_activities`、`app_activity`、`app_media`、`app_recognition`、`app_pending_recognition`、`app_ocr`、`app_retention_count`、`app_day_counts`） | POST | App 自用的读写工具，只认内部访问方 |
 | `/v1/<agent 写工具>`（6 个，见第 8 节） | POST | agent 写工具；App 无令牌，Pi 用自己的运行令牌 |
 | `/health` | GET | 进程、库和端点身份 |
@@ -262,12 +273,13 @@
 | `/local/automation` | POST | 技能与自动化管理命令 |
 | `/local/screen` | POST | 屏幕相关命令 |
 | `/local/voiceprints` | POST | 声纹管理命令 |
+| `/local/context` | POST | 以 App 身份读取上下文。支持 `ledger` 和 `day_blocks`（用 `action` 指定，参数平铺），响应和审计沿用各自的查询工具。请求带授权头时返回 403 `internal_only`。 |
 | `/local/agenda` | POST | 「今天」栏：待批准提案、承诺候选、条目与备忘的决定（见[第 7 节](#proposals)） |
 | `/local/pi/start`、`/local/pi/stop`、`/local/pi/idle` | POST | 启动、停止、置空闲 Pi 运行 |
 | `/local/pi/run` | GET | 当前运行状态 |
 | `/local/pi/model` | POST | Pi 的模型网关：用运行冻结的模型做一次对话补全；只认 Pi 的运行令牌 |
 
-`/local/…` 路径共 34 条（含 `/local/events`），另有 `/health`、`/v1/…` 三组。命令类接口按 `action` 分派，完整动作清单在各自的代码里。
+`/local/…` 路径共 35 条（含 `/local/events`），另有 `/health`、`/v1/…` 三组。命令类接口按 `action` 分派，完整动作清单在各自的代码里。
 
 <a id="local-organization"></a>
 
@@ -308,7 +320,7 @@ App 通过本地套接字 `POST /local/workflows` 读写[整理总开关](workfl
 
 | 项 | 状态 | 说明 |
 |---|---|---|
-| `/local/` 接口清单的快照守护 | 未实现 | 对外只有 24 个工具有快照（`mcp-tools.json`、`candid-tools.txt`）；本地通道路径、方法和各命令的 `action` 没有成文契约，第 9 节靠人工从代码整理。应补一份路径清单快照和路由测试 |
+| `/local/` 接口清单的快照守护 | 未实现 | 对外只有 25 个工具有快照（`mcp-tools.json`、`candid-tools.txt`）；本地通道路径、方法和各命令的 `action` 没有成文契约，第 9 节靠人工从代码整理。应补一份路径清单快照和路由测试 |
 | 整理层独立的 `raw` 授权 | 未实现 | 设计曾定「默认只开整理层，原始层需单独的 `raw` 授权，`evidence` 需要它」。`ClientScope` 里没有 `raw` 开关；`evidence` 与其他工具一样受 `text`、`derived` 和来源范围约束 |
 | 原始事件 ID 不直接暴露给 AI | 未实现 | 设计曾定整理层对象只带自己的 `id` 和出处说明。现在消息的 `ref` 是依据事件的 id，`evidence` 返回事件摘要 |
 | 旧原始工具降级为 `evidence` 下的能力 | 未实现 | `search`、`timeline`、`context`、`get_event` 等仍在对外目录里，只靠服务器说明和调用顺序降低优先级 |

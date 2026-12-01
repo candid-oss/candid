@@ -1,4 +1,5 @@
 //! A read-time ledger over retained evidence and the existing durable queue.
+use super::context_tools::ContextGap;
 use super::core::ClientContext;
 use crate::{
     db::{int, text, RowExt},
@@ -41,9 +42,17 @@ fn step(kind: &str) -> Option<u8> {
     })
 }
 
-fn gap(id: &str, start: i64, end: Option<i64>, step: u8, reason: &str, filled: bool) -> Value {
-    json!({"id":format!("gap:{}", &sha256_hex(id)[..24]),"start":start,"end":end,
-           "step":step,"reason_code":reason,"filled":filled})
+fn gap(id: &str, start: i64, end: Option<i64>, step: u8, reason: &str, filled: bool) -> ContextGap {
+    ContextGap {
+        id: format!("gap:{}", &sha256_hex(id)[..24]),
+        start,
+        end,
+        step,
+        reason_code: reason.into(),
+        filled,
+        source: None,
+        needs_user_action: None,
+    }
 }
 
 // Only stable machine codes are exposed. Older jobs can contain free-form exception text.
@@ -162,10 +171,10 @@ impl TimelineStore {
             &scope.with(vec![int(upper), int(lower)]),
             |r| (r.text(0), r.int(1), r.opt_int(2), r.opt_text(3)),
         )?;
-        let mut gaps = BTreeMap::<u8, Vec<Value>>::new();
+        let mut gaps = BTreeMap::<u8, Vec<ContextGap>>::new();
         const MAX_GAPS: usize = 100;
         let mut truncated = BTreeSet::new();
-        let mut push_gap = |step: u8, value: Value| {
+        let mut push_gap = |step: u8, value: ContextGap| {
             let entries = gaps.entry(step).or_default();
             if entries.len() < MAX_GAPS {
                 entries.push(value);

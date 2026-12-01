@@ -591,6 +591,9 @@ impl Core {
         if request.body.len() > MAX_BODY {
             return HttpResponse::error(413, "too_large", "请求体超过 1 MiB。");
         }
+        if path == "/local/context" {
+            return crate::context::handle(self, request);
+        }
         if let Some(response) = crate::pi::route(self, request) {
             return response;
         }

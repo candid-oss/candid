@@ -1,0 +1,78 @@
+import CandidClient
+import Foundation
+import Testing
+
+@Suite struct SharedContextWireTests {
+    private func fixture(_ name: String, _ key: String) throws -> NSDictionary {
+        let url = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .appendingPathComponent("../../../../../../core/fixtures/context-tools/app-wire.json")
+            .standardizedFileURL
+        let cases = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? NSDictionary)
+        let example = try #require(cases[name] as? NSDictionary)
+        return try #require(example[key] as? NSDictionary)
+    }
+
+    private func compareRequest(_ request: some Encodable, _ name: String) throws {
+        let encoded = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(request)) as? NSDictionary)
+        #expect(encoded == (try fixture(name, "request")))
+    }
+
+    private func read<Response>(_ request: ContextRead<Response>, _ name: String) throws -> Response {
+        try compareRequest(request, name)
+        return try request.decode(JSONSerialization.data(withJSONObject: fixture(name, "response")))
+    }
+
+    @Test func todayDistinguishesAnEmptyListFromUnavailableHistory() throws {
+        let today = try read(.today("2026-12-02"), "today")
+        #expect(today.waitingOnYou?.isEmpty == true)
+        #expect(today.waitingOnYouTotal == 0)
+        let gap = try #require(today.gaps.first)
+        #expect(gap.start == 1_796_169_600_000)
+        #expect(gap.end == nil)
+        #expect(gap.step == 1 && gap.reasonCode == "source_offline" && !gap.filled)
+        #expect(gap.needsUserAction == true)
+
+        let history = try read(.today("2026-12-01"), "history")
+        #expect(history.waitingOnYou == nil && history.waitingOnYouTotal == nil)
+        #expect(history.review == "Synthetic day review")
+    }
+
+    @Test func threadAndLoopKeepEvidenceAndUnknownTimes() throws {
+        let thread = try read(.workThread("thread:synthetic"), "work_thread")
+        #expect(thread.state == .active && thread.detail == "Synthetic detail")
+        let block = try #require(thread.blocks?.first)
+        let ref = try #require(block.refs.first)
+        #expect(ref.revision == 2 && ref.span?.start == 4 && ref.span?.end == 11)
+
+        let loops = try read(.loops(owner: .other, cursor: "synthetic-page-one"), "loops")
+        let loop = try #require(loops.items.first)
+        #expect(loop.owner == .other && loop.state == .open)
+        #expect(loop.since == nil && loop.due == nil)
+        #expect(loop.refs.first == ref)
+        #expect(loops.nextCursor == "synthetic-page-two")
+    }
+
+    @Test func coldStartAndEntriesDecodeProgressAudienceAndEvidence() throws {
+        let coldStart = try read(.coldStart, "coldstart")
+        #expect(coldStart.state == .processingRecent)
+        let source = try #require(coldStart.sources.first)
+        #expect(source.processed == 3 && source.total == nil && source.needsUserAction)
+
+        let entries = try read(.aboutMe(entries: ["A2"], level: .evidence), "about_me")
+        let entry = try #require(entries.items.first)
+        #expect(entry.audience == .localAI && entry.status == .stable)
+        #expect(entry.version == 3 && entry.refs?.first?.revision == 1)
+        #expect(entry.validTo == nil && entries.nextCursor == nil)
+    }
+
+    @Test func anAnswerUsesThePublishedQuestionVersionAndOptionID() throws {
+        let page = try read(.attention, "attention")
+        let question = try #require(page.items.first)
+        let version = try #require(question.questionVersion)
+        let choice = try #require(question.options?.first?.id)
+        try compareRequest(ContextWrite.answer(question: question.id, version: version, choice: choice), "answer")
+        let empty = try read(.attention, "attention_empty")
+        #expect(empty.items.isEmpty && empty.nextCursor == nil)
+    }
+}
