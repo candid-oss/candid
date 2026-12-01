@@ -2,8 +2,9 @@ use super::*;
 use crate::{
     db::{int, opt_text, text, RowExt},
     query::core::{
-        decode_cursor, encode_cursor, request_fingerprint, ClientContext, PageCursor, QResult,
+        fit, ClientContext, QResult,
     },
+    query::context_tools::ContextPage,
     TimelineStore,
 };
 use serde_json::{json, Value};
@@ -13,6 +14,7 @@ pub(super) const QUIET_MS: i64 = 5 * 60_000;
 pub const CUT_JOB_KIND: &str = "context.cut";
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct DayBlocksRequest {
     pub date: String,
     pub limit: Option<usize>,
@@ -319,51 +321,92 @@ impl TimelineStore {
     }
 
     pub fn day_blocks(&self, req: &DayBlocksRequest, client_id: &str) -> Result<Value> {
-        self.audited("day_blocks",client_id,req,|v:&Value|v["blocks"].as_array().map(|v|v.len() as i64), |ctx| -> QResult<Value> {
-            let date=chrono::NaiveDate::parse_from_str(&req.date,"%Y-%m-%d").map_err(|_|invalid("calendar date"))?;
-            let start=self.clock.zone.day_start(date);
-            let end=self.clock.zone.day_start(date.succ_opt().ok_or_else(||invalid("calendar date"))?);
-            if !ctx.scope.derived || !ctx.scope.text {return Ok(json!({"blocks":[],"next_cursor":null}));}
-            let request_key=request_fingerprint(&req.date);
-            let page=req.cursor.as_deref().map(|c|decode_cursor(c,"day_blocks",&request_key)).transpose()?;
-            if page.as_ref().is_some_and(|c| c.ws != Some(start) || c.we != Some(end) || c.t.is_none() || c.id.is_none()) {
-                return Err(TimelineError::InvalidCursor.into());
-            }
-            let after=(page.as_ref().and_then(|c|c.t).unwrap_or(i64::MIN),page.and_then(|c|c.id).unwrap_or_default());
-            let limit=req.limit.unwrap_or(50).clamp(1,200);
-            let rows=self.db.query("SELECT b.block_id,b.start_ms FROM blocks b JOIN block_revisions r ON r.block_id=b.block_id AND r.rev=b.current_rev
-              WHERE r.invalidated=0 AND b.start_ms<? AND b.end_ms>? AND (b.start_ms,b.block_id)>(?,?)
-              ORDER BY b.start_ms,b.block_id",
-              &[int(end),int(start),int(after.0),text(&after.1)],|r|(r.text(0),r.int(1)))?;
-            let mut blocks=Vec::new();
-            let mut last=None;
-            let mut next_cursor=None;
-            let byte_limit=ctx.scope.max_result_bytes.max(0) as usize;
-            let mut used=700;
-            for (id,at) in rows {
-                let Some(block)=self.context_current(&id)? else {continue};
-                let refs=all_events(&block.draft);
-                if !self.context_may_read(ctx,&refs)? {continue;}
-                let view=projection(&block);
-                let len=crate::json::canonical(&view).len()+1;
-                if blocks.len()>=limit || (!blocks.is_empty() && used+len>byte_limit) {
-                    if let Some((at,id))=last {
-                        let mut c=PageCursor::new("day_blocks",0,&request_key);
-                        c.t=Some(at); c.id=Some(id); c.ws=Some(start); c.we=Some(end);
-                        next_cursor=Some(encode_cursor(&c));
-                    }
-                    break;
-                }
-                if len+700>byte_limit {
-                    // Keep the page useful even if an individual block exceeds this client's budget.
+        self.read_day_blocks(req, client_id, "blocks", |block| Ok(projection(block)))
+    }
+
+    pub(crate) fn day_blocks_wire(&self, req: &DayBlocksRequest, client_id: &str) -> Result<Value> {
+        self.read_day_blocks(req, client_id, "items", |block| self.wire_projection(block))
+    }
+
+    fn read_day_blocks(
+        &self,
+        req: &DayBlocksRequest,
+        client_id: &str,
+        list_key: &str,
+        project: impl Fn(&StoredBlock) -> Result<Value>,
+    ) -> Result<Value> {
+        self.audited(
+            "day_blocks",
+            client_id,
+            req,
+            |value: &Value| value[list_key].as_array().map(|items| items.len() as i64),
+            |ctx| self.day_blocks_page(req, ctx, list_key, project),
+        )
+    }
+
+    fn day_blocks_page(
+        &self,
+        req: &DayBlocksRequest,
+        ctx: &ClientContext,
+        list_key: &str,
+        project: impl Fn(&StoredBlock) -> Result<Value>,
+    ) -> QResult<Value> {
+        let date = chrono::NaiveDate::parse_from_str(&req.date, "%Y-%m-%d")
+            .ok().filter(|date| req.date.len() == 10 && date.format("%Y-%m-%d").to_string() == req.date)
+            .ok_or_else(|| invalid("calendar date"))?;
+        let start = self.clock.zone.day_start(date);
+        let end = self.clock.zone.day_start(date.succ_opt().ok_or_else(|| invalid("calendar date"))?);
+        let limit = req.limit.unwrap_or(50).clamp(1, 200);
+        let latest = self.db.scalar("SELECT COALESCE(MAX(seq),0) FROM changes", &[])?;
+        let page = ContextPage::open("day_blocks", &ctx.id, (start, end, limit, list_key), req.cursor.as_deref(), latest)?;
+        let (after_at, after_id) = page.after().unwrap_or((i64::MIN, ""));
+        let mut items = Vec::new();
+        if ctx.scope.derived && ctx.scope.text {
+            // A cut or reading published after the first page belongs to a fresh query.
+            // Invalidated/deleted revisions disappear even from an existing snapshot.
+            let rows = self.db.query(
+                "SELECT b.block_id,b.start_ms FROM blocks b
+                 WHERE b.current_rev IS NOT NULL AND b.start_ms<? AND b.end_ms>? AND (b.start_ms,b.block_id)>(?,?)
+                   AND NOT EXISTS (
+                     SELECT 1 FROM changes c WHERE c.seq>? AND c.entity='block' AND c.entity_id=b.block_id
+                   )
+                 ORDER BY b.start_ms,b.block_id",
+                &[int(end), int(start), int(after_at), text(after_id), int(page.snapshot())],
+                |r| (r.text(0), r.int(1)),
+            )?;
+            for (id, at) in rows {
+                let Some(block) = self.context_current(&id)? else { continue; };
+                let refs = all_events(&block.draft);
+                if refs.is_empty() || !self.context_may_read(ctx, &refs)? {
                     continue;
                 }
-                used+=len;
-                blocks.push(view);
-                last=Some((at,id));
+                items.push((at, id, project(&block)?));
+                if items.len() > limit {
+                    break;
+                }
             }
-            Ok(json!({"blocks":blocks,"next_cursor":next_cursor}))
-        })
+        }
+        let candidates = &items[..limit.min(items.len())];
+        let build = |kept: &[(i64, String, Value)]| {
+            let next = if kept.len() < items.len() {
+                kept.last().map(|(at, id, _)| page.cursor_after(*at, id))
+            } else {
+                None
+            };
+            let mut response = json!({
+                (list_key): kept.iter().map(|(_, _, item)| item).collect::<Vec<_>>(),
+                "next_cursor": next,
+            });
+            if kept.len() < candidates.len() {
+                response["truncated_by_size"] = json!(true);
+            }
+            response
+        };
+        let (kept, _) = fit(candidates, ctx.scope.max_result_bytes, build)?;
+        if kept.is_empty() && !items.is_empty() {
+            return Err(TimelineError::Denied("max_result_bytes_too_small".into()).into());
+        }
+        Ok(build(&kept))
     }
 }
 
@@ -378,12 +421,11 @@ pub(super) fn all_events(draft: &BlockDraft) -> BTreeSet<String> {
 
 fn projection(block: &StoredBlock) -> Value {
     let d = &block.draft;
-    let refs = d
-        .members
-        .iter()
-        .map(|m| &m.reference)
-        .collect::<BTreeSet<_>>();
-    let mut view=block.reading.clone().unwrap_or_else(||json!({"main":null,"steps":[],"links":[],"outputs":[],"side":[],"pending":[],"new":[],"uncited":d.members.len()}));
+    let refs = d.members.iter().map(|member| &member.reference).collect::<BTreeSet<_>>();
+    let mut view = block.reading.clone().unwrap_or_else(|| json!({
+        "main": null, "steps": [], "links": [], "outputs": [], "side": [],
+        "pending": [], "new": [], "uncited": d.members.len(),
+    }));
     view["id"] = json!(d.id);
     view["revision"] = json!(block.rev);
     view["start"] = json!(d.time.start_ms);
@@ -394,4 +436,108 @@ fn projection(block: &StoredBlock) -> Value {
     view["threads"] = json!([]);
     view["status"] = json!("draft");
     view
+}
+
+impl TimelineStore {
+    fn wire_projection(&self, block: &StoredBlock) -> Result<Value> {
+        let mut view = projection(block);
+        let main = view["main"].take();
+        view["main"] = main["statement"].clone();
+        if let Some(refs) = main.get("refs") {
+            view["main_refs"] = refs.clone();
+        }
+
+        // A raw record can carry a numbered source revision even though the stored I1a
+        // reference uses a fingerprint. Only use that number for the matching fingerprint.
+        let numbered = self
+            .db
+            .query(
+                "SELECT DISTINCT e.event_id,json_extract(e.payload_json,'$.revision')
+             FROM block_evidence be JOIN events e
+               ON e.event_id=be.event_id AND e.event_id=be.object_id AND e.kind=be.object_kind
+             WHERE be.block_id=? AND be.rev=?
+               AND json_type(e.payload_json,'$.revision')='integer'
+               AND json_extract(e.payload_json,'$.revision')>0",
+                &[text(&block.draft.id), int(block.rev)],
+                |r| (r.text(0), r.int(1)),
+            )?
+            .into_iter()
+            .map(|(id, number)| {
+                let fingerprint = self.fingerprint_stored(&id)?;
+                Ok((id, (fingerprint, number)))
+            })
+            .collect::<Result<BTreeMap<_, _>>>()?;
+
+        public_references(&mut view, &numbered);
+        Ok(view)
+    }
+}
+
+// The wire keeps an integer for existing decoders and the I1a content fingerprint
+// for exact resolution. A numbered source revision takes precedence over the fallback.
+fn public_references(value: &mut Value, numbered_revisions: &BTreeMap<String, (String, i64)>) {
+    match value {
+        Value::Object(fields)
+            if fields.get("revision").is_some_and(Value::is_string)
+                && fields.contains_key("id")
+                && fields.contains_key("kind") =>
+        {
+            let Some(Value::String(identity)) = fields.remove("revision") else {
+                unreachable!("matched a string revision");
+            };
+            let numbered = fields["id"]
+                .as_str()
+                .and_then(|id| numbered_revisions.get(id))
+                .filter(|(fingerprint, _)| fingerprint == &identity)
+                .map(|(_, number)| *number);
+            let decimal = identity
+                .parse::<i64>()
+                .ok()
+                .filter(|value| *value > 0 && value.to_string() == identity);
+            fields.insert("revision".into(), json!(numbered.or(decimal).unwrap_or(1)));
+            if decimal.is_none() {
+                fields.insert("revision_fingerprint".into(), Value::String(identity));
+            }
+            if fields.get("span").is_some_and(Value::is_null) {
+                fields.remove("span");
+            }
+        }
+        Value::Object(fields) => fields
+            .values_mut()
+            .for_each(|v| public_references(v, numbered_revisions)),
+        Value::Array(items) => items
+            .iter_mut()
+            .for_each(|v| public_references(v, numbered_revisions)),
+        _ => {}
+    }
+}
+
+#[cfg(test)]
+mod wire_reference_tests {
+    use super::*;
+
+    #[test]
+    fn wire_reference_preserves_numeric_versions_and_opaque_fingerprints() {
+        let hash = format!("{:064}", 7);
+        let mut value = json!({
+            "main_refs": [{"id":"synthetic-a","kind":"app.focus","revision":hash,"span":null}],
+            "links": [{"from":[{"id":"synthetic-b","kind":"message","revision":hash}],
+                       "to":[{"id":"synthetic-c","kind":"message","revision":"12","span":{"start":0,"end":3}}]}],
+            "refs": [{"id":"synthetic-d","kind":"message","revision":17}]
+        });
+        let numbered = BTreeMap::from([
+            ("synthetic-a".to_string(), (hash.clone(), 3)),
+            ("synthetic-b".to_string(), (format!("{:064}", 8), 5)),
+        ]);
+        public_references(&mut value, &numbered);
+        assert_eq!(
+            value,
+            json!({
+                "main_refs": [{"id":"synthetic-a","kind":"app.focus","revision":3,"revision_fingerprint":hash}],
+                "links": [{"from":[{"id":"synthetic-b","kind":"message","revision":1,"revision_fingerprint":hash}],
+                           "to":[{"id":"synthetic-c","kind":"message","revision":12,"span":{"start":0,"end":3}}]}],
+                "refs": [{"id":"synthetic-d","kind":"message","revision":17}]
+            })
+        );
+    }
 }

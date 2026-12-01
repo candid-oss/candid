@@ -798,3 +798,44 @@ fn local_conversation_import_is_retryable_and_pages_keep_references() {
     assert_eq!(call(&f.socket,"POST",PATH,json!({"action":"rename","id":id,"expected_revision":100,"title":"SYNTHETIC stale"})).0,409);
     svc.stop();
 }
+
+#[test]
+fn context_ledger_reuses_the_app_projection_and_rejects_other_identities() {
+    let f = fixture("context");
+    let service = Service::start(&options(&f), |_| {}).unwrap();
+    let body = json!({"action": "ledger", "date": "2027-01-15"});
+    let (status, ledger) = call(&f.socket, "POST", "/local/context", body.clone());
+    assert_eq!(status, 200, "{ledger}");
+    assert_eq!(ledger["date"], "2027-01-15");
+    assert_eq!(ledger["steps"].as_array().unwrap().len(), 12);
+    assert_eq!(call(&f.socket, "POST", "/v1/ledger", json!({"date": "2027-01-15"})), (200, ledger));
+
+    let (_, client) = call(&f.socket, "POST", "/local/clients", json!({"name": "Synthetic MCP"}));
+    let token = client["token"].as_str().unwrap();
+    let pi = service.store.lock().unwrap()
+        .attach_agent_client(candid_service::pi::PI_CLIENT_ID, "Synthetic Pi", &ClientScope::unbounded())
+        .unwrap();
+    let data = serde_json::to_vec(&body).unwrap();
+    for token in [token, pi.as_str(), "invalid", ""] {
+        let (status, raw) = local_request_with_token(&f.socket, "/local/context", token, &data);
+        assert_eq!(status, 403);
+        assert_eq!(serde_json::from_slice::<Value>(&raw).unwrap()["error"]["code"], "internal_only");
+    }
+    let (status, response) = loopback(service.port(), "POST", "/local/context", token, &body.to_string());
+    assert_eq!(status, 403);
+    assert_eq!(response["error"]["code"], "local_only");
+    assert_eq!(call(&f.socket, "GET", "/local/context", body).0, 405);
+    assert_eq!(call(&f.socket, "POST", "/local/context", json!({"action": "ledger", "date": 19})).0, 400);
+    assert_eq!(call(&f.socket, "POST", "/local/context", json!({"date": "today"})).0, 400);
+    assert_eq!(call(&f.socket, "POST", "/local/context", json!({"action": "about_me"})).0, 404);
+    assert_eq!(call(&f.socket, "POST", "/local/context", json!({"action": "observe"})).0, 404);
+
+    let store = service.store.lock().unwrap();
+    let count: i64 = store.raw_db().scalar(
+        "SELECT COUNT(*) FROM access_log a JOIN clients c USING(client_id) WHERE a.tool='ledger' AND c.transport='internal'",
+        &[],
+    ).unwrap();
+    assert_eq!(count, 2);
+    drop(store);
+    service.stop();
+}

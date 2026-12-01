@@ -4,6 +4,7 @@ pub mod agenda;
 pub mod agent_tools;
 pub mod app;
 pub mod curated;
+pub mod context_tools;
 pub mod people;
 pub mod items;
 pub mod day;

@@ -754,6 +754,42 @@ fn codex_admission_requires_native_user_signal_not_just_a_user_role() {
     for (tool,key) in [("get_event","event_id"),("thread","thread_id")]{let args=json!({key:"agent:codex:synthetic-session"});let r=w.store.call_tool(tool,&serde_json::to_vec(&args).unwrap(),&w.client).unwrap();assert_eq!(r["stored"],false);assert_eq!(r["messages"].as_array().unwrap().len(),2);}
 }
 
+#[test]
+fn old_agent_search_reports_live_scan_limits_and_thread_pages_live_replies() {
+    let w = World::new();
+    w.write("codex", &[
+        header("codex"),
+        cm(1, "u1", "user", "SYNTHETIC pineapple prompt"),
+        cm(2, "a1", "assistant", "SYNTHETIC pineapple reply"),
+    ]);
+    w.save(&w.consent("codex"));
+    w.sync();
+    let call = |tool, args: Value| w.store.call_tool(tool, args.to_string().as_bytes(), &w.client).unwrap();
+
+    let bounded = call("search", json!({"q": "pineapple", "limit": 1}));
+    assert_eq!(bounded["hits"][0]["kind"], "ai.prompt");
+    assert_eq!(bounded["scan_limited"], true);
+    assert!(bounded["next_cursor"].is_null());
+    let merged = call("search", json!({"q": "pineapple", "limit": 2}));
+    let hits = merged["hits"].as_array().unwrap();
+    assert_eq!(hits.len(), 2);
+    let live = hits.iter().find(|hit| hit["layer"] == "external").unwrap();
+    assert_eq!(live["stored"], false);
+    let detail = call("get_event", json!({"event_id": live["ref"]["event_id"]}));
+    assert_eq!(detail["messages"][0]["text"], "SYNTHETIC pineapple reply");
+    let reference = "agent:codex:synthetic-session#u1";
+    let first = call("thread", json!({"thread_id": reference, "limit": 1}));
+    assert_eq!(first["messages"][0]["ref"], reference);
+    let cursor = first["nextCursor"].as_str().unwrap();
+    let second = call("thread", json!({"thread_id": reference, "limit": 1, "cursor": cursor}));
+    assert_eq!(second["stored"], false);
+    assert_eq!(second["messages"][0]["text"], "SYNTHETIC pineapple reply");
+    let cursor = second["nextCursor"].as_str().unwrap();
+    let end = call("thread", json!({"thread_id": reference, "limit": 1, "cursor": cursor}));
+    assert_eq!(end["messages"], json!([]));
+    assert!(end["nextCursor"].is_null());
+}
+
 #[test]fn changing_search_policy_does_not_erase_admitted_history_after_truncation(){
     let w=World::new();w.write("codex",&[header("codex"),cm(1,"u1","user","SYNTHETIC retained first"),cm(2,"u2","user","SYNTHETIC retained followup")]);let mut c=w.consent("codex");w.save(&c);w.sync();
     c.search=false;w.save(&c);w.write("codex",&[header("codex"),cm(3,"u3","user","SYNTHETIC rotated tail")]);w.sync();
