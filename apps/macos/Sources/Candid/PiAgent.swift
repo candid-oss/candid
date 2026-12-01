@@ -1,6 +1,7 @@
 import Foundation
 import CandidLocalization
 import CandidClient
+import Darwin
 
 // The attached Pi agent (agent-platform-v1 §4.1): Pi runs in RPC mode as a process the App manages, with only
 // Candid's extension. Each run freezes model (role `agent_chat`), tools, scope and budget in the core
@@ -37,6 +38,7 @@ struct PiRunConfig: Sendable, Equatable {
 /// The core's answer to a run start.
 struct PiRun: Decodable, Sendable, Equatable {
     struct Model: Decodable, Sendable, Equatable { var provider_id: String; var model_id: String; var destination: String; var role: String }
+    struct Memory: Decodable, Sendable, Equatable { var attempt: UInt64; var timeout_ms: Int; var background: Bool; var prompt: String }
     var run_id: String
     var client_id: String
     var token: String
@@ -44,6 +46,7 @@ struct PiRun: Decodable, Sendable, Equatable {
     var tools: [String]
     var writes: [String]
     var context_note: String? = nil
+    var memory: Memory? = nil
 }
 
 /// What the AI page draws.
@@ -96,11 +99,11 @@ struct PiInstall: Sendable {
 
     /// The command line: RPC mode, no built-in tools, no other extensions, skills, templates, themes, context files,
     /// MCP or project trust; only our extension, our system prompt and our provider.
-    func arguments() -> [String] {
+    func arguments(systemPrompt: URL? = nil) -> [String] {
         [cli.path, "--mode", "rpc", "--no-session",
          "--no-builtin-tools", "--no-extensions", "-e", home.appendingPathComponent("index.ts").path, "--tools", "pv_*",
          "--no-mcp", "--no-skills", "--no-prompt-templates", "--no-themes", "--no-context-files", "--no-approve", "--offline",
-         "--system-prompt", home.appendingPathComponent("system-prompt.md").path, "--provider", "candid", "--model", "agent_chat"]
+         "--system-prompt", (systemPrompt ?? home.appendingPathComponent("system-prompt.md")).path, "--provider", "candid", "--model", "agent_chat"]
     }
 }
 
@@ -176,9 +179,26 @@ enum PiRecord {
     private var process: Process?
     private var input: FileHandle?
     private var buffer = PiLineBuffer()
+    private var starting = false
     private var stopping = false
     private var launchedAt = Date.distantPast
     private var restartTask: Task<Void, Never>?
+    private var memoryWatch: Task<Void, Never>?
+    private var memoryDeadline: Task<Void, Never>?
+    private var memoryDirectory: URL?
+    private var memoryChannel: LocalChannel?
+    private enum MemoryStop: String {
+        case cancelled, timeout
+        case missingCompletion = "missing_completion"
+        case processFailed = "process_failed"
+        case coreUnavailable = "core_unavailable"
+    }
+    private struct ExitWait {
+        var process: Process
+        var continuation: CheckedContinuation<Void, Never>
+        var timeout: Task<Void, Never>
+    }
+    private var exitWait: ExitWait?
 
     /// `directory` holds Pi's own HOME, agent folder and working folder (never the user's `~/.pi`).
     /// `prepare` brings the core's model settings and keys up to date before a run (the App's `AIRuntime`).
@@ -200,6 +220,9 @@ enum PiRecord {
 
     /// Freezes a run in the core and starts Pi for it. A running run is stopped first.
     func start(_ config: PiRunConfig) async throws {
+        guard !starting, !stopping else { throw PiAgentError.busy }
+        starting = true
+        defer { starting = false }
         if run != nil { await stop() }
         guard install.isInstalled else { throw PiAgentError.notInstalled }
         try await prepare?()
@@ -209,6 +232,39 @@ enum PiRecord {
         stopping = false
         restarts = 0
         try launch(run)
+    }
+
+    /// Launches a one-shot skill offered by the core. The platform only manages the process and its lifetime.
+    func startMemory(ticket: String) async throws {
+        guard !starting, !stopping, run == nil else { throw PiAgentError.busy }
+        starting = true
+        defer { starting = false }
+        guard install.isInstalled else { throw PiAgentError.notInstalled }
+        guard let channel = channel() else { throw PiAgentError.noCore }
+        try await prepare?()
+        let body = try JSONSerialization.data(withJSONObject: ["ticket": ticket])
+        let launchedAt = ContinuousClock.now
+        let run = try JSONDecoder().decode(PiRun.self, from: try await channel.send("POST", "/local/pi/memory/start", body: body).checked())
+        self.run = run
+        memoryChannel = channel
+        config = nil
+        stopping = false
+        restarts = 0
+        do {
+            guard let memory = run.memory else { throw PiAgentError.notRunning }
+            let isolated = directory.appendingPathComponent("memory-\(UUID().uuidString)", isDirectory: true)
+            memoryDirectory = isolated
+            try FileManager.default.createDirectory(at: isolated, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            let promptFile = isolated.appendingPathComponent("skill.md")
+            try Data(memory.prompt.utf8).write(to: promptFile)
+            try launch(run, in: isolated, systemPrompt: promptFile)
+            let deadline = launchedAt.advanced(by: .milliseconds(memory.timeout_ms))
+            watchMemory(run, on: channel, deadline: deadline)
+            try prompt("Organize the authorized memory batch.")
+        } catch {
+            await stop(memoryReason: .processFailed)
+            throw error
+        }
     }
 
     /// Sends one user message. A message that starts like a Pi command (`!`, `/`) is sent as plain text.
@@ -225,23 +281,98 @@ enum PiRecord {
     func cancel() {
         guard busy else { return }
         try? send(["type": "abort"])
+        if !stopping, let run, run.memory != nil { stopMemory(run) }
     }
 
     /// Ends the run: Pi shuts down, the core forgets the token.
-    func stop() async {
+    func stop() async { await stop(memoryReason: .cancelled) }
+
+    private func stop(memoryReason: MemoryStop) async {
+        if stopping { return }
         stopping = true
         restartTask?.cancel(); restartTask = nil
+        memoryWatch?.cancel(); memoryWatch = nil
+        memoryDeadline?.cancel(); memoryDeadline = nil
+        let memory = run?.memory != nil
+        if let run, memory, let channel = memoryChannel {
+            _ = try? await channel.send("POST", "/local/pi/memory/stop", body: memoryBody(run, reason: memoryReason), timeout: 1)
+        }
         if let process, process.isRunning {
+            if memory { cancel() }
             try? input?.close()
-            let deadline = Date().addingTimeInterval(3)
-            while process.isRunning && Date() < deadline { try? await Task.sleep(for: .milliseconds(30)) }
+            await waitForExit(process, grace: memory ? .milliseconds(500) : .seconds(3))
             if process.isRunning { process.terminate() }
+            if memory {
+                await waitForExit(process, grace: .milliseconds(300))
+                if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+                await waitForExit(process, grace: .seconds(1))
+            }
         }
         process = nil; input = nil
-        if let run, let channel = channel() { _ = try? await channel.send("POST", "/local/pi/stop", body: JSONSerialization.data(withJSONObject: ["run_id": run.run_id])) }
+        if !memory, let run, let channel = channel() { _ = try? await channel.send("POST", "/local/pi/stop", body: JSONSerialization.data(withJSONObject: ["run_id": run.run_id])) }
+        if let memoryDirectory { try? FileManager.default.removeItem(at: memoryDirectory) }
+        memoryDirectory = nil
+        memoryChannel = nil
         run = nil
         busy = false
+        stopping = false
         onEvent?(.stopped)
+    }
+
+    private func waitForExit(_ process: Process, grace: Duration) async {
+        guard process.isRunning else { return }
+        let deadline = ContinuousClock.now + grace
+        await withCheckedContinuation { continuation in
+            let timeout = Task { [weak self, weak process] in
+                do { try await ContinuousClock().sleep(until: deadline) } catch { return }
+                if let process { self?.completeExitWait(for: process) }
+            }
+            exitWait = ExitWait(process: process, continuation: continuation, timeout: timeout)
+        }
+    }
+
+    private func completeExitWait(for process: Process) {
+        guard let wait = exitWait, wait.process === process else { return }
+        exitWait = nil
+        wait.timeout.cancel()
+        wait.continuation.resume()
+    }
+
+    private func memoryBody(_ run: PiRun, reason: MemoryStop? = nil) throws -> Data {
+        guard let memory = run.memory else { throw PiAgentError.notRunning }
+        var body: [String: Any] = ["run_id": run.run_id, "attempt": memory.attempt]
+        if let reason { body["reason"] = reason.rawValue }
+        return try JSONSerialization.data(withJSONObject: body)
+    }
+
+    private func stopMemory(_ expected: PiRun, reason: MemoryStop = .cancelled) {
+        Task { [weak self] in
+            guard let self, self.run?.run_id == expected.run_id, self.run?.memory?.attempt == expected.memory?.attempt else { return }
+            await self.stop(memoryReason: reason)
+        }
+    }
+
+    private func watchMemory(_ run: PiRun, on channel: LocalChannel, deadline: ContinuousClock.Instant) {
+        memoryWatch = Task { [weak self] in
+            struct State: Decodable { var state: String }
+            for await event in channel.events() {
+                guard let self, !Task.isCancelled else { return }
+                guard ["hello", "data", "power", "pi_memory", "project_folders"].contains(event.type) else { continue }
+                do {
+                    let payload = try self.memoryBody(run)
+                    let state = try JSONDecoder().decode(State.self, from: try await channel.send("POST", "/local/pi/memory/status", body: payload, timeout: 2).checked())
+                    if state.state == "running" { continue }
+                    self.stopMemory(run)
+                } catch {
+                    self.stopMemory(run, reason: .coreUnavailable)
+                }
+                return
+            }
+            if !Task.isCancelled { self?.stopMemory(run, reason: .coreUnavailable) }
+        }
+        memoryDeadline = Task { [weak self] in
+            do { try await ContinuousClock().sleep(until: deadline); self?.stopMemory(run, reason: .timeout) } catch { }
+        }
     }
 
     // MARK: Process
@@ -252,41 +383,52 @@ enum PiRecord {
         return try JSONDecoder().decode(PiRun.self, from: try await channel.send("POST", "/local/pi/start", body: body).checked())
     }
 
-    private func launch(_ run: PiRun) throws {
-        guard let channel = channel() else { throw PiAgentError.noCore }
+    private func launch(_ run: PiRun, in isolated: URL? = nil, systemPrompt: URL? = nil) throws {
+        guard let channel = memoryChannel ?? channel() else { throw PiAgentError.noCore }
         let fm = FileManager.default
+        let directory = isolated ?? self.directory
         let home = directory.appendingPathComponent("home"), agent = directory.appendingPathComponent("agent")
         let work = directory.appendingPathComponent("work")
-        for folder in [home, agent, work] {
+        let tmp = isolated?.appendingPathComponent("tmp")
+        for folder in [home, agent, work] + (tmp.map { [$0] } ?? []) {
             try fm.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         }
         let process = Process()
         process.executableURL = install.node
-        process.arguments = install.arguments()
+        process.arguments = install.arguments(systemPrompt: systemPrompt)
         process.currentDirectoryURL = work
+        if run.memory?.background == true { process.qualityOfService = .background }
         // Nothing of the user's environment (keys, proxies, PATH tools) reaches Pi.
         process.environment = [
-            "PATH": "/usr/bin:/bin", "HOME": home.path, "TMPDIR": NSTemporaryDirectory(), "LANG": "en_US.UTF-8",
+            "PATH": "/usr/bin:/bin", "HOME": home.path, "TMPDIR": tmp?.path ?? NSTemporaryDirectory(), "LANG": "en_US.UTF-8",
             "PI_CODING_AGENT_DIR": agent.path, "PI_OFFLINE": "1", "PI_SKIP_VERSION_CHECK": "1", "PI_TELEMETRY": "0",
             "CANDID_SOCKET": channel.socketPath, "CANDID_PI_TOKEN": run.token,
             "CANDID_PI_TOOLS": run.tools.joined(separator: ","), "CANDID_PI_MODEL": run.model.model_id,
+            "CANDID_PI_MEMORY": run.memory == nil ? "0" : "1",
         ]
         let stdin = Pipe(), stdout = Pipe(), stderr = Pipe()
         process.standardInput = stdin
         process.standardOutput = stdout
-        process.standardError = stderr
-        let log = directory.appendingPathComponent("pi.log")
-        if !fm.fileExists(atPath: log.path) { fm.createFile(atPath: log.path, contents: nil, attributes: [.posixPermissions: 0o600]) }
-        let logHandle = try? FileHandle(forWritingTo: log)
-        _ = try? logHandle?.seekToEnd()
-        stderr.fileHandleForReading.readabilityHandler = { handle in
-            let data = handle.availableData
-            if data.isEmpty { handle.readabilityHandler = nil; try? logHandle?.close() } else { try? logHandle?.write(contentsOf: data) }
+        if run.memory != nil {
+            process.standardError = FileHandle.nullDevice
+        } else {
+            process.standardError = stderr
+            let log = directory.appendingPathComponent("pi.log")
+            if !fm.fileExists(atPath: log.path) { fm.createFile(atPath: log.path, contents: nil, attributes: [.posixPermissions: 0o600]) }
+            let logHandle = try? FileHandle(forWritingTo: log)
+            _ = try? logHandle?.seekToEnd()
+            stderr.fileHandleForReading.readabilityHandler = { handle in
+                let data = handle.availableData
+                if data.isEmpty { handle.readabilityHandler = nil; try? logHandle?.close() } else { try? logHandle?.write(contentsOf: data) }
+            }
         }
-        stdout.fileHandleForReading.readabilityHandler = { [weak self] handle in
+        stdout.fileHandleForReading.readabilityHandler = { [weak self, weak process] handle in
             let data = handle.availableData
             if data.isEmpty { handle.readabilityHandler = nil; return }
-            Task { @MainActor in self?.receive(data) }
+            Task { @MainActor in
+                guard let self, let process, self.process === process else { return }
+                self.receive(data)
+            }
         }
         process.terminationHandler = { [weak self] ended in
             let status = ended.terminationStatus
@@ -310,6 +452,14 @@ enum PiRecord {
     private func receive(_ data: Data) {
         for line in buffer.append(data) {
             for event in PiRecord.events(line) {
+                if let run, run.memory != nil {
+                    switch event {
+                    case let .settled(aborted): stopMemory(run, reason: aborted ? .cancelled : .missingCompletion)
+                    case .error: stopMemory(run, reason: .processFailed)
+                    default: break
+                    }
+                    continue
+                }
                 if case .settled = event {
                     busy = false
                     if let id = run?.run_id, let channel = channel() {
@@ -324,6 +474,7 @@ enum PiRecord {
     /// Pi went away. Unless the App stopped it, restart with backoff; the run (and its token) is reused while the core
     /// still holds it, otherwise the same configuration is frozen again.
     private func exited(_ ended: Process, status: Int32) {
+        completeExitWait(for: ended)
         guard ended === process, !stopping else { return }
         process = nil; input = nil
         if busy {
@@ -331,6 +482,7 @@ enum PiRecord {
             onEvent?(.error(L("Pi 意外退出（%@），这一轮没有完成", status)))
             onEvent?(.settled(aborted: true))
         }
+        if let run, run.memory != nil { stopMemory(run, reason: .processFailed); return }
         if Date().timeIntervalSince(launchedAt) > 60 { restarts = 0 }
         let delay = backoff(restarts)
         restarts += 1

@@ -156,8 +156,145 @@ import Testing
         #expect(!calls.isEmpty && calls.allSatisfy { $0["client"] as? String == "pi" })
     }
 
+    enum MemoryScenario: String, CaseIterable {
+        case finish, revoke, cancel, modelBudget, toolBudget, unknownUsage, missingFinish
+
+        var model: String {
+            switch self {
+            case .finish: "memory-ok"
+            case .revoke, .cancel: "memory-slow"
+            case .modelBudget: "memory-model-budget"
+            case .toolBudget: "memory-tool-budget"
+            case .unknownUsage: "memory-no-usage"
+            case .missingFinish: "memory-no-finish"
+            }
+        }
+    }
+
+    @Test(arguments: MemoryScenario.allCases)
+    func runsPrivateMemoryWithBudgetsAndStopsTheProcess(_ scenario: MemoryScenario) async throws {
+        let node = try #require(Self.node)
+        let fixtureBin = try #require(ProcessInfo.processInfo.environment["CANDID_PI_MEMORY_FIXTURE"])
+        let root = URL(fileURLWithPath: "/tmp/candid-pm-" + UUID().uuidString.prefix(10), isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let (model, port) = try mockModel(node)
+        defer { if model.isRunning { model.terminate() } }
+        let fixture = Process()
+        fixture.executableURL = URL(fileURLWithPath: fixtureBin)
+        fixture.arguments = [root.path, String(port), scenario.model]
+        let io = Pipe()
+        fixture.standardOutput = io
+        fixture.standardInput = Pipe()
+        try fixture.run()
+        defer {
+            (fixture.standardInput as? Pipe)?.fileHandleForWriting.closeFile()
+            if fixture.isRunning { fixture.terminate(); fixture.waitUntilExit() }
+        }
+        var line = Data()
+        while !line.contains(0x0A) {
+            let chunk = io.fileHandleForReading.availableData
+            guard !chunk.isEmpty else { break }
+            line.append(chunk)
+        }
+        struct Launch: Decodable { var ticket: String; var socket: String; var source_id: String }
+        let launch = try JSONDecoder().decode(Launch.self, from: Data(try #require(line.split(separator: 0x0A).first)))
+        let channel = LocalChannel(socketPath: launch.socket)
+        let piDir = root.appendingPathComponent("pi", isDirectory: true)
+        let agent = PiAgent(channel: { channel }, install: PiInstall(node: node, home: Self.extensionDir), directory: piDir, prepare: nil)
+        var events: [PiEvent] = []
+        agent.onEvent = { events.append($0) }
+        let run = ["run_id": "synthetic-memory", "attempt": 1] as [String: Any]
+        func state() async throws -> [String: Any] { try await post(channel, "/local/pi/memory/status", run) }
+        func waitForState(where predicate: ([String: Any]) -> Bool) async throws -> [String: Any] {
+            let deadline = ContinuousClock.now + .seconds(12)
+            while true {
+                let current = try await state()
+                if predicate(current) { return current }
+                try #require(ContinuousClock.now < deadline, "Unexpected state: \(current), events: \(events)")
+                try await Task.sleep(for: .milliseconds(30))
+            }
+        }
+
+        try await agent.startMemory(ticket: launch.ticket)
+        let pid = try #require(agent.pid)
+        let token = try #require(agent.run?.token)
+        #expect(agent.run?.memory?.attempt == 1)
+        #expect(agent.run?.model.role == "summary")
+        #expect(try await Self.withToken(channel.socketPath, token) == 401)
+        #expect(try await Self.withToken(channel.socketPath, "external", endpoint: "/local/pi/memory/tool/memory_batch") == 401)
+        let startAgain = try await channel.send("POST", "/local/pi/memory/start", body: JSONSerialization.data(withJSONObject: ["ticket": launch.ticket]))
+        #expect(startAgain.status != 200)
+
+        var endedAt: ContinuousClock.Instant?
+        if scenario == .revoke || scenario == .cancel {
+            _ = try await waitForState {
+                $0["in_flight"] as? Bool == true && ($0["usage"] as? [String: Int])?["model_calls"] == 3
+            }
+            endedAt = .now
+            if scenario == .revoke {
+                let revoked = try await post(channel, "/local/connectors", ["action": "revoke", "source_id": launch.source_id])
+                #expect(revoked["revoked"] as? Bool == true)
+            } else {
+                #expect(try await Self.withToken(channel.socketPath, token, endpoint: "/local/pi/memory/tool/thread_merge") == 403)
+                agent.cancel()
+            }
+        }
+        let expectedState = switch scenario {
+        case .finish: "finished"
+        case .revoke: "invalidated"
+        case .cancel: "cancelled"
+        case .modelBudget, .toolBudget: "budget_exhausted"
+        case .unknownUsage: "usage_unknown"
+        case .missingFinish: "missing_completion"
+        }
+        _ = try await waitForState { $0["state"] as? String == expectedState }
+        let stopDeadline = ContinuousClock.now + .seconds(10)
+        while agent.run != nil {
+            try #require(ContinuousClock.now < stopDeadline, "Pi did not stop: \(events)")
+            try await Task.sleep(for: .milliseconds(30))
+        }
+        #expect(events.contains(.stopped))
+        #expect(kill(pid, 0) == -1)
+        #expect(agent.pid == nil)
+        #expect((try FileManager.default.contentsOfDirectory(atPath: piDir.path)).isEmpty)
+        #expect(try await Self.withToken(channel.socketPath, token, endpoint: "/local/pi/memory/tool/memory_batch") == 401)
+        if let endedAt {
+            #expect(ContinuousClock.now - endedAt < .seconds(3))
+            let after = try await state()
+            #expect(after["in_flight"] as? Bool == true, "Pi stops before the late response arrives")
+        }
+
+        let settled = try await waitForState { $0["in_flight"] as? Bool == false }
+        let counters = try #require(settled["usage"] as? [String: Int])
+        let ledger = try await post(channel, "/local/models", ["action": "usage"])
+        let calls = try #require((ledger["calls"] as? [[String: Any]])?.filter { $0["run_id"] as? String == "synthetic-memory" })
+        let (expectedCalls, expectedTools) = switch scenario {
+        case .finish, .cancel: (3, 3)
+        case .revoke: (3, 2)
+        case .modelBudget: (1, 1)
+        case .toolBudget: (2, 1)
+        case .unknownUsage, .missingFinish: (1, 0)
+        }
+        #expect(counters["model_calls"] == expectedCalls && calls.count == expectedCalls)
+        #expect(counters["tool_calls"] == expectedTools)
+        #expect(counters["output_tokens"] == (scenario == .unknownUsage ? 80 : expectedCalls * 2))
+        #expect(counters["unknown_model_calls"] == (scenario == .unknownUsage ? 1 : 0))
+        #expect(calls.allSatisfy { $0["client"] as? String == "pi" })
+        if scenario == .finish {
+            #expect((settled["receipt"] as? [String: Any])?["receipt_id"] as? String == "synthetic-receipt")
+        } else {
+            #expect(settled["receipt"] is NSNull)
+        }
+        #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("discarded").path) == (scenario != .finish))
+        if endedAt != nil {
+            #expect(calls.filter { $0["status"] as? String == "cancelled" }.count == 1)
+        }
+    }
+
     /// A tool call with a bearer token over the socket; returns the HTTP status.
-    nonisolated static func withToken(_ path: String, _ token: String) async throws -> Int {
+    nonisolated static func withToken(_ path: String, _ token: String, endpoint: String = "/v1/status") async throws -> Int {
         try await withCheckedThrowingContinuation { continuation in
             DispatchQueue.global().async {
                 let fd = socket(AF_UNIX, SOCK_STREAM, 0)
@@ -166,7 +303,7 @@ import Testing
                 _ = withUnsafeMutableBytes(of: &address.sun_path) { raw in path.utf8CString.withUnsafeBytes { raw.copyMemory(from: $0) } }
                 let ok = withUnsafePointer(to: &address) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) } }
                 guard ok == 0 else { close(fd); continuation.resume(throwing: CoreError.unreachable("socket")); return }
-                let request = "POST /v1/status HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer \(token)\r\nContent-Length: 2\r\n\r\n{}"
+                let request = "POST \(endpoint) HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer \(token)\r\nContent-Length: 2\r\n\r\n{}"
                 _ = request.withCString { write(fd, $0, strlen($0)) }
                 var buffer = [UInt8](repeating: 0, count: 64)
                 let n = read(fd, &buffer, 64)

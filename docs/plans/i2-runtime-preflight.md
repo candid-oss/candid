@@ -1,6 +1,6 @@
 # I2 读块、读取配方和记忆运行
 
-**状态为待接线。** 独立素材与合成验收已准备，等待块和记忆发布的生产接口。
+**状态**。I1a 的读块已接主分支。私有 Pi 运行路径已接，等待生产记忆批次、暂存和发布。
 
 ## 已准备的素材
 
@@ -9,16 +9,19 @@
 - [读取配方](../../core/workflows/read-recipes.json)列出当前任务先读的对象、允许关联的条目、匹配条件、详略和缺项处理。配方取读取上限，核心仍先校验任务、读者、有效范围及必要出处。`level` 是呈现详略，保持与认识深度独立。真正规则查询、对象匹配和授权沿当前核心实现接入。
 - [运行设置](../../core/workflows/memory-runtime.json)固定第一轮合成检查的提示词、技能、记忆写入面和预算。暂存和完成分开。工具调用、模型调用、请求字节和输出量跨重试合计，输出用量未回报时保留已发放的上限，避免按零补发。每次尝试单独计墙钟，默认 120 秒。回执重报只返回原结果，来源授权变化后不返回含已撤权依据的回执。
 
-## 验收边界
+## 接口核对与验收
 
-[独立测试](../../core/crates/candid-service/tests/memory_runtime.rs)对同一个[合成批次](../../core/fixtures/memory-runtime/synthetic-batch.json)验证发布、无变化、等待、撤权和失败，也覆盖取消、超时、旧令牌、完成重报、限额及迟到用量。功耗调用真实 `power_allows`，每日金额和取消用量调用 E1 已合入的 Pi 记账接口。发布、临时凭证和模型回复在测试中模拟，因此不能作为线上隔离、进程取消、实际模型质量或作业 CPU 的验收依据。
+- I1a 已采用同一读块提示词。日和周读取配方可直接按日期用 `day_blocks` 读取 `id`、`revision`、模型或规则草稿、`refs` 和 `ref_count`。顶层 `refs` 仅是列表投影；任何需冻结完整读集的记忆候选须按 `id` 和 `revision` 经 `context_block_event_ids` 复验。读取配方中的事、观察、候选与读者级认识还需要生产接口。 [I1a 交接](context-blocks-handoff.md#interfaces)
+- I2 提供 [`MemoryBackend`](../../core/crates/candid-service/src/pi_memory.rs) 和 `MemoryGrant`。核心只发放一次票据，App 复用现有 `PiAgent`。I1b 草拟的 `FinishMemoryRun` 使用运行编号、整数尝试号和可空的文字变更说明，私有 Pi 工具采用同样的形状。暂存结构继续由 I1b 的类型校验。 [运行规格](../specs/memory-runtime.md)
+- [独立模拟测试](../../core/crates/candid-service/tests/memory_runtime.rs)覆盖同一[合成批次](../../core/fixtures/memory-runtime/synthetic-batch.json)的发布、无变化、等待、撤权、完成重报、失败、限额与迟到用量。`PiAgentTests` 使用真实 App 启动器、私有套接字和回环模型覆盖当批权限、实际进程退出、取消、撤销来源、两类次数上限、用量缺失和没有完成回执的退出。合成后端的完成回执只用于运行验收。
 
 ```bash
 cargo test --manifest-path core/Cargo.toml -p candid-service --test memory_runtime
+apps/macos/script/test.sh --filter PiAgentTests
 ```
 
 ## 后续接线
 
-1. I1a 接入固定读块流程，确定输入切分与短编号，复用提示词和回复夹具，由核心校验实际引用、角色和产出。生产流程在现有作业登记和生命周期中核对每份输入只调一次模型。
-2. I1b 提供按运行和尝试读取及暂存的接口、撤权与租约校验、原子完成与重报回执。此后接私有 Pi 模型网关、启动和停止，在运行前验证实际目的地，并在工具、模型出入与完成时复核授权。外部后台执行各自验收隔离、模型预算和用量。公共挂载遵循[实现分工](design-review.md#implementation)。
-3. 接已授权的只读交付产物，再接日回顾、会前要点、提示及手动发布的协作说明。会前要点依赖日程实例当前修订、取消和改期的可信信号。正式后台作业按事件接入，在生命周期记录 CPU、模型调用、用量和费用。
+1. I1b 将已有规则接入生产存储，给 I2 返回按运行与尝试冻结的授权批次，保存暂存，并复验实际出处、修订、受众和目标模型。原子发布、相同完成请求幂等及进程崩溃恢复由 I1b 负责。
+2. 生产发布就绪后再使用已有事件和执行闸门投递。调度验收需记录作业 CPU、模型调用、用量与费用。外部后台运行器另验隔离、预算和取消。
+3. 接获准的核心交付投影，再接日回顾、会前要点、提示和手动发布的协作说明。会前要点需要日程实例当前修订、取消和改期信号。各卡按[实现分工](design-review.md#implementation)交接。
