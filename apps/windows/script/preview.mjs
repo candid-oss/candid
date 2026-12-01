@@ -94,12 +94,15 @@ async function seed() {
     await delay(100);
   }
   const { body: source } = await callCore('POST', '/local/sources', {
-    kind: 'fixture.windows-preview',
+    kind: 'manual',
     display_name: 'SYNTHETIC Windows preview',
-    policy: { store_text: true, store_media: false },
+    policy: {
+      version: 1, store_text: true, store_media: false, agent_visible: false,
+      exclude: { apps: [], threads: [], patterns: [] },
+    },
   });
   if (!source.source_id) throw new Error('Could not register the synthetic source.');
-  const end = Date.now() - 60_000;
+  const end = Date.now() - 20 * 60_000;
   const { status } = await callCore('POST', '/local/ingest', {
     source_id: source.source_id,
     events: [
