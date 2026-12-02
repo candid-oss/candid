@@ -152,7 +152,7 @@
 | 项 | 来源 | 说明 |
 |---|---|---|
 | Windows 端 | [架构 §8][u18] | 照[界面与系统接入计划](plans/windows-platform-v1.md)和[本机语音计划](plans/windows-voice-v1.md)做；界面用 Tauri；A 部分在 Mac 上先做，系统接入等 Windows 电脑 |
-| 多设备同步与手机 | [架构 §8][u18] | 照[手机与多设备同步计划](plans/mobile-sync-v1.md)做：先在两台电脑之间做通同步，再做安卓 App（第一目标），iOS 随后（只在前台工作的第二入口） |
+| 多设备同步与手机 | [架构 §8][u18] | 照[手机与多设备同步计划](plans/mobile-sync-v1.md)和[安卓 App 设计](plans/android-v1.md)做：先在两台电脑之间做通同步，再做安卓 App（第一目标），iOS 随后（只在前台工作的第二入口） |
 | 不带界面的 `candid serve`（NAS、Linux） | [架构 §8][u18] | 远程访问需要认证和 TLS，现只监听本机；时间线服务独立成进程的时机也等这类需求 |
 
 ### 工程与文档
