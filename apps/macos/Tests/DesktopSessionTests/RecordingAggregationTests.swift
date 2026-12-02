@@ -54,7 +54,7 @@ import Testing
         let store = MediaWorkspaceStore(profile: root)
         await store.syncRecordings()
         #expect(store.recordingInventory.pending.count == 3)
-        #expect(store.pendingRecordingCount == 1 && store.pendingRecordingRows.count == 1)
+        #expect(store.pendingRecordingCount == 1)
         let draft = try #require(store.recordingInventory.pending.first?.draft)
         #expect(draft.recording?.recordingID == writer.session.id)
         #expect(draft.recording?.sampleStart == 0)

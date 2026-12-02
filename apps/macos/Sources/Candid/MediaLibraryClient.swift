@@ -34,14 +34,6 @@ struct MediaLibraryRecord: Decodable, Identifiable {
         case quick, conversation
         var id: Self { self }
         var label: String { self == .quick ? L("单人转写") : L("多人分段与声纹") }
-        func transcriptionTitle(retrying: Bool) -> String {
-            switch (self, retrying) {
-            case (.quick, false): L("转写录音")
-            case (.quick, true): L("重新转写")
-            case (.conversation, false): L("转写并区分说话人")
-            case (.conversation, true): L("重新转写并区分说话人")
-            }
-        }
     }
 
     struct Segment: Decodable {
@@ -108,7 +100,10 @@ struct MediaLibraryRecord: Decodable, Identifiable {
     var recordingState: String? = nil
     var durationSeconds: Double? = nil
     var contentRevision: String? = nil
-    var displayTitle: String { title.flatMap { $0.isEmpty ? nil : $0 } ?? filename }
+    /// The same card the library list shows, on `item` answers.
+    var card: LibraryCard? = nil
+    var displayTitle: String { card?.title ?? rawTitle }
+    private var rawTitle: String { title.flatMap { $0.isEmpty ? nil : $0 } ?? filename }
     let id: UUID
     let filename: String
     let kind: Kind
@@ -120,6 +115,52 @@ struct MediaLibraryRecord: Decodable, Identifiable {
     let error: String?
     let processingMode: String?
     var displayedDate: Date { occurredAt ?? importedAt }
+}
+
+/// One library card as the core words it (docs/specs/query.md#library): the App shows these fields, it does not
+/// build them from transcripts or jobs.
+struct LibraryCard: Decodable, Identifiable, Equatable {
+    struct Transcript: Decodable, Equatable {
+        /// `done`, `running`, `waiting`, `queued`, `needs_model`, `failed`, `idle`, `none`.
+        let state: String
+        var text: String? = nil
+        var progress: Double? = nil
+        var remainingSeconds: Double? = nil
+        /// `run_now`, `get_model`, `transcribe`.
+        var action: String? = nil
+    }
+    struct Fact: Decodable, Equatable, Hashable {
+        let text: String
+        var atSeconds: Double? = nil
+        var itemId: String? = nil
+        var yours: Bool? = nil
+        var done: Bool? = nil
+    }
+    struct Facts: Decodable, Equatable {
+        var decided: [Fact] = []
+        var todos: [Fact] = []
+        var open: [Fact] = []
+        var isEmpty: Bool { decided.isEmpty && todos.isEmpty && open.isEmpty }
+    }
+    struct Speaker: Decodable, Equatable, Hashable {
+        let name: String
+        let named: Bool
+        let share: Double
+    }
+    let id: UUID
+    /// `recording` or `image`.
+    let kind: String
+    let title: String
+    let at: Date?
+    var durationSeconds: Double? = nil
+    var meta: String? = nil
+    var transcript: Transcript? = nil
+    var speakers: [Speaker]? = nil
+    var people: String? = nil
+    var factsLine: String? = nil
+    var gist: String? = nil
+    var facts: Facts? = nil
+    var isRecording: Bool { kind == "recording" }
 }
 
 struct SpeakerPerson: Decodable, Identifiable, Equatable {
@@ -176,6 +217,7 @@ enum MediaWorkspaceError: LocalizedError {
 
 struct MediaLibraryClient {
     private struct Page: Decodable { let items: [MediaLibraryRecord] }
+    private struct Cards: Decodable { let items: [LibraryCard] }
     private let channel: LocalChannel
     init(channel: LocalChannel) { self.channel = channel }
     init(profile: URL) throws {
@@ -194,6 +236,9 @@ struct MediaLibraryClient {
     }
     func list(query: String) async throws -> [MediaLibraryRecord] {
         try decode(Page.self, from: await call(["action": "list", "q": query, "limit": 100])).items
+    }
+    func library(query: String) async throws -> [LibraryCard] {
+        try decode(Cards.self, from: await call(["action": "library", "q": query, "limit": 200])).items
     }
     func item(_ id: UUID) async throws -> MediaLibraryRecord {
         try decode(MediaLibraryRecord.self, from: await call(["action": "item", "id": id.uuidString.lowercased()]))

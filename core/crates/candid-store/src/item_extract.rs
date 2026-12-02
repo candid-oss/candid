@@ -24,7 +24,7 @@ use std::collections::{BTreeMap, HashSet};
 pub(crate) const FEATURE: &str = "item-extract";
 pub(crate) const JOB_KIND: &str = "items.extract";
 const PROMPT: &str = include_str!("../../../prompts/item-extract.md");
-pub(crate) const PROMPT_VERSION: &str = "item-extract/1";
+pub(crate) const PROMPT_VERSION: &str = "item-extract/2";
 const FLOOR: &str = "items.floor/1";
 const CURSOR: &str = "items.cursor/1:";
 const QUEUED: &str = "items.queued/1:";

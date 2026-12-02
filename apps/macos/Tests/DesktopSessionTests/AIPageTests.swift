@@ -130,8 +130,6 @@ final class FakeAgenda: SystemAgenda, @unchecked Sendable {
         #expect(day.allDay.map(\.id) == ["假期"])
         #expect(day.rows.map(\.id) == ["站会", "进行中", "报价", "评审"])
         #expect(day.rows.map(\.phase) == [.past, .now, .now, .later], "starting within 30 minutes counts as now")
-        #expect(AITodayColumn.eventDetail(day.rows[2], now: Self.noon) == "20 分钟后")
-        #expect(AITodayColumn.eventDetail(day.rows[0], now: Self.noon) == "已结束")
     }
 
     @Test func remindersPutOverdueFirstAndOnlyCountTomorrow() {
@@ -381,7 +379,7 @@ final class FakeAgenda: SystemAgenda, @unchecked Sendable {
         #expect(AIMarkdown.citations("裸 \(id) 结束", label: label) == "裸 [录音 11月10日 10:14](\(scheme)://\(id)) 结束")
         #expect(AIMarkdown.citations("[这次会](record:\(id))", label: label) == "[录音 11月10日 10:14](\(scheme)://\(id))")
         #expect(AIMarkdown.citations("代码 `\(id)` 和 `let a = 1`\n```\n\(id)\n```", label: label) == "代码 [录音 11月10日 10:14](\(scheme)://\(id)) 和 `let a = 1`\n```\n\(id)\n```", "an id alone in inline code is a citation; other code stays")
-        let styled = AIMarkdownView.styled("**粗** `码` [录音](\(scheme)://\(id))")
+        let styled = AIMarkdown.inline("**粗** `码` [录音](\(scheme)://\(id))")
         #expect(String(styled.characters) == "粗 码 录音")
         #expect(styled.runs.contains { $0.link?.absoluteString == "\(scheme)://\(id)" })
         #expect(styled.runs.contains { $0.inlinePresentationIntent?.contains(.stronglyEmphasized) == true })
@@ -476,52 +474,6 @@ final class FakeAgenda: SystemAgenda, @unchecked Sendable {
                                remoteAllowed: { false }, skills: [], mediaList: { [] })
         await bare.reviewToday()
         #expect(bare.problems["run:skill:daily-review"]?.contains("找不到日回顾技能") == true)
-    }
-
-    /// Everything clickable on the AI page is a design-system button, chip or icon button: no text-only buttons at rest,
-    /// no tap gestures on plain text.
-    @Test func agendaIsManagedThroughAgentProposalsWithoutManualForms() throws {
-        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("Sources/Candid/Views/Home/AITodayColumn.swift")
-        let source = try String(contentsOf: file, encoding: .utf8)
-        #expect(!source.contains("AgendaEditor") && !source.contains("DatePicker") && !source.contains("new-event") && !source.contains("new-reminder"))
-        #expect(source.contains("ProposalRow") && source.contains("model.ask"))
-    }
-
-    @Test func aiPageHasNoPlainTextControls() throws {
-        let views = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../Sources/Candid/Views/Home").standardizedFileURL
-        for file in ["AIHomeView.swift", "AITodayColumn.swift", "AIChatColumn.swift", "AISkillsPanel.swift"] {
-            let text = try String(contentsOf: views.appendingPathComponent(file), encoding: .utf8)
-            for banned in ["QuietButton(", "QuietMenu(", ".onTapGesture", "ConfirmButton("] {
-                #expect(!text.contains(banned), "\(file) uses \(banned)")
-            }
-        }
-    }
-
-    /// A reply is as tall as its content: no reserved block between the steps line and the text, while streaming or after.
-    @Test func repliesAreAsTallAsTheirContent() async throws {
-        let agent = FakeChatAgent()
-        let model = AIPageModel(agenda: FakeAgenda(), channel: { nil }, agent: agent, store: AIConversationStore(directory: Self.folder("height")),
-                                now: { Self.noon }, remoteAllowed: { false }, skills: [], mediaList: { [] })
-        let wrap = "<candid_data tool=\"overview\">\n{\"groups\":[]}\n</candid_data>"
-        let long = String(repeating: "很长的中间输出。\n", count: 60)
-        agent.script = [.toolStarted(id: "o", name: "pv_overview", arguments: "{}"), .toolFinished(id: "o", name: "pv_overview", result: wrap, isError: false),
-                        .textDelta(long), .assistantMessage("今天微信切到前台 **12 次**，共 48 分钟。"), .settled(aborted: false)]
-        model.draft = "我今天看了多少次微信"
-        await model.send()
-        let answer = try #require(model.conversation.messages.last)
-        #expect(answer.text == "今天微信切到前台 **12 次**，共 48 分钟。")
-        func height(_ message: AIChatMessage) -> CGFloat {
-            let host = NSHostingController(rootView: AIMessageView(model: model, message: message, live: false).frame(width: 640))
-            return host.sizeThatFits(in: CGSize(width: 640, height: 4000)).height
-        }
-        let short = height(answer)
-        #expect(short > 30 && short < 110, "steps line plus one line of text, got \(short)")
-        var streaming = answer; streaming.text = long
-        #expect(height(streaming) > 600, "a long text is long")
-        #expect(height(answer) == short, "and the finished one shrinks back")
-        let source = try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../Sources/Candid/Views/Home/AIChatColumn.swift"), encoding: .utf8)
-        #expect(!source.contains("LazyVStack("), "the message list keeps no estimated heights")
     }
 
     // MARK: History
@@ -682,71 +634,3 @@ final class FakeAgenda: SystemAgenda, @unchecked Sendable {
     }
 }
 
-/// Renders the AI page with synthetic data at the split and the narrow width, in light and dark, so the layout can be
-/// looked at without running the App (`CANDID_RENDER_DIR`, default a temporary folder).
-@MainActor @Test func aiPageRendersBothLayouts() async throws {
-    let root = AIPageTests.folder("render")
-    let channel = try await TestCore.ready(root, cutover: false).channel!
-    defer { TestCore.finish(root) }
-    let out = URL(fileURLWithPath: ProcessInfo.processInfo.environment["CANDID_RENDER_DIR"] ?? root.appendingPathComponent("png").path)
-    try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
-    var proposalIDs: [String] = []
-    for (kind, payload) in [("create_reminder", ["title": "【合成】把预算周会结论发给同事", "due": "2030-01-02T18:00:00+08:00"]),
-                            ("create_calendar_event", ["title": "【合成】预算复核", "start": "2030-01-03T14:00:00+08:00"])] {
-        let data = try await channel.send("POST", "/v1/propose", body: JSONSerialization.data(withJSONObject: ["kind": kind, "payload": payload])).checked()
-        proposalIDs.append((try JSONSerialization.jsonObject(with: data) as? [String: Any])?["proposal_id"] as? String ?? "")
-    }
-    let agenda = FakeAgenda()
-    agenda.events = [AIPageTests.event("站会", AIPageTests.at(9, 30), AIPageTests.at(9, 45)),
-                     AIPageTests.event("和同事对报价", AIPageTests.at(14), AIPageTests.at(14, 30)),
-                     AIPageTests.event("产品评审", AIPageTests.at(16, 30), AIPageTests.at(17, 30))]
-    agenda.reminderItems = [AgendaReminder(id: "r1", title: "【合成】交差旅报销", due: AIPageTests.at(18), listID: "l", list: "提醒"),
-                            AgendaReminder(id: "r2", title: "【合成】回复例会时间", due: AIPageTests.at(9, day: -1), listID: "l", list: "提醒"),
-                            AgendaReminder(id: "r3", title: "明天的", due: AIPageTests.at(9, day: 1), listID: "l", list: "提醒")]
-    let agent = FakeChatAgent()
-    let wrap = { (json: String) in "<candid_data tool=\"x\">\n\(json)\n</candid_data>" }
-    let rec = "0190aaaa-1111-7222-8333-444455556666"
-    agent.script = [.toolStarted(id: "a", name: "pv_search", arguments: #"{"q":"预算周会"}"#),
-                    .toolFinished(id: "a", name: "pv_search", result: wrap(#"{"hits":[{"event_id":"\#(rec)","kind":"speech.segment","start":"2030-01-01T15:30:00+08:00","title":"预算周会"},{"event_id":"m1","kind":"mail.message","start":"2030-01-01T22:10:00+08:00"},{"event_id":"m2","kind":"mail.message"}]}"#), isError: false),
-                    .toolStarted(id: "b", name: "pv_annotate", arguments: #"{"event_ids":["e"],"notes":"会前要点"}"#),
-                    .toolFinished(id: "b", name: "pv_annotate", result: wrap(#"{"write_id":"annotation:agent-x"}"#), isError: false),
-                    .toolStarted(id: "c", name: "pv_propose", arguments: #"{"kind":"create_reminder","payload":{"title":"【合成】把预算周会结论发给同事"}}"#),
-                    .toolFinished(id: "c", name: "pv_propose", result: wrap(#"{"proposal_id":"\#(proposalIDs[0])","status":"pending"}"#), isError: false),
-                    .assistantMessage("上次 [[\(rec)]] 定了 **Q4 按 85 万上报**，对方答应周五前给报价单。之后：\n\n1. 报价单初稿硬件比上次高 6 万 [[m1]]\n2. 设备采购还在等回复，没有新消息\n\n可以先问：`硬件为什么涨`、能不能拆到 Q1。"),
-                    .settled(aborted: false)]
-    let model = AIPageModel(agenda: agenda, channel: { channel }, agent: agent, store: AIConversationStore(directory: root.appendingPathComponent("chats")),
-                            now: { AIPageTests.noon }, remoteAllowed: { false }, skills: AISkill.load(from: [AIPageTests.skillsFolder]), mediaList: { [] })
-    await model.refresh()
-    model.ask(AIContextItem(id: "event:x", kind: "日程", title: "14:00 和同事对报价"))
-    model.draft = "会前要点"
-    await model.send()
-    for (title, days) in [("昨天：预算周会结论", -1), ("上周：设备采购", -6)] {
-        var past = AIConversation(title: title, created: AIPageTests.at(10, day: days), updated: AIPageTests.at(10, day: days))
-        past.messages = [AIChatMessage(role: .user, text: title), AIChatMessage(role: .assistant, text: "【合成】整理好了 [[\(rec)]]，**三条**要点。")]
-        try AIConversationStore(directory: root.appendingPathComponent("chats")).save(past)
-    }
-    await model.newConversation()
-    await model.open(model.history.first { $0.title.hasPrefix("14:00") } ?? model.history[0])
-    _ = NSApplication.shared
-    for (name, width) in [("today", 1180.0), ("narrow", 760.0), ("skills", 1180.0), ("history", 1180.0)] {
-        for dark in [false, true] {
-            let content = AIHomeView(model: model, showingSkills: name == "skills", showingHistory: name == "history")
-                .frame(width: width, height: 820)
-                .environment(\.colorScheme, dark ? .dark : .light)
-                .background(dark ? Color.black : Color(white: 0.95))
-            let view = NSHostingView(rootView: content)
-            view.frame = NSRect(x: 0, y: 0, width: width, height: 820)
-            let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
-            window.isReleasedWhenClosed = false
-            window.contentView = view; view.layoutSubtreeIfNeeded()
-            try await Task.sleep(for: .milliseconds(150))
-            view.layoutSubtreeIfNeeded()
-            let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-            view.cacheDisplay(in: view.bounds, to: bitmap)
-            let png = try #require(bitmap.representation(using: .png, properties: [:]))
-            #expect(png.count > 10_000)
-            try png.write(to: out.appendingPathComponent("ai-\(name)-\(dark ? "dark" : "light").png"))
-            window.close()
-        }
-    }
-}

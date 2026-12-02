@@ -1,0 +1,83 @@
+/* 悬浮球、菜单栏、资料三份样张共用的样式。颜色与 timeline-home.html 同一套中性单色。 */
+:root{color-scheme:light dark;
+  --desk:#d9dadf; --desk2:#c9cbd1; --win:#ffffff; --bar:#f5f5f7; --panel:#ffffff; --well:#f7f7f8; --soft:#f0f0f2; --soft2:#e8e8eb;
+  --float:#fcfcfc; --menubar:rgba(246,246,248,.82);
+  --line:rgba(0,0,0,.08); --line2:rgba(0,0,0,.14); --line3:rgba(0,0,0,.24);
+  --t1:#1d1d1f; --t2:#6e6e73; --t3:#a2a2a7;
+  --sel:rgba(0,0,0,.06); --fill:rgba(0,0,0,.05); --fill2:rgba(0,0,0,.085); --hover:rgba(0,0,0,.045); --rec:#ff3b30; --coral:#ff6b4a; --ok:#30b158; --wait:#c77700; --waitbg:rgba(245,158,11,.14);
+  --accent:#2e2e30; --onaccent:#ffffff;
+  --float-shadow:0 0 0 .5px rgba(0,0,0,.16),0 8px 28px rgba(0,0,0,.16),0 2px 6px rgba(0,0,0,.06);
+  --win-shadow:0 0 0 .5px rgba(0,0,0,.2),0 22px 60px rgba(0,0,0,.22);
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){
+  --desk:#101012; --desk2:#1a1a1d; --win:#1e1e20; --bar:#262628; --panel:#232325; --well:#1a1a1c; --soft:#2b2b2e; --soft2:#343437;
+  --float:#2c2c2e; --menubar:rgba(36,36,38,.82);
+  --line:rgba(255,255,255,.08); --line2:rgba(255,255,255,.14); --line3:rgba(255,255,255,.26);
+  --t1:#f2f2f4; --t2:#a3a3aa; --t3:#6c6c73; --sel:rgba(255,255,255,.08); --fill:rgba(255,255,255,.075); --fill2:rgba(255,255,255,.12); --hover:rgba(255,255,255,.06);
+  --accent:#dcdce0; --onaccent:#1e1e20; --wait:#f0a732;
+  --float-shadow:0 0 0 .5px rgba(255,255,255,.14),0 8px 28px rgba(0,0,0,.55);
+  --win-shadow:0 0 0 .5px rgba(255,255,255,.12),0 22px 60px rgba(0,0,0,.6);
+}}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark;
+  --desk:#101012; --desk2:#1a1a1d; --win:#1e1e20; --bar:#262628; --panel:#232325; --well:#1a1a1c; --soft:#2b2b2e; --soft2:#343437;
+  --float:#2c2c2e; --menubar:rgba(36,36,38,.82);
+  --line:rgba(255,255,255,.08); --line2:rgba(255,255,255,.14); --line3:rgba(255,255,255,.26);
+  --t1:#f2f2f4; --t2:#a3a3aa; --t3:#6c6c73; --sel:rgba(255,255,255,.08); --fill:rgba(255,255,255,.075); --fill2:rgba(255,255,255,.12); --hover:rgba(255,255,255,.06);
+  --accent:#dcdce0; --onaccent:#1e1e20; --wait:#f0a732;
+  --float-shadow:0 0 0 .5px rgba(255,255,255,.14),0 8px 28px rgba(0,0,0,.55);
+  --win-shadow:0 0 0 .5px rgba(255,255,255,.12),0 22px 60px rgba(0,0,0,.6);
+}
+*{box-sizing:border-box}
+html{background:var(--desk)}
+body{margin:0;background:var(--desk);color:var(--t1);font:13px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC",sans-serif;-webkit-font-smoothing:antialiased;padding:16px 16px 48px}
+.num{font-variant-numeric:tabular-nums}
+svg.i{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none;display:block}
+
+/* 页头：版本切换、主题、说明 */
+.meta{max-width:1320px;margin:0 auto 10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.meta h1{font-size:14px;font-weight:600;margin:0 6px 0 0}
+.seg{display:inline-flex;background:rgba(0,0,0,.07);border-radius:8px;padding:2px;flex-wrap:wrap}
+:root[data-theme=dark] .seg{background:rgba(255,255,255,.08)}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .seg{background:rgba(255,255,255,.08)}}
+.seg button{border:0;background:transparent;color:var(--t2);font:inherit;font-size:12px;padding:3px 10px;border-radius:6px;cursor:pointer}
+.seg button.on{background:var(--win);color:var(--t1);font-weight:600;box-shadow:0 0 0 .5px var(--line2),0 1px 2px rgba(0,0,0,.08)}
+.sp{flex:1}
+.note{color:var(--t2);font-size:12px}
+.why{max-width:1320px;margin:0 auto 18px;padding:10px 14px;border:.5px solid var(--line2);border-radius:10px;background:var(--panel);font-size:13px;display:flex;flex-direction:column;gap:4px}
+.why b{font-weight:600}
+.why .beyond{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:5px;background:var(--waitbg);color:var(--wait);font-size:11px;font-weight:600;margin-right:6px;vertical-align:1px}
+.why .sub{color:var(--t2);font-size:12px}
+
+/* 状态格：每一格是一块桌面，组件按真实尺寸画 */
+.board{max-width:1320px;margin:0 auto;display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start}
+.cell{display:flex;flex-direction:column;gap:6px}
+.cell>.lab{font-size:12px;color:var(--t2);display:flex;gap:6px;align-items:baseline}
+.cell>.lab b{color:var(--t1);font-weight:600;font-size:12px}
+.desk{position:relative;border-radius:12px;overflow:hidden;background:linear-gradient(160deg,var(--desk2),var(--desk));box-shadow:inset 0 0 0 .5px var(--line2)}
+.desk .bgwin{position:absolute;background:var(--win);border-radius:10px;box-shadow:0 0 0 .5px var(--line2),0 6px 20px rgba(0,0,0,.08);opacity:.92;overflow:hidden}
+.desk .bgwin i{display:block;height:6px;border-radius:2px;background:var(--soft2);margin:10px 14px 0}
+.zoom2 .desk-inner{transform:scale(2);transform-origin:top left}
+
+/* 浮动表面（悬浮球面板、菜单栏弹出框共用） */
+.float{background:var(--float);border-radius:12px;box-shadow:var(--float-shadow)}
+.field{display:flex;align-items:center;gap:6px;height:32px;padding:0 4px 0 10px;border-radius:9px;background:var(--win);box-shadow:inset 0 0 0 .5px var(--line3);color:var(--t3);font-size:13px}
+.field .ph{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cb{width:26px;height:26px;border-radius:7px;display:grid;place-items:center;color:var(--t2);flex:none}
+.cb:hover{background:var(--hover)}
+.cb.pri{background:var(--accent);color:var(--onaccent)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:5px;height:26px;padding:0 10px;border-radius:7px;font-size:12px;font-weight:500;background:var(--fill);color:var(--t1);white-space:nowrap;cursor:default}
+.btn.pri{background:var(--accent);color:var(--onaccent)}
+.btn.line{background:transparent;box-shadow:inset 0 0 0 .5px var(--line3)}
+.btn.ghost{background:transparent;color:var(--t2)}
+.btn.rec{background:rgba(255,59,48,.12);color:var(--rec)}
+.hair{height:.5px;background:var(--line);margin:0}
+.dot{width:7px;height:7px;border-radius:50%;display:inline-block;flex:none}
+.cap{font-size:11px;color:var(--t2)}
+.t2{color:var(--t2)}.t3{color:var(--t3)}
+.ell{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.app{border-radius:23%;display:inline-grid;place-items:center;color:#fff;font-weight:700;flex:none;box-shadow:inset 0 0 0 .5px rgba(0,0,0,.18);position:relative;overflow:hidden}
+.app:after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(255,255,255,.28),rgba(255,255,255,0) 55%)}
+.av{display:inline-grid;place-items:center;border-radius:50%;font-size:10px;font-weight:600;color:#fff;flex:none;box-shadow:0 0 0 1.5px var(--float)}
+.spec{font-size:11px;color:var(--t3);font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

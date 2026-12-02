@@ -271,7 +271,7 @@
 | `/local/agents/query` | POST | 以 App 身份现读 AI 会话（同 `agent` 工具） |
 | `/local/connectors` | GET / POST | 连接器管理（列出、授权、更新、撤销、同步、密钥、分级） |
 | `/local/power` | POST | 电源状态上报、「后台处理」档位、状态查询、平台层后台工作的许可与记账（见[模型](models.md#power)） |
-| `/local/media` | POST | 媒体管理命令（App） |
+| `/local/media` | POST | 媒体管理命令（App）；资料卡见[资料库](library.md) |
 | `/local/jobs` | POST | 作业管理命令（App） |
 | `/local/records` | POST | 记录管理；带令牌时只允许 `action=query` |
 | `/local/models` | POST | 模型设置命令。金额上限见[模型调用](models.md#budget) |
@@ -281,6 +281,8 @@
 | `/local/compose` | POST | 按用户历史生成回复草稿 |
 | `/local/automation` | POST | 技能与自动化管理命令 |
 | `/local/screen` | POST | 屏幕相关命令 |
+| `/local/speech` | POST | 内置语音模型的状态、下载、取消、删除和转写引擎选择（见[语音](speech.md#channel)） |
+| `/local/speech/transcribe` | POST | 悬浮球语音输入：WAV 进、文字出，`?preview=1` 为预览；请求体上限 4 MB |
 | `/local/voiceprints` | POST | 声纹管理命令 |
 | `/local/context` | POST | 以 App 身份读取上下文、写入反馈。用 `action` 指定操作，参数平铺。响应和审计与对外工具共用。带授权头返回 403 `internal_only`。 |
 | `/local/agenda` | POST | 「今天」栏：待批准提案、承诺候选、条目与备忘的决定（见[第 7 节](#proposals)） |

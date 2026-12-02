@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>悬浮球样张</title>
+<link rel="stylesheet" href="surfaces-base.css">
+<style>
+.ball{position:absolute;width:48px;height:48px;border-radius:50%;background:var(--float);box-shadow:var(--float-shadow);display:grid;place-items:center;color:var(--t1)}
+.ball.dark{background:var(--accent);color:var(--onaccent)}
+.ring{position:absolute;inset:0;width:48px;height:48px}
+.mins{position:relative;font-size:15px;font-weight:600;letter-spacing:-.2px;font-variant-numeric:tabular-nums;line-height:1}
+.mins small{font-size:11px;font-weight:600;color:var(--t2)}
+.halo{position:absolute;inset:-5px;border-radius:50%;box-shadow:0 0 0 1.5px rgba(255,107,74,.55);animation:halo 1.6s ease-out 2}
+@keyframes halo{0%{transform:scale(.9);opacity:0}40%{opacity:1}100%{transform:scale(1.08);opacity:.6}}
+.bars{display:flex;align-items:center;gap:2.5px;height:18px}
+.bars i{width:3px;border-radius:2px;background:currentColor;animation:bar 0.9s ease-in-out infinite}
+.bars i:nth-child(1){height:6px;animation-delay:-.2s}.bars i:nth-child(2){height:12px;animation-delay:-.5s}.bars i:nth-child(3){height:17px}.bars i:nth-child(4){height:10px;animation-delay:-.35s}.bars i:nth-child(5){height:5px;animation-delay:-.65s}
+@keyframes bar{50%{transform:scaleY(.45)}}
+.bubble{position:absolute;padding:9px 11px;font-size:13px;line-height:1.45}
+.bubble .tail{position:absolute;width:10px;height:10px;background:var(--float);transform:rotate(45deg);right:-4px;top:calc(50% - 5px);box-shadow:1px -1px 0 0 var(--line2)}
+.live .pend{color:var(--t3)}
+.live .caret{display:inline-block;width:1.5px;height:14px;background:var(--t1);vertical-align:-2px;margin-left:1px;animation:blink 1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+.sug{display:flex;gap:9px;align-items:flex-start}
+.sug .tt{font-weight:600;font-size:13px}
+.sug .st{font-size:12px;color:var(--t2)}
+.sug .acts{display:flex;gap:6px;margin-top:7px}
+.sug .fine{font-size:11px;color:var(--t3);margin-top:5px}
+.panel{position:absolute;width:300px;padding:12px;display:flex;flex-direction:column;gap:10px}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.tile{height:50px;border-radius:9px;background:var(--fill);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:12px;font-weight:500;color:var(--t1);cursor:default}
+.tile:hover{background:var(--fill2)}
+.tile svg{color:var(--t1)}
+.tile.recon{background:rgba(255,59,48,.11);color:var(--rec)}
+.tile.recon svg{color:var(--rec)}
+.next{display:flex;align-items:center;gap:7px;height:28px;padding:0 6px 0 4px;margin:0 -4px;border-radius:7px;font-size:12px}
+.next:hover{background:var(--hover)}
+.next b{font-weight:600}
+.next .t2{margin-left:auto;flex:none}
+.sw{width:26px;height:15px;border-radius:8px;background:var(--accent);position:relative;flex:none}
+.sw:after{content:"";position:absolute;right:2px;top:2px;width:11px;height:11px;border-radius:50%;background:var(--onaccent)}
+.cap2{display:flex;align-items:center;justify-content:space-between;gap:8px}
+/* B：会伸长的胶囊 */
+.pill{position:absolute;height:48px;border-radius:24px;background:var(--float);box-shadow:var(--float-shadow);display:flex;align-items:center;gap:8px;padding:0 4px 0 14px;color:var(--t1)}
+.pill .knob{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;flex:none;background:var(--fill)}
+.pill .knob.dark{background:var(--accent);color:var(--onaccent)}
+.pill .fade{-webkit-mask-image:linear-gradient(90deg,transparent,#000 22px);mask-image:linear-gradient(90deg,transparent,#000 22px)}
+.panelB{position:absolute;width:300px;padding:6px 6px 12px 12px;border-radius:24px;display:flex;flex-direction:column;gap:10px}
+/* C：贴边 */
+.edge{position:absolute;right:0;background:var(--float);box-shadow:var(--float-shadow);border-radius:12px 0 0 12px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;color:var(--t1)}
+.edge.dark{background:var(--accent);color:var(--onaccent)}
+.edge .prog{position:absolute;left:3px;bottom:8px;width:2.5px;border-radius:2px;background:var(--rec)}
+.edge .track{position:absolute;left:3px;top:8px;bottom:8px;width:2.5px;border-radius:2px;background:var(--line2)}
+.vt{font-size:12px;font-weight:600;font-variant-numeric:tabular-nums;line-height:1}
+.screen-edge{position:absolute;right:0;top:0;bottom:0;width:1px;background:var(--line3)}
+.foot{max-width:1320px;margin:22px auto 0;font-size:12px;color:var(--t2);display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:8px 24px}
+.foot b{color:var(--t1);font-weight:600}
+.foot ul{margin:4px 0 0;padding-left:16px}.foot li{margin:2px 0}
+</style>
+</head>
+<body>
+<div class="meta"></div>
+<div class="why"></div>
+<div class="board" id="board"></div>
+<div class="foot">
+  <div><b>三版共同的规则</b><ul>
+    <li>球直径 48pt（现在是 38pt），静止时不动；一切状态画在球上，不再需要点开才知道。</li>
+    <li>点按打开面板；按住球说话，松开后文字进面板的输入框，回车就问。</li>
+    <li>面板只有：输入框、三个动作（录音、截图、记一笔）、最多一条「接下来」。</li>
+    <li>会议建议从球旁边出，20 秒没理就自己收回，不留在屏幕上。</li>
+    <li>平时（在记录屏幕）是灰点；暂停时点换成两条竖线，和菜单栏一致。屏幕记录本身不再用红点，红色只留给录音。</li>
+  </ul></div>
+  <div><b>和现在相比去掉的</b><ul>
+    <li>面板顶部「正在记录 / 暂停记录」开关（暂停放在菜单栏）。</li>
+    <li>识别时的转圈：改成球上的声波和边说边出的字。</li>
+    <li>「⋯」菜单里的帮我写、搜索、悬浮球设置（设置进 App 设置；帮我写走快捷键）。</li>
+    <li>右上角独立的「通话录音」窗口（<code>CallRecordingReminder</code>），检测逻辑不变，只换出现的位置。</li>
+  </ul></div>
+  <div><b>实现</b><ul>
+    <li>沿用 <code>floatingSurface</code>、<code>VoiceBars</code>、<code>ChromeButton</code> 和现有窗口逻辑（<code>FloatingControl</code>）。</li>
+    <li>时长环、胶囊伸长都是 SwiftUI 原生动画；「减少动态效果」打开时直接切换不做动画。</li>
+    <li>「接下来」由核心给一条：30 分钟内的会优先，其次等你回复的人。</li>
+  </ul></div>
+</div>
+<script src="surfaces-base.js"></script>
+<script>
+// 合成数据：12 月 2 日周三 15:32，正在记录屏幕；16:00 有设计评审；周夏两小时前问了定价表。
+const NOW_REC = { min: 47, sec: 12 };
+const LIVE = ['帮我把刚才会上定的三档价格整理成一段话，', '发给周夏'];
+const bgwin = (l, t, w, h) => `<div class="bgwin" style="left:${l}px;top:${t}px;width:${w}px;height:${h}px"><i style="width:40%;margin-top:14px"></i><i style="width:78%"></i><i style="width:66%"></i><i style="width:72%"></i><i style="width:50%"></i><i style="width:70%"></i><i style="width:60%"></i></div>`;
+const bars = '<div class="bars"><i></i><i></i><i></i><i></i><i></i></div>';
+function ring(frac) {
+  const r = 22.25, c = 2 * Math.PI * r;
+  return `<svg class="ring" viewBox="0 0 48 48"><circle cx="24" cy="24" r="${r}" fill="none" stroke="var(--line)" stroke-width="2.5"/><circle cx="24" cy="24" r="${r}" fill="none" stroke="var(--rec)" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="${c * frac} ${c}" transform="rotate(-90 24 24)"/></svg>`;
+}
+const live = () => `<div class="live">${LIVE[0]}<span class="pend">${LIVE[1]}</span><span class="caret"></span></div>`;
+const tiles = rec => `<div class="tiles">
+  ${rec ? `<div class="tile recon" title="停止录音">${ico('stop', 15)}<span class="num">停止 · ${NOW_REC.min}:${NOW_REC.sec}</span></div>` : `<div class="tile" title="录音（⌥⌘R）">${ico('rec', 17)}<span>录音</span></div>`}
+  <div class="tile" title="框选截图（⌥⌘S）">${ico('shot', 17)}<span>截图</span></div>
+  <div class="tile" title="记一笔（⌥⌘N）">${ico('note', 17)}<span>记一笔</span></div></div>`;
+const nextMeeting = (auto) => `<div class="hair"></div><div class="next">${ico('cal', 14)}<span class="ell"><b>16:00 设计评审</b></span>${auto ? '<span class="t2">到点自动录</span><span class="sw"></span>' : `<span class="t2">28 分钟后</span>${ico('chev', 11)}`}</div>`;
+const nextReply = `<div class="hair"></div><div class="next">${ico('reply', 14)}<span class="ell"><b>周夏</b> 等你回复：定价表第二版</span><span class="t2">2 小时</span>${ico('chev', 11)}</div>`;
+const field = (text) => `<div class="field">${text ? `<span class="ph" style="color:var(--t1)">${text}</span>` : '<span class="ph">问 Candid…</span>'}<span class="cb" title="按住说话">${ico('mic', 15)}</span>${text ? `<span class="cb pri">${ico('up', 14, 2)}</span>` : ''}</div>`;
+
+const R = 16; // 球离屏幕边的距离（现在的停靠位置）
+const V = {
+  A: {
+    name: 'A 球即状态',
+    why: '球保持一个圆，录音画时长环、说话出声波、会议在球边弹一张小卡；最安静、最接近现在，代价是球上只能放分钟数，细节要看旁边的气泡。',
+    cells() {
+      const ballAt = (inner, cls = '') => `<div class="ball ${cls}" style="right:${R}px;top:calc(50% - 24px)">${inner}</div>`;
+      return [
+        cell('平时', '球 48pt', 150, 130, bgwin(-30, 14, 120, 120) + ballAt(mark('idle', 22))),
+        cell('录音中', '每圈 60 分钟 · 中间是分钟数', 150, 130, bgwin(-30, 14, 120, 120) + ballAt(ring(NOW_REC.min / 60) + `<span class="mins">${NOW_REC.min}<small>′</small></span>`)),
+        cell('需要处理', '琥珀空心点 · 点开看原因', 150, 130, bgwin(-30, 14, 120, 120) + ballAt(mark('alert', 22))),
+        cell('语音输入', '按住球说话 · 字边说边出', 360, 130, bgwin(-30, 14, 200, 120) + ballAt(bars, 'dark') +
+          `<div class="bubble float live-b" style="right:${R + 48 + 10}px;top:calc(50% - 30px);width:250px">${live()}<span class="tail"></span></div>`),
+        cell('会议开始', '取代右上角的独立窗口', 380, 150, bgwin(-30, 14, 200, 140) + ballAt('<span class="halo"></span>' + mark('idle', 22)) +
+          `<div class="bubble float" style="right:${R + 48 + 10}px;top:calc(50% - 50px);width:252px"><div class="sug">${appIcon('腾讯会议', 28)}<div style="min-width:0"><div class="tt">录这场会？</div><div class="st">设计评审 · 腾讯会议</div><div class="acts"><span class="btn pri">录下来</span><span class="btn ghost">不用</span></div><div class="fine">录双方声音，会议结束自动停</div></div></div><span class="tail"></span></div>`),
+        cell('点开', '面板宽 300pt · 贴球上缘向屏内打开', 400, 200, bgwin(-30, 14, 200, 180) + `<div class="ball" style="right:${R}px;top:20px">${mark('idle', 22)}</div>` +
+          `<div class="panel float" style="right:${R + 48 + 8}px;top:20px">${field()}${tiles(false)}${nextMeeting()}</div>`),
+        cell('点开 · 录音中', '录音键变停止；「接下来」换成等你回复的人', 400, 200, bgwin(-30, 14, 200, 180) + `<div class="ball" style="right:${R}px;top:20px">${ring(NOW_REC.min / 60)}<span class="mins">${NOW_REC.min}<small>′</small></span></div>` +
+          `<div class="panel float" style="right:${R + 48 + 8}px;top:20px">${field()}${tiles(true)}${nextReply}</div>`),
+        cell('说完松开', '文字进输入框，回车就问', 400, 150, bgwin(-30, 14, 200, 130) + `<div class="ball" style="right:${R}px;top:20px">${mark('idle', 22)}</div>` +
+          `<div class="panel float" style="right:${R + 48 + 8}px;top:20px">${field(LIVE.join(''))}${tiles(false)}</div>`),
+      ];
+    }
+  },
+  B: {
+    name: 'B 会伸长的胶囊',
+    why: '有事时球向屏内伸成胶囊，把时长、说的话、会议提问直接写在上面；一眼读完不用猜，代价是胶囊最宽 320pt，会挡住更多屏幕，位置也在变。',
+    cells() {
+      const pill = (inner, knob, kcls = '', w) => `<div class="pill" style="right:${R}px;top:calc(50% - 24px)${w ? `;width:${w}px` : ''}">${inner}<div class="knob ${kcls}" style="margin-left:auto">${knob}</div></div>`;
+      return [
+        cell('平时', '球 48pt', 150, 130, bgwin(-30, 14, 120, 120) + `<div class="ball" style="right:${R}px;top:calc(50% - 24px)">${mark('idle', 22)}</div>`),
+        cell('录音中', '红点 + 时长，悬停出停止', 220, 130, bgwin(-30, 14, 160, 120) + pill(`<span class="dot" style="background:var(--rec)"></span><span class="num" style="font-weight:600;font-size:14px">${NOW_REC.min}:${NOW_REC.sec}</span>`, mark('idle', 20))),
+        cell('需要处理', '一句原因，点开处理', 300, 130, bgwin(-30, 14, 200, 120) + pill(`<span style="font-size:13px;font-weight:500">截图停了：需要授权</span>`, mark('alert', 20))),
+        cell('语音输入', '胶囊里滚动显示最近一句', 360, 130, bgwin(-30, 14, 220, 120) + pill(`<div class="fade live" style="font-size:13px;white-space:nowrap;overflow:hidden;direction:rtl;text-align:left;flex:1;min-width:0"><span style="direction:ltr;unicode-bidi:embed">${LIVE[0].slice(6)}<span class="pend">${LIVE[1]}</span><span class="caret"></span></span></div>`, bars, 'dark', 320)),
+        cell('会议开始', '问题就写在胶囊上', 380, 130, bgwin(-30, 14, 220, 120) + pill(`${appIcon('腾讯会议', 22)}<span class="ell" style="font-size:13px"><b style="font-weight:600">录设计评审？</b></span><span class="btn pri" style="height:28px;border-radius:14px">录下来</span><span class="cb" title="不用">${ico('x', 13)}</span>`, '<span class="halo" style="inset:-3px"></span>' + mark('idle', 20))),
+        cell('点开', '胶囊长成面板，球留在右上角', 380, 200, bgwin(-30, 14, 200, 180) +
+          `<div class="panelB float" style="right:${R}px;top:20px"><div style="display:flex;gap:8px;align-items:center"><div style="flex:1">${field()}</div><div class="knob" style="width:40px;height:40px;border-radius:50%;display:grid;place-items:center;background:var(--fill);flex:none">${mark('idle', 20)}</div></div><div style="padding-right:6px;display:flex;flex-direction:column;gap:10px">${tiles(false)}${nextMeeting()}</div></div>`),
+        cell('点开 · 录音中', '球位显示时长', 380, 200, bgwin(-30, 14, 200, 180) +
+          `<div class="panelB float" style="right:${R}px;top:20px"><div style="display:flex;gap:8px;align-items:center"><div style="flex:1">${field()}</div><div style="width:40px;height:40px;position:relative;display:grid;place-items:center;flex:none"><svg class="ring" viewBox="0 0 48 48" style="width:40px;height:40px;inset:0">${ring(NOW_REC.min / 60).replace(/<svg[^>]*>|<\/svg>/g, '')}</svg><span class="mins" style="font-size:13px">${NOW_REC.min}<small>′</small></span></div></div><div style="padding-right:6px;display:flex;flex-direction:column;gap:10px">${tiles(true)}${nextReply}</div></div>`),
+      ];
+    }
+  },
+  C: {
+    name: 'C 贴边小标 + 到点自动录',
+    why: '平时球缩成屏幕边上一枚小标，有事才伸出；会议在开始前就问，答应了就到点自动录。',
+    beyond: {
+      solves: '球不再挡住正在看的内容；会议录音不用等对方开口后再手忙脚乱去点，也不会漏掉开头。',
+      costs: '平时看不到完整的球，新用户不容易发现；会前提醒要读日历（没给日历权限时退回 A 的会议开始提问）；多一次提前打扰。'
+    },
+    cells() {
+      const se = '<div class="screen-edge"></div>';
+      return [
+        cell('平时（贴边）', '小标 20 × 44pt，紧贴屏幕边', 150, 130, bgwin(-30, 14, 150, 120) + se + `<div class="edge" style="top:calc(50% - 22px);width:20px;height:44px"><span class="dot" style="background:var(--t3);width:6px;height:6px"></span></div>`),
+        cell('悬停或按 ⌥Space', '滑出成完整的球', 150, 130, bgwin(-30, 14, 120, 120) + se + `<div class="ball" style="right:${R}px;top:calc(50% - 24px)">${mark('idle', 22)}</div>`),
+        cell('录音中', '竖条是本小时进度，数字是分钟', 150, 130, bgwin(-30, 14, 150, 120) + se + `<div class="edge" style="top:calc(50% - 34px);width:26px;height:68px"><span class="track"></span><span class="prog" style="height:${52 * NOW_REC.min / 60}px"></span><span class="dot" style="background:var(--rec);width:6px;height:6px"></span><span class="vt">${NOW_REC.min}′</span></div>`),
+        cell('语音输入', '小标变深，字从旁边出', 340, 130, bgwin(-30, 14, 220, 120) + se + `<div class="edge dark" style="top:calc(50% - 30px);width:26px;height:60px">${ico('wave', 16)}</div>` +
+          `<div class="bubble float" style="right:38px;top:calc(50% - 30px);width:250px">${live()}<span class="tail"></span></div>`),
+        cell('会前 2 分钟', '从日历来；答应后开会就自动录', 360, 150, bgwin(-30, 14, 220, 140) + se + `<div class="edge" style="top:calc(50% - 22px);width:20px;height:44px"><span class="dot" style="background:var(--t3);width:6px;height:6px"></span></div>` +
+          `<div class="bubble float" style="right:32px;top:calc(50% - 50px);width:264px"><div class="sug"><span style="width:28px;height:28px;border-radius:7px;background:var(--fill);display:grid;place-items:center;flex:none">${ico('cal', 16)}</span><div style="min-width:0"><div class="tt">16:00 设计评审 · 2 分钟后</div><div class="st">林舟、周夏 · 腾讯会议</div><div class="acts"><span class="btn pri">到点自动录</span><span class="btn ghost">不录</span></div><div class="fine">开会时开录，结束自动停</div></div></div><span class="tail"></span></div>`),
+        cell('会议开始后', '已开录，3 秒后提示收回', 340, 130, bgwin(-30, 14, 220, 120) + se + `<div class="edge" style="top:calc(50% - 34px);width:26px;height:68px"><span class="track"></span><span class="prog" style="height:2px"></span><span class="dot" style="background:var(--rec);width:6px;height:6px"></span><span class="vt">0′</span></div>` +
+          `<div class="bubble float" style="right:38px;top:calc(50% - 19px);display:flex;align-items:center;gap:8px;white-space:nowrap"><span class="dot" style="background:var(--rec)"></span><span><b style="font-weight:600">在录设计评审</b><span class="t2"> · 会后自动停</span></span><span class="btn ghost" style="height:22px;padding:0 6px">停止</span><span class="tail"></span></div>`),
+        cell('点开', '面板同 A；「接下来」能直接设自动录', 400, 200, bgwin(-30, 14, 200, 180) + se + `<div class="ball" style="right:${R}px;top:20px">${mark('idle', 22)}</div>` +
+          `<div class="panel float" style="right:${R + 48 + 8}px;top:20px">${field()}${tiles(false)}${nextMeeting(true)}</div>`),
+      ];
+    }
+  }
+};
+setupPage({
+  key: 'candid-ball', title: '悬浮球样张', zoom: true,
+  versions: Object.entries(V).map(([id, x]) => ({ id, name: x.name, why: x.why, beyond: x.beyond })),
+  render: v => { document.getElementById('board').innerHTML = V[v].cells().join(''); }
+});
+</script>
+</body>
+</html>

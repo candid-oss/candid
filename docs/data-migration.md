@@ -28,6 +28,7 @@ Candid 的数据只在本机。本文列出它写到磁盘上的每个位置，�
 | `pi/agent/auth.json` | Pi 的明文登录令牌 | ❌ | 在新机器重新登录 |
 | `pi/home`、`pi/work`、`pi/pi.log` | 临时工作区、日志 | ❌ | |
 | `run/`（`cli.token`、`endpoint.json`、`core.sock`、`core.log`） | 核心运行目录 | ❌ | 每次启动重建；令牌按机器发放 |
+| `speech/`（或 `CANDID_SPEECH_DIR`） | 内置语音的推理程序和模型（[语音](specs/speech.md#download)） | ❌ | 可在 设置 → AI → 语音 重新下载（推理程序约 66 MB，每个模型 0.7–1.8 GB）；`move-root` 也不搬它 |
 | `components/` | 可选组件（Node、Pi 等） | ❌ | 可在 设置 → 组件 重新安装（约 130 MB） |
 | `widget/status.json` | 小组件快照 | ❌ | 随时重建 |
 | `desktop/` | 旧桌面账本（已导入后只读保留） | ❌ | 已并入时间线库 |
@@ -35,7 +36,7 @@ Candid 的数据只在本机。本文列出它写到磁盘上的每个位置，�
 | `timeline-backup-*` 之类 | 手工或旧版留下的备份 | ❌ | |
 | `~/Library/Preferences/io.github.candid-oss.candid.plist` | App 的 UserDefaults（外观、快捷键等） | ✅ | 用 `defaults export` 导出，恢复时 `defaults import` |
 | Keychain：`io.github.candid-oss.candid.*` | AI 提供方密钥、连接器（邮件等）的令牌和授权 | ❌ | 绝不导出；新机器上重新填写或重新授权 |
-| 仓库 `data/`、`.venv-asr-mlx/` | 本地语音服务的模型、日志、声纹库（开发用） | ❌ | 模型可重新下载；App 用到的声纹在时间线库里，已随库带走 |
+| 仓库 `data/`、`.venv-asr-mlx/` | Python 语音服务（开发和评测用）的模型、日志、声纹库 | ❌ | 模型可重新下载；App 用到的声纹在时间线库里，已随库带走 |
 | 系统授权（屏幕录制、辅助功能、麦克风、日历） | TCC | ❌ | 新机器上重新授权 |
 
 ## 命令

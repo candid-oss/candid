@@ -2,6 +2,7 @@
   "data": "SYNTHETIC. Request examples use the frozen seam names. Result rows are private to this test.",
   "reads": [
     {"action": "today", "date": "today"},
+    {"action": "day_timeline", "date": "2026-11-25"},
     {"action": "now"},
     {"action": "loops", "owner": "self", "state": "open"},
     {"action": "work_threads", "state": "active"},
@@ -14,7 +15,8 @@
     {"action": "context_reference", "id": "synthetic-event", "kind": "screen.text", "revision": 1},
     {"action": "attention"},
     {"action": "ledger", "date": "today"},
-    {"action": "coldstart"}
+    {"action": "coldstart"},
+    {"action": "status_glance"}
   ],
   "writes": [
     {"action": "note", "kind": "statement", "content": "SYNTHETIC user note", "target": "A2"},

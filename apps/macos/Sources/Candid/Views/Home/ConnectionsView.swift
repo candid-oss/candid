@@ -1,6 +1,5 @@
 import AppKit
 import CandidLocalization
-import ConsoleCore
 import SwiftUI
 import TimelineConnectors
 
@@ -8,11 +7,10 @@ import TimelineConnectors
 struct ConnectionsView: View {
     let session: DesktopSession
     let media: MediaWorkspaceStore
-    let deviceStore: ConsoleStore?
     let open: (HomePage) -> Void
 
     var body: some View {
-        SettingsHomeView(session: session, deviceSettings: deviceStore.map { AnyView(ConsoleConnectionSettings(store: $0)) },
+        SettingsHomeView(session: session,
                          media: media, initialRoute: "connections")
     }
 }

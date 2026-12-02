@@ -5,7 +5,9 @@ import Testing
 @testable import Candid
 
 @Suite @MainActor struct RecordingPresentationTests {
-    @Test func savedRecoveryAndSavingStatesRenderFromSyntheticAudio() async throws {
+    /// A recording the library has not taken yet is not a row of its own (one recording, one card); the page
+    /// renders without it and retries on its own.
+    @Test func savedRecordingWaitingForTheLibraryRendersWithoutAPendingRow() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("app008-render-synthetic-" + UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let journal = RecordingJournal(profile: root)
@@ -15,8 +17,8 @@ import Testing
         var session = writer.session; session.state = "recording"; try journal.save(session)
         let store = MediaWorkspaceStore(profile: root)
         await store.syncRecordings()
-        store.selectedRecordingID = try #require(store.recordingInventory.pending.first?.id)
-        #expect(store.recoveredRecordingCount == 1 && !store.isRecording)
+        #expect(store.pendingRecordingCount == 1 && !store.isRecording)
+        #expect(store.cards.isEmpty)
         let path = ProcessInfo.processInfo.environment["APP008_SNAPSHOT_DIR"]
         let destination = path.map { URL(fileURLWithPath: $0, isDirectory: true) } ?? root.appendingPathComponent("renders")
         try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
@@ -28,9 +30,8 @@ import Testing
         let view = NSHostingView(rootView: MediaWorkspaceView(store: store).background(Color(nsColor: .windowBackgroundColor)))
         view.frame = NSRect(x: 0, y: 0, width: 1280, height: 840)
         window.contentView = view
-        for (name, notice) in [("recovered", "录音已停止 · 分段已保存"), ("saving", "麦克风已停止 · 正在保存最后一段")] {
+        for name in ["pending", "saving"] {
             store.recordingFinishing = name == "saving"
-            store.recordingNotice = notice
             try await Task.sleep(for: .milliseconds(100))
             view.layoutSubtreeIfNeeded()
             let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))

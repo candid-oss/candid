@@ -178,8 +178,12 @@ enum EpisodeChange {
 /// Opened episode. Left: what it looked like, and the moments it went
 /// through. Right: what was on screen as text, then recognition and details
 /// on demand. Selecting a moment moves the shared playhead.
+/// The detail under the day row (docs/assets/mockups/timeline-home.html): the segment under the playhead with its
+/// screenshots grouped by window (250 pt), the current screenshot with its place among them, and on the right
+/// (300 pt) what organizing read in it, or without organizing, the windows it spent time in.
 struct EpisodeDetailView: View {
-    let episode: TimelineEpisode
+    let segment: TimelineSegment
+    private var episode: TimelineEpisode { segment.episode }
     let session: DesktopSession
     let cache: TimelineMediaCache
     let cursor: TimelineCursor
@@ -192,7 +196,6 @@ struct EpisodeDetailView: View {
     var recordings: [TimelineEpisode] = []
     var onOpen: (TimelineTarget) -> Void = { _ in }
     let onJump: (Date) -> Void
-    let onClose: () -> Void
     let onDelete: (String) -> Void
 
     /// The moments the list steps through (`EpisodeMoments.visible`), and what each added over the one before.
@@ -200,8 +203,6 @@ struct EpisodeDetailView: View {
     @ViewState private var changes: [String: String] = [:]
     @ViewState private var selectedID: String?
     @ViewState private var loading = true
-    @ViewState private var textExpanded = false
-    @ViewState private var copied = false
     /// The playhead time this view set itself when a moment was picked; the
     /// echo of that change must not re-pick a neighbouring moment.
     @ViewState private var ownJump: Date?
@@ -217,8 +218,10 @@ struct EpisodeDetailView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
-            HStack(alignment: .top, spacing: 18) {
-                momentList.frame(width: 250)
+            HairlineDivider()
+            HStack(alignment: .top, spacing: 0) {
+                momentList.frame(width: 250).padding(6)
+                    .overlay(alignment: .trailing) { HairlineDivider().frame(width: Surface.hairlineWidth).frame(maxHeight: .infinity) }
                 VStack(spacing: 8) {
                     hero.frame(maxWidth: .infinity, maxHeight: .infinity)
                         .contextMenu {
@@ -231,11 +234,17 @@ struct EpisodeDetailView: View {
                         ticks
                     }
                 }
-                sidebar.frame(width: 270)
+                .padding(.horizontal, 14).padding(.vertical, 12)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Surface.wash.color)
+                TimelineSegmentSidebar(segment: segment, screenshots: moments.filter { $0.screenshot != nil }.count,
+                                       prompts: prompts, recordings: recordings, onOpen: onOpen)
+                    .frame(width: 300)
+                    .overlay(alignment: .leading) { HairlineDivider().frame(width: Surface.hairlineWidth).frame(maxHeight: .infinity) }
             }
-            .padding(.horizontal, 28).padding(.bottom, 22)
+            .frame(maxHeight: .infinity)
         }
-        .task(id: "\(episode.id):\(episode.spans.count):\(episode.spans.last?.id ?? "")") { await load() }
+        .task(id: "\(segment.id):\(episode.spans.count):\(episode.spans.last?.id ?? "")") { await load() }
         .onChange(of: playhead) { _, date in follow(date) }
         .onChange(of: stepRequest) { _, value in
             guard value != 0 else { return }
@@ -250,14 +259,24 @@ struct EpisodeDetailView: View {
 
     // MARK: Header
 
+    /// The segment's apps (up to three icons), its name, then apps · time · length · how often it was left.
     private var header: some View {
-        HStack(spacing: 12) {
-            DesktopApplicationIcon(bundleID: episode.bundleID, fallback: "app", size: 32)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(episode.title).typography(.section).lineLimit(1)
-                Text("\(episode.appName) · \(episode.start.clockText) – \(episode.end.clockText) · \(episode.duration.spokenDuration)")
-                    .typography(.secondary).foregroundStyle(.secondary).monospacedDigit()
+        let apps = segment.apps
+        var facts = [apps.prefix(3).map(\.name).joined(separator: L("、")),
+                     "\(segment.start.clockText) – \(segment.end.clockText)", segment.duration.spokenDuration]
+        if !episode.interruptions.isEmpty { facts.append(L("中途切走 %@ 次", episode.interruptions.count)) }
+        return HStack(spacing: 10) {
+            HStack(spacing: 3) {
+                ForEach(apps.prefix(3).map(\.bundleID), id: \.self) { bundle in
+                    DesktopApplicationIcon(bundleID: bundle, fallback: "app", size: 26)
+                }
             }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(segment.title).typography(.section, .semibold).lineLimit(1)
+                Text(facts.filter { !$0.isEmpty }.joined(separator: " · "))
+                    .typography(.secondary, digits: true).foregroundStyle(.secondary).lineLimit(1)
+            }
+            .help(segment.title)
             Spacer()
             ChromeMenu(systemImage: "ellipsis", help: L("更多操作")) {
                 Button(L("导出这段活动"), systemImage: "square.and.arrow.up") {
@@ -267,9 +286,8 @@ struct EpisodeDetailView: View {
                     if let id = selected?.eventID { onDelete(id) }
                 }
             }
-            ChromeButton(systemImage: "xmark", help: L("收起（Esc）"), action: onClose)
         }
-        .padding(.horizontal, 28).padding(.top, 20).padding(.bottom, 16)
+        .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 10)
     }
 
     // MARK: Hero
@@ -526,163 +544,12 @@ struct EpisodeDetailView: View {
         .help(away.isEmpty ? L("本段截图") : L("本段截图；橙色是中途切走"))
     }
 
-    /// "WeChat 2 min, ChatGPT 1 min": time spent in other apps inside this episode, longest first.
-    private var awaySummary: String? {
-        guard !episode.interruptions.isEmpty else { return nil }
-        var totals: [String: TimeInterval] = [:], order: [String] = []
-        for stretch in episode.interruptions {
-            if totals[stretch.appName] == nil { order.append(stretch.appName) }
-            totals[stretch.appName, default: 0] += stretch.duration
-        }
-        return order.sorted { totals[$0]! > totals[$1]! }.map { "\($0) \(totals[$0]!.spokenDuration)" }.joined(separator: L("、"))
-    }
-
-    // MARK: Sidebar
-
-    /// What the episode was, what else happened then, and the screen text on demand. Recording details are folded.
-    private var sidebar: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                if let notes = episode.notes, !notes.isEmpty { Text(notes).typography(.body).textSelection(.enabled) }
-                section(L("这段在做什么"), trailing: EmptyView()) {
-                    VStack(spacing: 0) {
-                        fact(L("应用"), episode.appName)
-                        fact(L("窗口"), selected.map(windowTitle) ?? episode.title)
-                        fact(L("时长"), episode.duration.spokenDuration)
-                        if let awaySummary { fact(L("中途切走"), awaySummary) }
-                    }
-                }
-                let alongside = prompts.filter { $0.kind != .work && $0.start >= episode.start && $0.start < episode.end }
-                if !alongside.isEmpty || !recordings.isEmpty {
-                    section(L("同一时间"), trailing: EmptyView()) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            ForEach(alongside.prefix(4)) { mark in
-                                FactRow(systemImage: "sparkle", tint: AIGradient.colors[1], title: mark.preview ?? L("AI 指令"),
-                                        detail: Self.sourceText(mark)) { onOpen(.prompt(mark.id)) }
-                            }
-                            ForEach(recordings) { audio in
-                                FactRow(systemImage: "waveform", tint: MediaGlyph.tint(.audio), title: audio.title,
-                                        detail: "\(audio.start.clockText)–\(audio.end.clockText)") { onOpen(.episode(audio.id)) }
-                            }
-                        }
-                    }
-                }
-                if let moment = selected {
-                    if let text = moment.text {
-                        section(L("这一刻的屏幕文字"), trailing: copyButton(text)) {
-                            Button { withAnimation(Motion.snappy) { textExpanded.toggle() } } label: {
-                                VStack(alignment: .leading, spacing: 6) {
-                                    Text(text).typography(.body).lineSpacing(3).lineLimit(textExpanded ? nil : 2)
-                                        .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
-                                    Text(textExpanded ? L("收起") : L("展开 · %@ 字", text.count)).typography(.caption).foregroundStyle(.secondary)
-                                }
-                                .padding(Space.s)
-                                .background(RoundedRectangle(cornerRadius: Radius.medium, style: .continuous).fill(Surface.wash.color))
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    } else if moment.isProtected {
-                        Label(L("受保护的内容，没有读取文字"), systemImage: "lock").typography(.secondary).foregroundStyle(.secondary)
-                    }
-                    if let selection = moment.selection {
-                        section(L("选中的文字"), trailing: copyButton(selection)) {
-                            Text(selection).typography(.body).textSelection(.enabled)
-                                .padding(.leading, 10)
-                                .overlay(alignment: .leading) { Capsule().fill(Color.accentColor).frame(width: 2.5) }
-                        }
-                    }
-                    FoldRow(title: L("技术细节")) {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text(momentCaption(moment)).typography(.secondary).foregroundStyle(.secondary)
-                            details(moment)
-                            if let shot = moment.screenshot {
-                                DesktopRecognitionView(session: session.recognition, screenshot: shot).id(shot.id).controlSize(.small)
-                            }
-                        }
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.bottom, 12)
-        }
-        .scrollIndicators(.never)
-        .animation(Motion.snappy, value: selected?.id)
-    }
-
-    private static func sourceText(_ mark: TimelinePromptMark) -> String? {
-        let text = [mark.source?.agent, mark.source?.project].compactMap { $0 }.joined(separator: " · ")
-        return text.isEmpty ? nil : text
-    }
-
-    private func fact(_ title: String, _ value: String) -> some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(title).typography(.secondary).foregroundStyle(.secondary)
-            Spacer(minLength: Space.s)
-            Text(value).typography(.secondary).lineLimit(2).multilineTextAlignment(.trailing)
-        }
-        .padding(.vertical, 6)
-        .overlay(alignment: .bottom) { HairlineDivider() }
-    }
-
-    private func section<Trailing: View, Content: View>(_ title: String, trailing: Trailing, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 9) {
-            HStack {
-                Text(title).typography(.secondary, .semibold).foregroundStyle(.secondary)
-                Spacer()
-                trailing
-            }
-            content()
-        }
-    }
-
-    private func copyButton(_ text: String) -> some View {
-        Button {
-            NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string)
-            withAnimation(Motion.snappy) { copied = true }
-            Task { try? await Task.sleep(for: .seconds(1.4)); withAnimation { copied = false } }
-        } label: {
-            Label(copied ? L("已复制") : L("复制"), systemImage: copied ? "checkmark" : "doc.on.doc").typography(.secondary)
-                .contentTransition(.symbolEffect(.replace))
-        }
-        .buttonStyle(.borderless)
-    }
-
-    private func details(_ moment: EpisodeMoment) -> some View {
-        let record = moment.record
-        let rows: [(String, String?)] = [
-            (L("触发"), DesktopRecordPresentation.triggerTitle(record?.trigger)),
-            (L("窗口"), record?.windowTitle.isEmpty == false ? record?.windowTitle : nil),
-            (L("焦点"), DesktopRecordPresentation.focusedRole(record?.context?.focusedRole)),
-            (L("控件名称"), record?.context?.focusedLabel),
-            (L("文字状态"), DesktopRecordPresentation.textStatus(record?.context?.textStatus)),
-            (L("截图尺寸"), moment.screenshot.flatMap { s in s.imageWidth.map { "\($0) × \(s.imageHeight ?? 0)" } }),
-        ]
-        return Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 7) {
-            ForEach(rows.filter { $0.1 != nil }, id: \.0) { row in
-                GridRow {
-                    Text(row.0).foregroundStyle(.secondary)
-                    Text(row.1 ?? "").textSelection(.enabled).lineLimit(2)
-                }
-            }
-        }
-        .typography(.secondary)
-    }
-
-    private func momentCaption(_ moment: EpisodeMoment) -> String {
-        var parts: [String] = []
-        if let trigger = DesktopRecordPresentation.triggerTitle(moment.record?.trigger) { parts.append(trigger) }
-        parts.append(moment.screenshot == nil ? L("文字") : (moment.text == nil ? L("截图") : L("截图与文字")))
-        if let index = moments.firstIndex(of: moment) { parts.append("第 \(index + 1) / \(moments.count) 个时刻") }
-        return parts.joined(separator: " · ")
-    }
-
     // MARK: Data & selection
 
     /// The activity under the playhead first (shown at once), then its neighbours in parallel.
     private func load() async {
         loading = moments.isEmpty
-        let spans = Array(episode.spans.suffix(16))
+        let spans = Array(episode.spans.suffix(48))
         let here = spans.last { $0.start <= playhead } ?? spans.first
         if moments.isEmpty, let here, let event = await session.eventDetail(id: here.id) {
             withTransaction(Transaction(animation: nil)) { show(EpisodeMoments.build([event])) }
@@ -723,11 +590,11 @@ struct EpisodeDetailView: View {
         if let ownJump, abs(ownJump.timeIntervalSince(date)) < 0.001 { return }
         ownJump = nil
         guard let index = EpisodeMoments.index(of: date, in: moments) else { return }
-        if selectedID != moments[index].id { selectedID = moments[index].id; textExpanded = false }
+        if selectedID != moments[index].id { selectedID = moments[index].id }
     }
 
     private func select(_ moment: EpisodeMoment, jump: Bool) {
-        selectedID = moment.id; textExpanded = false
+        selectedID = moment.id
         if jump {
             let target = moment.date.addingTimeInterval(0.25)
             ownJump = target

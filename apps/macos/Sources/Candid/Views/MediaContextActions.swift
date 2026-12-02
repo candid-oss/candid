@@ -62,21 +62,18 @@ import SwiftUI
     }
 }
 
+/// The library card's right-click menu: only what the user can do with the recording or file itself.
 struct MediaContextActions: View {
     let item: MediaLibraryRecord
     let store: MediaWorkspaceStore
     let edit: () -> Void
     let remove: () -> Void
     var body: some View {
-        Button((item.recordingParts?.count ?? 0) > 1 ? L("打开第一段原件") : L("打开原件")) { Task { await MediaOriginalActions.open(item, store: store, reveal: false) } }.disabled(store.isDemo)
-        Button(L("在 Finder 中显示原件")) { Task { await MediaOriginalActions.open(item, store: store, reveal: true) } }.disabled(store.isDemo)
-        Button(L("复制文字")) { Task { await MediaOriginalActions.copyText(item, store: store) } }
-        Button(L("复制引用")) {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(L("资料：%@\n时间：%@\n原始文件：%@\nmedia_id: %@", item.displayTitle, item.displayedDate.ISO8601Format(), item.filename, item.id.uuidString.lowercased()), forType: .string)
-        }
-        Button(L("编辑标题与备注"), action: edit).disabled(store.isDemo || store.busy)
+        Button(L("改名"), action: edit).disabled(store.isDemo || store.busy)
+        Button(L("打开")) { Task { await MediaOriginalActions.open(item, store: store, reveal: false) } }.disabled(store.isDemo)
+        Button(L("在访达中显示")) { Task { await MediaOriginalActions.open(item, store: store, reveal: true) } }.disabled(store.isDemo)
         if item.kind == .audio {
+            Button(L("拷贝全部转写")) { Task { await MediaOriginalActions.copyText(item, store: store) } }
             RecordingTranscriptionActions(id: item.id, store: store,
                                           active: item.processingStatus.isActive || item.processing?.isActive == true)
         }
@@ -91,9 +88,8 @@ struct RecordingTranscriptionActions: View {
     let active: Bool
 
     var body: some View {
-        ForEach(MediaLibraryRecord.Mode.allCases) { mode in
-            Button(mode.transcriptionTitle(retrying: true)) { Task { await store.recognize(id, mode: mode) } }
-                .disabled(store.isDemo || store.busy || active)
-        }
+        // Speakers or not follows the speech model chosen in settings.
+        Button(L("重新转写")) { Task { await store.transcribe(id) } }
+            .disabled(store.isDemo || store.busy || active)
     }
 }

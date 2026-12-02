@@ -114,7 +114,7 @@ fn new_assets_share_a_disabled_skill_and_one_summary_role() {
     .unwrap();
     assert_eq!(
         empty,
-        json!({"main": null, "steps": [], "links": [], "outputs": [], "side": [], "pending": [], "new": []})
+        json!({"title": null, "main": null, "steps": [], "links": [], "outputs": [], "side": [], "pending": [], "new": []})
     );
     let skill_path = memory["skill"].as_str().unwrap();
     assert!(skill_path.starts_with("agents/memory/"));

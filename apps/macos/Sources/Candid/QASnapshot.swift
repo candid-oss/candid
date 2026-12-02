@@ -2,8 +2,10 @@ import AppKit
 import Foundation
 
 /// QA only, enabled by `--qa-snapshot-dir DIR`. Views handle navigation such as `page today`, `page review`,
-/// `page about-me`, `page review-media`, and `settings data`. The `shot NAME`, `ballshot NAME`, and
-/// `menushot NAME` commands render app-owned views to DIR/NAME.png without screen recording permission.
+/// `page about-me`, `page review-media`, and `settings data`. The `shot NAME`, `ballshot NAME`, `menushot NAME` and
+/// `iconshot NAME` (the menu bar icon) commands render app-owned views to DIR/NAME.png without screen recording
+/// permission; `callshot NAME` shows the floating ball asking 「录这场会？」 and shoots it. `menu state …` and
+/// `ball state …` (FloatingControl.qa) preview a capture state without changing real capture.
 /// Mock launches can resize the main window and send it Tab or Return for focus checks.
 @MainActor enum QASnapshot {
     static let command = Notification.Name("Candid.qaCommand")
@@ -35,16 +37,25 @@ import Foundation
             defer { handlingRequest = false }
             for line in text.split(separator: "\n").map({ $0.trimmingCharacters(in: .whitespaces) }) where !line.isEmpty {
                 let parts = line.split(separator: " ", maxSplits: 1)
-                if parts.count == 2, ["shot", "ballshot", "menushot"].contains(parts[0]) {
+                if parts.count == 2, ["shot", "ballshot", "menushot", "callshot", "iconshot"].contains(parts[0]) {
                     let name = parts[1].replacingOccurrences(of: "/", with: "_")
                     let output = directory.appendingPathComponent(name + ".png")
                     switch parts[0] {
                     case "ballshot": FloatingControl.shared.snapshot(to: output)
-                    case "menushot": statusItem?.snapshot(to: output)
+                    case "menushot": await statusItem?.snapshot(to: output)
+                    case "iconshot": statusItem?.iconSnapshot(to: output)
+                    // The ball asking about a call, as CallRecordingReminder makes it, with a placeholder app name.
+                    case "callshot":
+                        NotificationCenter.default.post(name: command, object: "ball call")
+                        try? await Task.sleep(for: .milliseconds(500))
+                        FloatingControl.shared.snapshot(to: output)
                     default: write(output)
                     }
                 } else {
                     if line.hasPrefix("settings ") { settingsRoute = String(line.dropFirst(9)) }
+                    if line.hasPrefix("menu state ") {
+                        SurfaceStatus.shared.applyPreview(String(line.dropFirst(11)))
+                    }
                     if !handleMockWindow(line) { NotificationCenter.default.post(name: command, object: line) }
                     // Let SwiftUI commit the navigation before a following screenshot in the same request.
                     try? await Task.sleep(for: .milliseconds(400))
@@ -70,6 +81,14 @@ import Foundation
         if line == "size tall", let window = mainWindow {
             window.setContentSize(NSSize(width: window.frame.width, height: 2400))
             return true
+        }
+        // A named size (「size 1440x900」) for comparing a page with its mockup at the same window size.
+        if line.hasPrefix("size "), let window = mainWindow {
+            let parts = line.dropFirst(5).split(separator: "x").compactMap { Double($0) }
+            if parts.count == 2 {
+                window.setContentSize(NSSize(width: max(parts[0], window.contentMinSize.width), height: max(parts[1], window.contentMinSize.height)))
+                return true
+            }
         }
         guard ProcessInfo.processInfo.arguments.contains("--mock"), let window = mainWindow else { return false }
         let key: (characters: String, code: UInt16)

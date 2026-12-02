@@ -20,6 +20,8 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) const MEMO_PERSON: &str = "memo.person/1:";
+/// Decisions and open questions of a meeting recording, per conversation (see `op_meeting_point`).
+pub(crate) const MEETING_POINTS: &str = "items.meeting/1:";
 const DAY: i64 = 86_400_000;
 const MERGE_WINDOW_MS: i64 = 30 * 60_000;
 const SAME_TITLE: f64 = 0.5;
@@ -269,7 +271,7 @@ impl TimelineStore {
 
     fn apply_one(&self, a: &Apply, op: &Value) -> Result<&'static str> {
         let kind = op["op"].as_str().unwrap_or("");
-        if !["create", "update", "done", "cancel", "memo"].contains(&kind) {
+        if !["create", "update", "done", "cancel", "memo", "decision", "open"].contains(&kind) {
             return Err(bad("unknown_op"));
         }
         let basis = self.basis(a, op)?;
@@ -277,6 +279,7 @@ impl TimelineStore {
         match kind {
             "create" => self.op_create(a, op, &basis, basis_ms),
             "memo" => self.op_memo(a, op, &basis, basis_ms),
+            "decision" | "open" => self.op_meeting_point(a, kind, op, &basis),
             _ => {
                 let id = op["item_id"].as_str().ok_or_else(|| bad("no_item_id"))?;
                 let row = self.item_row(id)?.ok_or_else(|| bad("unknown_item"))?;
@@ -557,6 +560,25 @@ impl TimelineStore {
         self.automation_put(&format!("{MEMO_PERSON}{id}"), &json!({"key": key, "conversation": a.conversation}))?;
         self.record_change("memory", &id, "insert")?;
         Ok("memo")
+    }
+
+    /// What a meeting settled (`decision`) or left open (`open`), with the lines it rests on. Only meeting
+    /// recordings have them; they are kept per conversation (`items.meeting/1:<conversation>`), not as items,
+    /// because nobody acts on them: the library shows them on the recording (docs/specs/people-items.md#meeting-points).
+    fn op_meeting_point(&self, a: &Apply, kind: &str, op: &Value, basis: &[(String, i64)]) -> Result<&'static str> {
+        let is_meeting = self.db.scalar("SELECT COUNT(*) FROM conversations WHERE conversation_id=? AND kind='meeting'", &[text(a.conversation)])? > 0;
+        if !is_meeting {
+            return Err(bad("not_a_meeting"));
+        }
+        let body = clean(&op["text"], 60).ok_or_else(|| bad("no_text"))?;
+        let key = format!("{MEETING_POINTS}{}", a.conversation);
+        let mut points = self.automation_get(&key)?.as_array().cloned().unwrap_or_default();
+        if points.iter().any(|p| p["kind"] == kind && p["text"].as_str().is_some_and(|t| trigram_similarity(t, &body) >= 0.8)) {
+            return Err(bad("duplicate_point"));
+        }
+        points.push(json!({"kind": kind, "text": body, "messages": basis.iter().map(|b| b.0.clone()).collect::<Vec<_>>(), "model": a.model, "prompt_version": a.prompt_version}));
+        self.automation_put(&key, &json!(points))?;
+        Ok(if kind == "decision" { "decision" } else { "open" })
     }
 
     // MARK: rules

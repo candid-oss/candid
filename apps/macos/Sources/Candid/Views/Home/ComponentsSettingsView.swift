@@ -6,8 +6,6 @@ import SwiftUI
 /// State of the runtimes Candid does not ship (Settings → 组件).
 @MainActor @Observable
 final class ComponentsModel {
-    struct VoiceStatus: Equatable { var running: Bool; var detail: String }
-
     private(set) var node: NodeRuntime?
     private(set) var nodeManaged = false
     private(set) var piVersion: String?
@@ -15,11 +13,8 @@ final class ComponentsModel {
     private(set) var userPi: (version: String, location: String)?
     private(set) var piBytes: Int64 = 0
     private(set) var nodeBytes: Int64 = 0
-    private(set) var voice = VoiceStatus(running: false, detail: L("正在检查…"))
     private(set) var working: String?
     var error: String?
-
-    static let voiceGuide = URL(string: "https://github.com/candid-oss/candid/blob/main/services/voice/README.md")!
 
     func refresh() async {
         let snapshot = await Task.detached { () -> (NodeRuntime?, Bool, String?, String?, (String, String)?, Int64, Int64) in
@@ -30,7 +25,6 @@ final class ComponentsModel {
         }.value
         node = snapshot.0; nodeManaged = snapshot.1; piVersion = snapshot.2; piPinned = snapshot.3
         userPi = snapshot.4.map { (version: $0.0, location: $0.1) }; piBytes = snapshot.5; nodeBytes = snapshot.6
-        voice = await Self.checkVoice()
     }
 
     var piReady: Bool { piVersion != nil && piVersion == piPinned && node != nil }
@@ -67,21 +61,9 @@ final class ComponentsModel {
             await refresh()
         }
     }
-
-    private static func checkVoice() async -> VoiceStatus {
-        var request = URLRequest(url: URL(string: "http://127.0.0.1:8767/health")!)
-        request.timeoutInterval = 1.5
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
-              (response as? HTTPURLResponse)?.statusCode == 200 else {
-            return VoiceStatus(running: false, detail: L("未运行。不安装也能录音、保存和回放；转写与说话人需要它。"))
-        }
-        let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-        let model = (json?["model"] as? String) ?? (json?["model_id"] as? String)
-        return VoiceStatus(running: true, detail: model.map { L("运行中 · %@", $0) } ?? L("运行中"))
-    }
 }
 
-/// Settings → 组件: Node and Pi for the attached agent, and the local voice service.
+/// Settings → 组件: Node and Pi for the attached agent. Speech models are in Settings → AI 模型 (ADR-026).
 struct ComponentsSettingsView: View {
     var isDemo = false
     @ViewState private var model = ComponentsModel()
@@ -115,12 +97,6 @@ struct ComponentsSettingsView: View {
                 }
             }
             .disabled(model.working != nil)
-
-            SettingsGroup(title: L("本地语音服务")) {
-                SettingRow(title: model.voice.running ? L("已连接") : L("未连接"), detail: model.voice.detail) {
-                    QuietButton(title: L("安装说明"), emphasized: !model.voice.running) { NSWorkspace.shared.open(ComponentsModel.voiceGuide) }
-                }
-            }
         }
         .disabled(isDemo)
         .task { if !isDemo { await model.refresh() } }

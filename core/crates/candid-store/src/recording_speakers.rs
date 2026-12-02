@@ -1,12 +1,12 @@
 //! One job per recording (`speech.recording`): after the recording stops, the whole recording is transcribed once
-//! in long windows, with speakers and voiceprints in the same model call (`mode=conversation`) or as text only on
-//! the small model (`mode=quick`). The result is one transcript for the recording; the capture's 30-second files
-//! stay an internal detail. Older recordings keep their per-file transcripts and earlier speaker results.
+//! by the speech engine the user chose (ADR-026): a built-in model run by the core (MOSS with speakers, SenseVoice
+//! or Qwen3-ASR as text only) or an external transcription API. The core windows long audio and stitches one
+//! transcript. Older recordings keep their per-file transcripts and earlier speaker results.
 use crate::{db::{text, RowExt}, *, speakers::segments_revision};
 use serde_json::{json, Value};
 fn bad(s: &str) -> TimelineError { TimelineError::InvalidInput(s.into()) }
 
-/// The single job kind for a recording's audio. Cost: by model (local voice service = heavy).
+/// The single job kind for a recording's audio. Cost: heavy (the built-in engine runs on this Mac).
 pub const RECORDING_JOB: &str = "speech.recording";
 /// Kinds of earlier versions: per-file transcription and a separate whole-recording speaker pass. Nothing queues
 /// them any more; queued ones are cancelled once (`retire_recording_jobs`) and the recording gets one new job.
@@ -65,16 +65,17 @@ impl TimelineStore {
     }
 
     fn recording_config(&self, input: &Value, mode: &str) -> Result<String> {
-        let version = sha256_hex(serde_json::to_vec(&json!([input["revision"],input["policy"],self.model_config()?]))?);
+        let version = sha256_hex(serde_json::to_vec(&json!([input["revision"],input["policy"],self.speech_settings()?]))?);
         Ok(format!("recording/1:{mode}:{version}"))
     }
 
     /// Queues the recording's one job. Idempotent: the same audio, mode, policy and model setup map to the same job.
     /// Any other unfinished job of the recording is superseded, so a recording never has two in flight.
-    pub fn enqueue_recording(&self, id: &str, mode: &str) -> Result<Value> {
-        if !["quick", "conversation"].contains(&mode) { return Err(bad("识别模式无效")); }
+    /// The mode follows the chosen engine: speakers only from a model that labels them.
+    pub fn enqueue_recording(&self, id: &str, _requested: &str) -> Result<Value> {
+        let mode = self.speech_mode()?;
         let input = self.recording_input(id)?;
-        let config = self.recording_config(&input, mode)?;
+        let config = self.recording_config(&input, &mode)?;
         self.db.execute("UPDATE jobs SET state='cancelled',lease_until_ms=NULL,error_code='superseded',updated_ms=? WHERE kind=? AND input_ref=? AND config_version<>? AND state IN ('queued','running')",
             &[crate::db::int(self.clock.now_ms()), text(RECORDING_JOB), text(id), text(&config)])?;
         self.job_command(&json!({"action":"enqueue","kind":RECORDING_JOB,"feature":"transcribe","input_ref":id,"config_version":config}))
@@ -91,14 +92,13 @@ impl TimelineStore {
         self.job_command(&json!({"action":"get","id":job["id"]}))
     }
 
-    /// The mode the recording was last transcribed in, else the automatic setting (conversation by default).
-    pub(crate) fn recording_mode(&self, id: &str) -> String {
-        let result = self.wf_get(&format!("{RESULT_KEY}:{id}")).unwrap_or(Value::Null);
-        if let Some(mode) = result["mode"].as_str().filter(|m| result["audio_revision"].is_string() && ["quick","conversation"].contains(m)) {
-            return mode.into();
-        }
-        self.wf_get("workflows.settings/1").ok().and_then(|s| s["mode"].as_str().map(str::to_string))
-            .filter(|m| ["quick","conversation"].contains(&m.as_str())).unwrap_or_else(|| "conversation".into())
+    /// The mode a new transcription runs in: the chosen engine decides (`conversation` only with speakers).
+    pub(crate) fn recording_mode(&self, _id: &str) -> String { self.speech_mode().unwrap_or_else(|_| "quick".into()) }
+
+    pub(crate) fn speech_mode(&self) -> Result<String> {
+        let s = self.speech_settings()?;
+        let speakers = s["use"] == "builtin" && crate::speech_settings::speech_model_speakers(s["model"].as_str().unwrap_or("")) == Some(true);
+        Ok(if speakers { "conversation" } else { "quick" }.into())
     }
 
     /// Earlier versions queued one job per 30-second file and a second whole-recording pass. Their queued jobs are
@@ -112,16 +112,12 @@ impl TimelineStore {
         Ok(before)
     }
 
-    /// The voice service for a recording: the diarization model for conversation, the ASR model for quick. Feature
-    /// controls are checked against whatever is assigned (a remote one waits for `allow_remote`); the job itself
-    /// runs only on a numeric-loopback service, since windows carry voiceprint references.
+    /// The engine for a recording. Feature controls are checked against it: an external API waits for
+    /// `allow_remote`, the built-in engine counts as a model on this Mac (heavy) for the power gate.
     fn recording_provider(&self, mode: &str, item: &Value) -> Result<(Value, Value)> {
-        let role = if mode == "quick" { "asr" } else { "diarization" };
-        let c = self.model_config()?;
-        let assignment = c["roles"].as_array().into_iter().flatten().find(|a| a["role"] == role && a["model"].is_object()).cloned().ok_or_else(|| bad("waiting_model"))?;
-        let assigned = c["providers"].as_array().into_iter().flatten().find(|p| p["provider_id"] == assignment["model"]["provider_id"] && p["enabled"] == true).cloned().ok_or_else(|| bad("waiting_model"))?;
-        self.feature_check("transcribe", item, Some(&assigned))?;
-        let provider = self.local_voice_provider(role).map_err(|_| bad("waiting_model"))?;
+        let (provider, assignment, engine_mode) = self.recording_engine()?;
+        if engine_mode != mode { return Err(bad("superseded")); }
+        self.feature_check("transcribe", item, Some(&provider))?;
         Ok((provider, assignment))
     }
 
@@ -130,7 +126,12 @@ impl TimelineStore {
         let mode = mode_of(job);
         let input = self.recording_input(id)?;
         let item = self.media_item(id)?;
-        let (p, assignment) = self.recording_provider(mode, &item)?;
+        // A worker outside the core hands back finished work: no engine of ours runs, only the usual checks apply.
+        let (p, assignment) = if job["outside"] == true {
+            self.feature_check("transcribe", &item, None)?;
+            (json!({"provider_id":"outside-worker","speech":"outside","base_url":"http://127.0.0.1:0","destination":"on_device"}),
+             json!({"model":{"provider_id":"outside-worker","model_id":"outside"}}))
+        } else { self.recording_provider(mode, &item)? };
         // Audio, policy or model setup changed since it was queued: a newer job covers the recording.
         if job["config_version"].as_str() != Some(self.recording_config(&input, mode)?.as_str()) { return Err(bad("superseded")); }
         if assignment["limits_json"]["daily_budget"].is_number() { return Err(bad("waiting_budget_cost_unknown")); }

@@ -10,6 +10,7 @@ pub mod people;
 pub mod items;
 pub mod day;
 mod today_glance;
+mod status_glance;
 pub(crate) mod core;
 pub mod dispatch;
 mod energy;

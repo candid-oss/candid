@@ -9,8 +9,10 @@
 |---|---|
 | 加一个数据来源，或做另一个平台的采集 | [连接器与入库协议](connectors.md)，然后[存储](storage.md) |
 | 让 AI 读到更多、更准的内容 | [整理层](curation.md)、[人物与条目](people-items.md) |
-| 加或改一个给 agent 用的工具 | [查询接口](query.md) |
+| 加或改一个给 agent 用的工具 | [语音](speech.md) | [en](speech.en.md) | 内置语音模型的下载与运行、外部转写服务、录音分窗与拼接、悬浮球语音输入 | 部分实现 |
+| [查询接口](query.md) |
 | 加一次模型调用，调预算或调度 | [模型调用](models.md) |
+| 改录音转写或语音输入 | [语音](speech.md) |
 | 加一个 AI 功能或技能 | [固定流程与 agent](workflows.md) |
 | 改表结构、存储占用、保留策略 | [存储](storage.md)、[数据模型](data-model.md) |
 | 做页面 | [界面规范](design-system.md) |
@@ -30,6 +32,7 @@
 | [整理层](curation.md) | [en](curation.en.md) | 原始记录怎样变成对话、消息、摘录、活动块、汇总；截图摘录；屏幕清洗；派生层的修订与纠正 | 部分实现 |
 | [人物与条目](people-items.md) | [en](people-items.en.md) | 别名与归并、候选、说话人标注；条目的抽取、合并、状态流转；备忘 | 部分实现 |
 | [模型调用](models.md) | [en](models.en.md) | 模型来源、角色、两条通道、用量记账、调用清单、调度、预算、重试、设置 | 部分实现 |
+| [资料库](library.md) | [en](library.en.md) | 资料页的录音卡与文件卡、转写状态、会议结论、录音详情 | 已实现；个别项未实现 |
 | [查询接口](query.md) | [en](query.en.md) | 共同规则、23 个工具、调用顺序、访问方式与鉴权、范围、审计、提案、本地通道清单 | 已实现；个别项未实现 |
 | [固定流程与 agent](workflows.md) | [en](workflows.en.md) | 功能取舍、固定流程框架、核心内自动与挂接的 Pi、技能与触发、承诺与提醒、「帮我写」 | 部分实现 |
 | [Pi 记忆运行](memory-runtime.md) | [en](memory-runtime.en.md) | Pi 运行、预算、发布、会前要点、拉取提示及协作说明 | 部分实现 |

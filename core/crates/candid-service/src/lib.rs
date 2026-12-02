@@ -40,4 +40,6 @@ mod scheduling;
 mod retention;
 
 pub mod voiceprints;
+/// The built-in speech engine: downloads, servers, recording windows, voice input (ADR-026).
+pub mod speech;
 

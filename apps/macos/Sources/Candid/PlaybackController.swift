@@ -1,7 +1,6 @@
 import AVFoundation
 import CandidLocalization
 import Combine
-import ConsoleCore
 
 @MainActor
 final class PlaybackController: NSObject, ObservableObject, AVAudioPlayerDelegate {
@@ -10,6 +9,8 @@ final class PlaybackController: NSObject, ObservableObject, AVAudioPlayerDelegat
     @Published private(set) var error: String?
     @Published private(set) var duration: TimeInterval = 0
     @Published private(set) var position: TimeInterval = 0
+    /// Playback speed (1×, 1.25×, 1.5×, 2×); kept across files of the same recording.
+    @Published private(set) var rate: Float = 1
     private struct Part: Decodable {
         let path: String
         let sampleStart: Int64
@@ -27,20 +28,13 @@ final class PlaybackController: NSObject, ObservableObject, AVAudioPlayerDelegat
     private var generation = UUID()
     private var ticker: Task<Void, Never>?
 
-    func toggle(asset: AudioAsset, service: any ConsoleService) async {
-        await toggle(id: asset.id) {
-            let data = try await service.media(assetID: asset.id)
-            return try AVAudioPlayer(data: data)
-        }
-    }
-
     func toggleFile(id: String, startAt: TimeInterval? = nil, url: () async throws -> URL) async {
         await toggle(id: id, startAt: startAt) {
             let file = try await url()
             if file.lastPathComponent.hasSuffix(".playlist.json") {
                 let decoder = JSONDecoder(); decoder.keyDecodingStrategy = .convertFromSnakeCase
                 let playlist = try decoder.decode(Playlist.self, from: Data(contentsOf: file))
-                guard playlist.format == "candid-playlist/1", !playlist.parts.isEmpty else { throw ConsoleError.rejected(L("录音分段无法读取")) }
+                guard playlist.format == "candid-playlist/1", !playlist.parts.isEmpty else { throw PlaybackError.unreadable(L("录音分段无法读取")) }
                 self.parts = playlist.parts
                 let time = startAt ?? 0
                 self.partIndex = self.parts.firstIndex(where: { time < $0.end }) ?? self.parts.count - 1
@@ -66,9 +60,9 @@ final class PlaybackController: NSObject, ObservableObject, AVAudioPlayerDelegat
         do {
             let player = try await load()
             guard generation == request, !Task.isCancelled else { return }
-            player.delegate = self; player.prepareToPlay()
+            player.delegate = self; player.enableRate = true; player.rate = rate; player.prepareToPlay()
             if let startAt { player.currentTime = max(0, min(startAt - offset, player.duration)) }
-            guard player.play() else { throw ConsoleError.rejected(L("系统无法播放该录音")) }
+            guard player.play() else { throw PlaybackError.unreadable(L("系统无法播放该录音")) }
             self.player = player; loadedID = id; duration = parts.last?.end ?? player.duration
             position = offset + player.currentTime
             loading = false; isPlaying = true; tick()
@@ -76,6 +70,11 @@ final class PlaybackController: NSObject, ObservableObject, AVAudioPlayerDelegat
             guard generation == request else { return }
             loading = false; self.error = error.localizedDescription
         }
+    }
+    func setRate(_ value: Float) {
+        rate = value
+        player?.enableRate = true
+        player?.rate = value
     }
     func seek(_ time: TimeInterval) {
         guard var player else { return }
@@ -86,7 +85,7 @@ final class PlaybackController: NSObject, ObservableObject, AVAudioPlayerDelegat
                 do {
                     let replacement = try AVAudioPlayer(contentsOf: URL(fileURLWithPath: parts[index].path))
                     player.stop(); partIndex = index; player = replacement; self.player = replacement
-                    replacement.delegate = self; replacement.prepareToPlay()
+                    replacement.delegate = self; replacement.enableRate = true; replacement.rate = rate; replacement.prepareToPlay()
                     if isPlaying { _ = replacement.play() }
                 } catch { self.error = error.localizedDescription; return }
             }
@@ -118,7 +117,7 @@ final class PlaybackController: NSObject, ObservableObject, AVAudioPlayerDelegat
                 do {
                     self.partIndex += 1
                     let next = try AVAudioPlayer(contentsOf: URL(fileURLWithPath: self.parts[self.partIndex].path))
-                    self.player = next; next.delegate = self; next.prepareToPlay()
+                    self.player = next; next.delegate = self; next.enableRate = true; next.rate = self.rate; next.prepareToPlay()
                     self.position = self.offset; self.isPlaying = next.play(); self.tick()
                     return
                 } catch { self.error = error.localizedDescription }
@@ -128,4 +127,9 @@ final class PlaybackController: NSObject, ObservableObject, AVAudioPlayerDelegat
             if !flag { error = L("音频播放未能完成") }
         }
     }
+}
+
+enum PlaybackError: LocalizedError {
+    case unreadable(String)
+    var errorDescription: String? { if case .unreadable(let text) = self { text } else { nil } }
 }

@@ -3,7 +3,6 @@ import CandidLocalization
 
 struct SettingsHomeView: View {
     @Bindable var session: DesktopSession
-    var deviceSettings: AnyView?
     var media: MediaWorkspaceStore?
     var initialRoute: String?
     @AppStorage("desktop.settings.tab") private var selection = "capture"
@@ -34,7 +33,7 @@ struct SettingsHomeView: View {
         case "ai-functions", "models", "recognition", "people", "skills", "model-pricing": "ai"
         case "permissions": "privacy"
         case "storage": "data"
-        case "components", "console", "health", "manual", "screen-processing", "runs", "usage", "ledger": "diagnostics"
+        case "components", "health", "manual", "screen-processing", "runs", "usage", "ledger": "diagnostics"
         default: (main + other).contains { $0.id == route } ? route : "capture"
         }
     }
@@ -110,7 +109,7 @@ struct SettingsHomeView: View {
         case "ai": AIFunctionSettingsView(isDemo: session.isDemo, route: route, recognition: session.recognition)
         case "privacy": PrivacySettingsPage(isDemo: session.isDemo, route: route)
         case "data": StorageSettings(session: session)
-        case "diagnostics": DiagnosticsSettingsPage(session: session, deviceSettings: deviceSettings, route: route)
+        case "diagnostics": DiagnosticsSettingsPage(session: session, route: route)
         case "about": AboutSettingsView()
         default: RecordSettingsPage(session: session, media: media, route: route)
         }

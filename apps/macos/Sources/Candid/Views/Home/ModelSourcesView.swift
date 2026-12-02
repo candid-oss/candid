@@ -174,8 +174,7 @@ private struct ProviderRow: View {
     private var missingKey: Bool { provider.destination == .cloud && !model.keyPresent.contains(provider.providerID) }
     /// The jobs this service currently does, which is what you want to know before touching it.
     private var uses: String? {
-        let names: [(String, String)] = [("vision", L("读截图")), ("summary", L("整理")), ("agent_chat", L("对话")),
-                                         ("asr", L("转写")), ("diarization", L("说话人"))]
+        let names: [(String, String)] = [("vision", L("读截图")), ("summary", L("整理")), ("agent_chat", L("对话"))]
         let used = names.filter { model.config.assignment($0.0)?.model?.providerID == provider.providerID }.map(\.1)
         return used.isEmpty ? nil : L("用于%@", used.joined(separator: L("、")))
     }

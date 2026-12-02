@@ -271,7 +271,7 @@ The local channel (`/local/…`, plus `/health` and `/v1/…`) is served only on
 | `/local/agents/query` | POST | Live-read AI sessions as the app (same as the `agent` tool) |
 | `/local/connectors` | GET / POST | Connector management (list, grant, update, revoke, sync, secrets, levels) |
 | `/local/power` | POST | Power reports, the Background Processing pace, status, and the gate and accounting for the platform layer's own background work (see [Models](models.en.md#power)) |
-| `/local/media` | POST | Media management commands (app) |
+| `/local/media` | POST | Media management commands (app); library cards in [Library](library.en.md) |
 | `/local/jobs` | POST | Job management commands (app) |
 | `/local/records` | POST | Record management; with a token only `action=query` is allowed |
 | `/local/models` | POST | Model setting commands |
@@ -281,6 +281,8 @@ The local channel (`/local/…`, plus `/health` and `/v1/…`) is served only on
 | `/local/compose` | POST | Generate a reply draft from the user's history |
 | `/local/automation` | POST | Skill and automation management commands |
 | `/local/screen` | POST | Screen-related commands |
+| `/local/speech` | POST | Built-in speech model status, download, cancel, delete and transcription-engine choice (see [Speech](speech.en.md#channel)) |
+| `/local/speech/transcribe` | POST | Floating-ball voice input: WAV in, text out; `?preview=1` for previews; 4 MB body limit |
 | `/local/voiceprints` | POST | Voiceprint management commands |
 | `/local/context` | POST | Read context and submit feedback as the app. Send a flat request with an `action` field. The app shares responses and audit with the external tools. An authorization header returns 403 `internal_only`. |
 | `/local/agenda` | POST | The "Today" column: decisions on pending proposals, commitment candidates, items and memos (see [Section 7](#proposals)) |

@@ -103,7 +103,7 @@ extension AIConversationClientTests {
         #expect(summary.summaryOnly == true)
         #expect(summary.text == "【合成】会议确定了样例交付日期。")
         #expect(summary.references == ["synthetic-meeting"])
-        let rendered = AIMarkdownView.styled(AIMarkdown.citations(summary.replyMarkdown) { _ in "合成会议" })
+        let rendered = AIMarkdown.inline(AIMarkdown.citations(summary.replyMarkdown) { _ in "合成会议" })
         #expect(String(rendered.characters).contains(summary.text))
         #expect(!String(rendered.characters).contains("[["))
         #expect(rendered.runs.compactMap(\.link).map(\.absoluteString) == ["candid-record://synthetic-meeting"])

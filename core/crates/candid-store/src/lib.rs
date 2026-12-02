@@ -23,8 +23,10 @@ pub mod retention;
 mod derived;
 mod speakers;
 pub mod recording_speakers;
+pub mod speech_settings;
 pub use recording_speakers::RECORDING_JOB;
 mod media_processing;
+mod media_library;
 pub use speakers::{MATCH_MARGIN, MATCH_THRESHOLD, MAYBE_BELOW};
 mod desktop;
 mod error;
@@ -83,23 +85,15 @@ pub mod testing {
     use serde_json::{json, Value};
 
     /// Test support: transcribes a stopped recording through its real `speech.recording` job, answering for the
-    /// voice service with `lines` (`start_seconds`, `end_seconds`, `text`, optional `speaker`, `match`,
-    /// `voice_ref`). Lines with speakers make a conversation result, otherwise a text-only (quick) one. The model
-    /// setup gets a numeric-loopback voice service for the role when it has none.
+    /// speech engine with `lines` (`start_seconds`, `end_seconds`, `text`, optional `speaker`, `match`,
+    /// `voice_ref`). Lines with speakers make a conversation result (built-in MOSS), otherwise a text-only one
+    /// (built-in SenseVoice). The chosen model is marked downloaded.
     pub fn transcribe_recording(store: &crate::TimelineStore, id: &str, lines: &[Value]) -> crate::Result<Value> {
         let conversation = lines.iter().any(|l| l["speaker"].is_string());
-        let (mode, role) = if conversation { ("conversation", "diarization") } else { ("quick", "asr") };
-        let mut config = store.model_config()?;
-        if store.local_voice_provider(role).is_err() {
-            let provider = json!({"provider_id":"test-voice","name":"SYNTHETIC voice","api":"other","base_url":"http://127.0.0.1:1/v1","destination":"on_device","enabled":true});
-            let providers = config["providers"].as_array_mut().unwrap();
-            if !providers.iter().any(|p| p["provider_id"] == "test-voice") { providers.push(provider); }
-            if let Some(models) = config["models"].as_array_mut() { models.push(json!({"provider_id":"test-voice","model_id":"SYNTHETIC-voice"})); }
-            let roles = config["roles"].as_array_mut().unwrap();
-            roles.retain(|r| r["role"] != role);
-            roles.push(json!({"role":role,"model":{"provider_id":"test-voice","model_id":"SYNTHETIC-voice"}}));
-            store.model_command(&json!({"action":"save","config":config}))?;
-        }
+        let (mode, model) = if conversation { ("conversation", "moss") } else { ("quick", "sensevoice") };
+        store.save_speech_settings(&json!({"use":"builtin","model":model}))?;
+        let mut installed = store.speech_installed()?;
+        if !installed.iter().any(|m| m == model) { installed.push(model.into()); store.set_speech_installed(&installed)?; }
         let job = store.rerun_recording(id, Some(mode))?;
         let claimed = store.job_command(&json!({"action":"claim","id":job["id"],"kind":crate::RECORDING_JOB,"owner":"SYNTHETIC","lease_ms":180000}))?;
         // A job this helper claimed before and whose reply was refused is still running: answer it again.

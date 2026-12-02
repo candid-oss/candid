@@ -9,7 +9,9 @@ fn recording_progress_shows_waiting_reason_and_cancel_rejects_late_results() {
     let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../../data/asr/sample-zh.wav");
     fx.store.media_command(&json!({"action":"import","id":id,"filename":"PUBLIC.wav","kind":"audio","source":"import","path":path})).unwrap();
-    fx.store.model_command(&json!({"action":"save","config":{"version":1,"providers":[{"provider_id":"test","name":"SYNTHETIC","api":"other","base_url":"http://127.0.0.1:1/v1","enabled":true,"destination":"on_device"}],"models":[{"provider_id":"test","model_id":"SYNTHETIC"}],"roles":[{"role":"asr","model":{"provider_id":"test","model_id":"SYNTHETIC"}}]}})).unwrap();
+    fx.store.model_command(&json!({"action":"save","config":{"version":1,"providers":[{"provider_id":"test","name":"SYNTHETIC","api":"other","base_url":"http://127.0.0.1:1/v1","enabled":true,"destination":"on_device"}],"models":[{"provider_id":"test","model_id":"SYNTHETIC"}],"roles":[]}})).unwrap();
+    fx.store.save_speech_settings(&json!({"use":"builtin","model":"sensevoice"})).unwrap();
+    fx.store.set_speech_installed(&["sensevoice".into()]).unwrap();
     let queued = fx
         .store
         .media_command(&json!({"action":"recognize","id":id}))

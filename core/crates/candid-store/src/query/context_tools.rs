@@ -11,6 +11,7 @@ use serde_json::{Map, Value};
 
 pub const READ_ACTIONS: &[&str] = &[
     "today",
+    "day_timeline",
     "now",
     "loops",
     "work_threads",
@@ -24,6 +25,7 @@ pub const READ_ACTIONS: &[&str] = &[
     "attention",
     "ledger",
     "coldstart",
+    "status_glance",
 ];
 pub const WRITE_ACTIONS: &[&str] = &[
     "note",

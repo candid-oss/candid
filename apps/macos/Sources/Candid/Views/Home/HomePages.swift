@@ -6,7 +6,7 @@ struct HomeNav: View {
     @Binding var page: HomePage
 
     var body: some View {
-        PillSwitcher(items: [(.today, L("今天")), (.review, L("回看")), (.aboutMe, L("关于我")), (.settings, L("设置"))],
+        PillSwitcher(items: [(.today, L("今天")), (.review, L("资料")), (.aboutMe, L("关于我")), (.settings, L("设置"))],
                      selection: $page)
     }
 }

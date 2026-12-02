@@ -30,6 +30,24 @@ private struct PrimaryActionStyle: ButtonStyle {
     }
 }
 
+/// The filled button at chip height, for the one action a list row exists for (「打开转写」 on a library card).
+struct SmallPrimaryButton: View {
+    let title: String
+    let action: () -> Void
+    @Environment(\.isEnabled) private var enabled
+    var body: some View {
+        Button(action: action) {
+            Text(title).typography(.caption, .semibold)
+                .foregroundStyle(enabled ? Palette.onAccent : Color.secondary)
+                .padding(.horizontal, 9).frame(height: ControlHeight.chip)
+                .background(enabled ? Palette.accent : Surface.fill.color, in: RoundedRectangle(cornerRadius: Radius.small))
+                .contentShape(RoundedRectangle(cornerRadius: Radius.small))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+    }
+}
+
 /// Text button that only shows a backing on hover: every secondary action.
 struct QuietButton: View {
     let title: String

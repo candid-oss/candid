@@ -3,7 +3,8 @@ import Foundation
 import CandidLocalization
 
 /// All methods run on one serial IO queue. Samples are PCM16 mono at the input
-/// device's fixed rate. Segment boundaries split buffers, never restart input.
+/// device's fixed rate. A recording is one part (`RecordingJournal.wholeRecording`); a boundary, reached only after
+/// a day or in older journals, splits buffers and never restarts input.
 ///
 /// `wav` parts are raw PCM sealed at each boundary. `aac` parts are fragmented MP4 written as the samples arrive:
 /// every second a fragment is finalized on disk, so a crash loses at most the last second and the rest is recovered
@@ -66,7 +67,9 @@ final class SegmentedRecordingWriter {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd HH-mm-ss"
-        var filename = (session.input == .systemAndMicrophone ? L("系统与麦克风录音 ") : L("Mac 录音 ")) + formatter.string(from: occurredAt) + L(" · 第%@段.wav", savedSegments + 1)
+        // A recording is one file; only a recording longer than a day gets numbered parts.
+        var filename = (session.input == .systemAndMicrophone ? L("系统与麦克风录音 ") : L("Mac 录音 ")) + formatter.string(from: occurredAt)
+            + (savedSegments == 0 ? ".wav" : L(" · 第%@段.wav", savedSegments + 1))
         if codec == .aac, filename.hasSuffix(".wav") { filename = String(filename.dropLast(4)) + ".m4a" }
         var segment = RecordingSegment(id: UUID(), recordingID: session.id, index: savedSegments,
                                        sampleStart: savedFrames, sampleRate: session.sampleRate,

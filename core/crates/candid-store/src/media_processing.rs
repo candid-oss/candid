@@ -126,6 +126,10 @@ impl TimelineStore {
             json!({"state":state,"kind":j["kind"],"reason":j["reason"],"stage":if j["kind"]=="workflow.speakers"{json!("speaker_grouping")}else{p["stage"].clone()},"created_ms":j["created_ms"],"updated_ms":p["updated_ms"].as_i64().unwrap_or(j["updated_ms"].as_i64().unwrap_or(0)),"elapsed_seconds":(self.clock.now_ms()-p["started_ms"].as_i64().unwrap_or(j["updated_ms"].as_i64().unwrap_or(self.clock.now_ms()))).max(0)/1000,"completed_seconds":completed,"total_seconds":total,"stage_seconds":(self.clock.now_ms()-p["updated_ms"].as_i64().unwrap_or(j["updated_ms"].as_i64().unwrap_or(self.clock.now_ms()))).max(0)/1000,"cancellation_supported":p["cancellation_supported"],"stop_confirmed":p["stop_confirmed"],"model_may_continue":j["state"]=="cancelled"&&j["attempts"].as_i64().unwrap_or(0)>0&&p["cancellation_supported"]!=true})
         };
         item["processing"] = chosen.map(&project).unwrap_or(Value::Null);
+        // What the user can do about a wait: without a downloaded speech model, the way to download one.
+        if item["processing"]["reason"] == "waiting_speech_model" && item["processing"]["state"] == "queued" {
+            item["processing"]["action"] = json!("download_speech_model");
+        }
         item["ai_processing"] = Value::Object(
             jobs.iter()
                 .filter(|j| j["kind"] == "workflow.title" || j["kind"] == "workflow.summary")

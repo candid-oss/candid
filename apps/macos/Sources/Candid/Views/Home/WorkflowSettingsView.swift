@@ -69,11 +69,12 @@ struct WorkflowSettingsView: View {
     private func featureRow(_ feature: WorkflowControlModel.Feature, policy: WorkflowControlModel.FeaturePolicy) -> some View {
         let id = feature.id
         let hasTrigger = WorkflowControlModel.Settings.automaticKey(for: id) != nil
-        let role = id == "transcribe" ? (model.settings.mode == "quick" ? "asr" : "diarization") : feature.role
+        let role = feature.role
         let detail = model.processingMode(id) == .automatic ? L(feature.trigger) : nil
         return VStack(alignment: .leading, spacing: 0) {
             SettingRow(title: L(feature.title), detail: detail) {
-                modelButton(role)
+                // Transcription uses the speech model chosen in the 语音 section, not a model role.
+                if id != "transcribe" { modelButton(role) }
                 if hasTrigger {
                     MenuChoice(options: WorkflowControlModel.ProcessingMode.allCases.map { ($0, $0.title) },
                                selection: processingModeBinding(id))
@@ -139,18 +140,6 @@ struct WorkflowSettingsView: View {
         let id = feature.id
         let sources = sourceOptions(id)
         return VStack(alignment: .leading, spacing: 0) {
-            if id == "transcribe" {
-                SettingRow(title: L("自动转写方式")) {
-                    MenuChoice(options: [("quick", L("快速转写")), ("conversation", L("多人分段"))],
-                               selection: Binding(get: { model.settings.mode }, set: { mode in Task { await model.setTranscriptionMode(mode) } }))
-                }
-                if model.settings.mode == "quick" {
-                    SettingRow(title: L("多人分段")) { modelButton("diarization") }
-                } else {
-                    SettingRow(title: L("快速转写")) { modelButton("asr") }
-                }
-                HairlineDivider()
-            }
             FoldRow(title: L("读取来源"), detail: policy.sources.contains("*") ? L("全部已授权") : L("已选 %@ 项", policy.sources.count)) {
                 if policy.sources.contains("*") || supportsWildcard(id) {
                     SwitchRow(title: L("全部已授权"), isOn: Binding(get: { policy.sources.contains("*") }, set: { all in

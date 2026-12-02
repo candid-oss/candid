@@ -37,6 +37,14 @@ public struct ContextRead<Response: Decodable & Sendable>: Encodable, Sendable {
         return request
     }
 
+    /// Every block of a local date as the timeline draws it: names, main lines and sentences, no references. App only.
+    public static func dayTimeline(_ date: String, cursor: String? = nil) -> Self where Response == ContextTimelinePage {
+        var request = Self(action: "day_timeline")
+        request.date = date
+        request.cursor = cursor
+        return request
+    }
+
     public static func workThread(_ id: String) -> Self where Response == ContextThread {
         var request = Self(action: "work_thread")
         request.id = id
@@ -90,6 +98,10 @@ public struct ContextRead<Response: Decodable & Sendable>: Encodable, Sendable {
 
 extension ContextRead where Response == ContextNow {
     public static var now: Self { Self(action: "now") }
+}
+
+extension ContextRead where Response == ContextStatusGlance {
+    public static var glance: Self { Self(action: "status_glance") }
 }
 
 extension ContextRead where Response == ContextColdStart {

@@ -129,6 +129,18 @@ pub(crate) fn block_label(spans: &[FocusSpan], titles: &[WindowTitle], start: i6
     Some((title, apps))
 }
 
+/// The `n` apps longest in front inside `[start, end)`: `{name, bundle}` (the bundle lets the App draw the icon).
+pub(crate) fn top_apps(spans: &[FocusSpan], start: i64, end: i64, n: usize) -> Vec<Value> {
+    app_seconds(spans.iter(), start, end)
+        .into_iter()
+        .take(n)
+        .map(|(name, _)| {
+            let bundle = spans.iter().find(|s| s.app == name).map(|s| s.bundle.clone()).filter(|b| b != "?");
+            json!({"name": name, "bundle": bundle})
+        })
+        .collect()
+}
+
 /// Seconds per app inside `[start, end)`, longest first.
 fn app_seconds<'a>(spans: impl Iterator<Item = &'a FocusSpan>, start: i64, end: i64) -> Vec<(String, i64)> {
     let mut seconds: BTreeMap<&str, i64> = BTreeMap::new();

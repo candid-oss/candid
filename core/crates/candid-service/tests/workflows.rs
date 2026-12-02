@@ -11,6 +11,10 @@ use std::{
 fn config(url: &str) -> Value {
     json!({"version":1,"providers":[{"provider_id":"voice","name":"SYNTHETIC route","api":"other","base_url":url,"enabled":true,"destination":"on_device"}],"models":[],"roles":[{"role":"asr","model":{"provider_id":"voice","model_id":"public-voice"}},{"role":"title","model":{"provider_id":"voice","model_id":"text"}}]})
 }
+/// Recordings go to the SYNTHETIC route's OpenAI-compatible transcription endpoint instead of a built-in model.
+fn use_external(socket: &std::path::Path) {
+    post(socket, "/local/speech", json!({"action":"select","use":"external","model":"sensevoice","external":{"provider_id":"voice","model_id":"public-voice"}}));
+}
 fn public_voice_url() -> String {
     std::env::var("CANDID_TEST_VOICE_URL").unwrap_or_else(|_| "http://127.0.0.1:8767/v1".into())
 }
@@ -92,7 +96,7 @@ fn malformed_provider_is_failed_without_hidden_retry() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
     let server = std::thread::spawn(move || {
-        for _ in 0..2 {
+        {
         let (mut stream, _) = listener.accept().unwrap();
         let mut bytes = Vec::new();
         let mut buf = [0; 4096];
@@ -117,12 +121,7 @@ fn malformed_provider_is_failed_without_hidden_retry() {
                 }
             }
         }
-        if bytes.starts_with(b"GET /v1/voiceprints ") {
-            let caps = br#"{"format":"candid-voiceprints/1","capabilities":["recording_windows","recording_windows_quick"],"people":[]}"#;
-            stream.write_all(format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", caps.len()).as_bytes()).unwrap();
-            stream.write_all(caps).unwrap();
-            continue;
-        }
+        assert!(bytes.starts_with(b"POST /v1/audio/transcriptions "), "{}", String::from_utf8_lossy(&bytes[..40.min(bytes.len())]));
         stream
             .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\nbad")
             .unwrap();
@@ -134,6 +133,7 @@ fn malformed_provider_is_failed_without_hidden_retry() {
         "/local/models",
         json!({"action":"save","config":config(&format!("http://{addr}/v1"))}),
     );
+    use_external(&socket);
     post(&socket, "/local/workflows", json!({"action":"settings","settings":{"version":1,"automatic":false,"titles":false,"summary":false}}));
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../data/asr/sample-zh.wav");
     if !path.exists() { eprintln!("SKIP: public sample {} not downloaded (see services/voice/README.md)", path.display()); return; }
@@ -145,7 +145,7 @@ fn malformed_provider_is_failed_without_hidden_retry() {
     );
     let jobs = wait(&socket, "speech.recording");
     assert_eq!(jobs["jobs"][0]["state"], "failed", "{jobs}");
-    assert!(jobs["jobs"][0]["error_code"].as_str().is_some_and(|c| c.contains("格式无效")), "{jobs}");
+    assert!(jobs["jobs"][0]["error_code"].as_str().is_some_and(|c| c == "bad_json"), "{jobs}");
     let usage = post(&socket, "/local/models", json!({"action":"usage"}));
     assert_eq!(usage["calls"].as_array().unwrap().len(), 1);
     server.join().unwrap();
@@ -199,15 +199,9 @@ fn recording_pipeline_preserves_repetitions_gaps_and_manual_edits() {
                     }
                 }
             }
-            let line=|a:f64,text:&str|json!({"start_seconds":a,"end_seconds":a+1.0,"text":text,"speaker":null,"label":null,"voice_ref":null,"match":null,"correction_key":null});
-            let body=if b.starts_with(b"GET /v1/voiceprints "){json!({"format":"candid-voiceprints/1","capabilities":["recording_windows","recording_windows_quick"],"people":[]})}
-                else if b.starts_with(b"POST /v1/voiceprints/window "){json!({"format":"speaker-window/1","mode":"quick","duration":10.0,"segments":[],"speakers":{}})}
-                else if b.starts_with(b"POST /v1/voiceprints/stitch "){
-                    let i=b.windows(4).position(|w|w==b"\r\n\r\n").unwrap();
-                    let request:Value=serde_json::from_slice(&b[i+4..]).unwrap();
-                    // Repeated words stay repeated, in both files of the recording.
-                    json!({"format":"recording-speakers/2","mode":"quick","revision":request["revision"],"segments":[line(0.0,"SYNTHETIC 重复话语"),line(1.0,"SYNTHETIC 重复话语"),line(6.5,"SYNTHETIC 重复话语"),line(7.5,"SYNTHETIC 重复话语")],
-                        "speakers":[],"speaker_count":0,"unresolved_segments":0,"dropped_segments":0,"voice_refs":[],"producer":{"model_id":"SYNTHETIC","model_revision":"1","processor_version":"recording-windows/1"}})}
+            let line=|a:f64,text:&str|json!({"start":a,"end":a+1.0,"text":text});
+            // Repeated words stay repeated, in both files of the recording (the second starts at 6.25 s).
+            let body=if b.starts_with(b"POST /v1/audio/transcriptions "){json!({"text":"SYNTHETIC 重复话语","segments":[line(0.0,"SYNTHETIC 重复话语"),line(1.0,"SYNTHETIC 重复话语"),line(6.5,"SYNTHETIC 重复话语"),line(7.5,"SYNTHETIC 重复话语")]})}
                 else{json!({"choices":[{"message":{"content":"SYNTHETIC 草稿"}}],"usage":{"prompt_tokens":100,"completion_tokens":10}})}.to_string();
             let _ = stream.write_all(
                 format!(
@@ -231,6 +225,7 @@ fn recording_pipeline_preserves_repetitions_gaps_and_manual_edits() {
         "/local/models",
         json!({"action":"save","config":c}),
     );
+    use_external(&socket);
     let recording = uuid_v4();
     for (index, start) in [(0, 0), (1, 100000)] {
         let id = uuid_v4();
@@ -292,8 +287,9 @@ fn recording_pipeline_preserves_repetitions_gaps_and_manual_edits() {
         json!({"action":"drafts","id":recording}),
     );
     assert_eq!(drafts["summary"]["text"], "SYNTHETIC 草稿");
+    // One transcription call (the 10 s recording is one piece), then the title and the summary.
     let usage = post(&socket, "/local/models", json!({"action":"usage"}));
-    assert_eq!(usage["calls"].as_array().unwrap().len(), 4);
+    assert_eq!(usage["calls"].as_array().unwrap().len(), 3);
     svc.stop();
     stop.store(true, Ordering::SeqCst);
     server.join().unwrap();

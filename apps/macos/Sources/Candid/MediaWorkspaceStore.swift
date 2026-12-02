@@ -7,9 +7,10 @@ import CryptoKit
 @MainActor @Observable
 final class MediaWorkspaceStore {
     var query = ""
-    var selectedRecordingID: UUID?
     var selectedID: UUID?
     private(set) var records: [MediaLibraryRecord] = []
+    /// The library list as the core words it, newest first (docs/specs/query.md#library).
+    private(set) var cards: [LibraryCard] = []
     private(set) var draft: MediaDraft?
     private(set) var connectionError: String?
     var error: String?
@@ -39,9 +40,9 @@ final class MediaWorkspaceStore {
     var callRecordingReminders: Bool = true { didSet { saveAudioPreferences() } }
     var autoStopCallRecording = true { didSet { saveAudioPreferences() } }
     private(set) var callRecordingTarget: CallAudioProcess?
-    /// Parts are written progressively (fragmented AAC), so their length only bounds one upload and one quick
-    /// transcription; ten minutes matches the whole-recording speaker windows. The user never sees parts.
-    var recordingSegmentSeconds = 600
+    /// One recording is one file: fragmented AAC flushed every second, so a crash loses at most a second and nothing
+    /// needs splitting. The core windows long audio for the model itself. Only a recording past a day starts a new part.
+    var recordingSegmentSeconds = RecordingJournal.wholeRecording
     private(set) var savedRecordingSegments = 0
     var recordingFinishing = false
     var recordingNotice: String?
@@ -64,7 +65,12 @@ final class MediaWorkspaceStore {
     init(profile: URL, demoRecords: [MediaLibraryRecord]? = nil) {
         self.profile = profile
         isDemo = demoRecords != nil
-        if let demoRecords { records = demoRecords; return }
+        if let demoRecords {
+            records = demoRecords
+            cards = demoRecords.map { LibraryCard(id: $0.id, kind: $0.kind == .audio ? "recording" : "image", title: $0.displayTitle, at: $0.displayedDate,
+                                                  durationSeconds: $0.durationSeconds, transcript: .init(state: $0.segments.isEmpty ? "idle" : "done", text: $0.segments.isEmpty ? L("还没转写") : L("已转写"))) }
+            return
+        }
         if let data = try? Data(contentsOf: profile.appendingPathComponent("audio-preferences.json")),
            let preferences = try? JSONDecoder().decode(AudioPreferences.self, from: data) {
             recordingInput = preferences.input; callRecordingReminders = preferences.reminders
@@ -171,10 +177,14 @@ final class MediaWorkspaceStore {
         let request = UUID()
         refreshID = request
         do {
-            let items = try await client().list(query: requestedQuery)
+            let client = try client()
+            async let library = client.library(query: requestedQuery)
+            async let list = client.list(query: requestedQuery)
+            let (shown, items) = try await (library, list)
             guard !Task.isCancelled, refreshID == request, query == requestedQuery else { return }
             records = items
-            if selected == nil { selectedID = items.first?.id }
+            cards = shown
+            if selected == nil { selectedID = shown.first?.id }
             connectionError = nil
         } catch {
             guard !Task.isCancelled, refreshID == request else { return }
@@ -278,6 +288,19 @@ final class MediaWorkspaceStore {
         catch { self.error = error.localizedDescription }
     }
 
+    func card(_ id: UUID?) -> LibraryCard? { cards.first { $0.id == id } }
+
+    /// 改名: the title is the one thing a user edits; notes are kept as they are.
+    func rename(_ record: MediaLibraryRecord, to title: String) async {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed != record.displayTitle else { return }
+        await edit(record, title: trimmed, notes: record.notes ?? "")
+        await refresh()
+    }
+
+    /// Transcribes with whatever speech engine is chosen in settings; speakers or not follow the engine.
+    func transcribe(_ id: UUID) async { await recognize(id, mode: .quick) }
+
     func recognize(_ id: UUID, mode: MediaLibraryRecord.Mode) async {
         guard !isDemo else { error = L("合成样例不能重新识别。"); return }
         guard !busy else { return }
@@ -296,20 +319,11 @@ final class MediaWorkspaceStore {
         catch { self.error = error.localizedDescription }
     }
 
-    /// 「现在处理」: every waiting job of this recording (and its parts) runs once, past the power gate only.
-    func runNow(_ record: MediaLibraryRecord) async {
+    /// 「现在转」: every waiting job of this recording runs once, past the power gate only.
+    func runNow(_ id: UUID) async {
         guard !isDemo, let channel = TimelineService.shared.channel else { return }
         do {
-            _ = try await channel.send("POST", "/local/jobs", body: JSONSerialization.data(withJSONObject: ["action": "run_now", "input_ref": record.id.uuidString.lowercased()])).checked()
-            await refresh()
-        } catch { self.error = error.localizedDescription }
-    }
-
-    func runAI(_ record: MediaLibraryRecord, step: String) async {
-        guard !isDemo, let channel = TimelineService.shared.channel else { return }
-        do {
-            try await AIRuntime.shared.syncCore()
-            _ = try await channel.send("POST", "/local/workflows", body: JSONSerialization.data(withJSONObject: ["action":"enqueue", "id":record.id.uuidString.lowercased(), "step":step])).checked()
+            _ = try await channel.send("POST", "/local/jobs", body: JSONSerialization.data(withJSONObject: ["action": "run_now", "input_ref": id.uuidString.lowercased()])).checked()
             await refresh()
         } catch { self.error = error.localizedDescription }
     }
