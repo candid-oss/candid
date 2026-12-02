@@ -308,6 +308,22 @@ impl TimelineStore {
         Ok(Some(ids.into_iter().collect()))
     }
 
+    /// Whether `client` may still read every event a block revision was cut from. Unlike
+    /// [`Self::context_block_event_ids`] this ignores whether the revision's reading was invalidated:
+    /// a block being recut keeps its events, and only their visibility decides whether what was
+    /// written from them may still be shown (docs/specs/memory-runtime.md).
+    pub(crate) fn context_block_events_readable(&self, id: &str, revision: i64, client_id: &str) -> Result<bool> {
+        let Some((ctx, false)) = self.load_client(client_id)? else {
+            return Ok(false);
+        };
+        let ids = self
+            .db
+            .query("SELECT DISTINCT event_id FROM block_evidence WHERE block_id=? AND rev=?", &[text(id), int(revision)], |r| r.text(0))?
+            .into_iter()
+            .collect::<BTreeSet<_>>();
+        Ok(!ids.is_empty() && self.context_may_read(&ctx, &ids)?)
+    }
+
     fn context_may_read(&self, ctx: &ClientContext, ids: &BTreeSet<String>) -> Result<bool> {
         let local = self.db.scalar(
             "SELECT COUNT(*) FROM clients WHERE client_id=? AND transport='internal'",

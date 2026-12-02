@@ -214,6 +214,27 @@ fn lifecycle_three_days_through_the_real_worker() {
     assert_eq!(stub.calls().len(), calls_before, "idle hour called the model");
     assert_eq!(store.lock().unwrap().statement_count(), statements_before, "an idle wake ran SQL: steps must check their in-memory write revisions first");
 
+    // 9. About me stays visible while a cited block is being re-read: a recut whose new reading is still pending
+    // does not hide the entries written from the old one (only the events' visibility decides).
+    let s = store.lock().unwrap();
+    let owner = s.internal_client("SYNTHETIC App", &ClientScope::unbounded()).unwrap();
+    let listed = |s: &TimelineStore| call(s, &owner, "about_me", json!({}))["items"].as_array().map_or(0, |a| a.len());
+    let entries_before = listed(&s);
+    assert!(entries_before >= 1, "About me lists the staged entries");
+    let recut = "WITH cited AS (SELECT DISTINCT b.block_id FROM memory_blocks m JOIN blocks b USING(block_id) WHERE m.kind='entry')";
+    s.raw_db().script(&format!("
+        CREATE TEMP TABLE synthetic_recut AS {recut} SELECT b.block_id,b.current_rev AS old_rev,b.last_rev AS old_last FROM blocks b WHERE b.block_id IN (SELECT block_id FROM cited) AND b.current_rev IS NOT NULL;
+        INSERT INTO block_revisions(block_id,rev,created_ms,input_key,draft_json,reading_json,model_key,invalidated)
+          SELECT r.block_id,t.old_last+1,r.created_ms,r.input_key||'-recut',NULL,NULL,NULL,1 FROM block_revisions r JOIN synthetic_recut t ON t.block_id=r.block_id AND t.old_rev=r.rev;
+        INSERT INTO block_evidence SELECT e.block_id,t.old_last+1,e.ord,e.event_id,e.object_kind,e.object_id FROM block_evidence e JOIN synthetic_recut t ON t.block_id=e.block_id AND t.old_rev=e.rev;
+        UPDATE blocks SET current_rev=last_rev+1,last_rev=last_rev+1 WHERE block_id IN (SELECT block_id FROM synthetic_recut);")).unwrap();
+    assert_eq!(listed(&s), entries_before, "entries stay while their blocks are re-read");
+    s.raw_db().script("
+        UPDATE blocks SET current_rev=(SELECT old_rev FROM synthetic_recut t WHERE t.block_id=blocks.block_id),last_rev=(SELECT old_last FROM synthetic_recut t WHERE t.block_id=blocks.block_id) WHERE block_id IN (SELECT block_id FROM synthetic_recut);
+        DELETE FROM block_revisions WHERE (block_id,rev) IN (SELECT block_id,old_last+1 FROM synthetic_recut);
+        DROP TABLE synthetic_recut;").unwrap();
+    drop(s);
+
     stub.stop();
     let _ = std::fs::remove_dir_all(&root);
     snaps.finish();

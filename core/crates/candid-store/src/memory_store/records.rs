@@ -203,11 +203,12 @@ impl TimelineStore {
         }
         // A block that was recut after the entry was written (its readings changed, its events did not)
         // is checked at its current revision: the cited events were already checked above, and a first run
-        // keeps recutting blocks while it reads the screenshots.
+        // keeps recutting blocks while it reads the screenshots. A current revision whose reading is invalidated
+        // (being re-read) still counts: only its events' visibility matters here, or About me blanks mid-run.
         for block in self.memory_revision_blocks(kind, id, rev)? {
             let current = self.db.first("SELECT current_rev FROM blocks WHERE block_id=?", &[text(&block.id)], |r| r.int(0))?;
             let Some(current) = current else { return Ok(None) };
-            if self.context_block_event_ids(&block.id, current, client)?.is_none() {
+            if !self.context_block_events_readable(&block.id, current, client)? {
                 return Ok(None);
             }
         }
