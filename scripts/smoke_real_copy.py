@@ -247,7 +247,7 @@ def context_status(qa: Path, timeout: float) -> dict | None:
                     v = None
                 if v and v.get("qa_source") == "core":
                     # 只留状态与计数。
-                    return {k: v.get(k) for k in ("page", "qa_source", "recording", "model_configured", "blocks", "entries", "prompts_available")}
+                    return {k: v.get(k) for k in ("page", "qa_source", "recording", "model_configured", "blocks", "entries", "prompts_available", "events", "load_error")}
             time.sleep(0.2)
     return None
 

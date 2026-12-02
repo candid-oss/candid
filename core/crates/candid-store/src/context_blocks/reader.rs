@@ -10,6 +10,8 @@ use serde_json::{json, Value};
 
 pub(crate) const JOB_KIND: &str = "context.read";
 const FEATURE: &str = "screen-episodes";
+/// Longest block name the timeline shows whole (docs/plans/release-recovery.md#timeline-sizes).
+pub(crate) const TITLE_CHARS: usize = 12;
 const PROMPT: &str = include_str!("../../../../prompts/read-block.md");
 // Byte count bounds the request even for text poorly served by the model tokenizer. Chinese text is three bytes
 // a character, so this is about 5,000 characters: enough for a sample across an hour-long block.
@@ -524,8 +526,12 @@ fn resolve_reading(
         v.truncate(32);
         v
     };
+    // A name for the block as one line on the timeline: kept only when short enough to show whole and there is a
+    // main line it names (docs/specs/curation.md#context-block-rules).
+    let title = text_of(obj.get("title"))
+        .filter(|t| t.chars().count() <= TITLE_CHARS && main.is_some());
     Ok(json!({
-        "main": main, "steps": take(steps), "links": take(links), "outputs": take(outputs), "side": take(side),
+        "title": title, "main": main, "steps": take(steps), "links": take(links), "outputs": take(outputs), "side": take(side),
         "pending": take(pending), "new": [], // new objects require core-issued candidates
         "uncited": draft.members.len() - cited.len(),
     }))

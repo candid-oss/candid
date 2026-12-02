@@ -335,6 +335,20 @@ fn busy_day_fits_today_and_point_gaps_stay_on_their_day() {
     let named = day["activity_blocks"]["items"].as_array().unwrap().iter()
         .filter(|b| b["main"].is_null()).filter_map(|b| b["label"].as_str()).collect::<Vec<_>>();
     assert!(!named.is_empty() && named.iter().all(|l| l.starts_with("SYNTHETIC app") && l.contains(" · SYNTHETIC window")), "{named:?}");
+    // The timeline reads the whole day at once: every block, compact (no references), each named after its window.
+    let roomy = s
+        .internal_client("SYNTHETIC timeline", &ClientScope { max_result_bytes: 64_000, ..ClientScope::unbounded() })
+        .unwrap();
+    let timeline = s
+        .context_delivery(&context_tools::ContextRequest::from_local(json!({"action":"day_timeline","date":date.to_string()})).unwrap(), &roomy, &[])
+        .expect("the timeline read fits a busy day");
+    let rows = timeline["items"].as_array().unwrap();
+    assert_eq!(rows.len(), all, "all blocks in one page");
+    assert!(timeline["next_cursor"].is_null());
+    assert!(serde_json::to_vec(&timeline).unwrap().len() <= 64_000);
+    assert!(rows.iter().all(|b| b.get("refs").is_none() && b["read"] == false && b["title"].is_null()), "{:?}", rows[0]);
+    assert!(rows.iter().all(|b| b["label"].as_str().is_some_and(|l| l.starts_with("SYNTHETIC app"))), "{:?}", rows[0]);
+    assert!(timeline["organized_until"].is_null(), "nothing has been read yet");
     let narrow = s
         .internal_client("SYNTHETIC narrow", &ClientScope { sources: vec![desktop.clone()], ..ClientScope::unbounded() })
         .unwrap();

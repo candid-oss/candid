@@ -86,8 +86,14 @@ struct AgendaItem: Decodable, Identifiable, Equatable, Sendable {
     var isEvent: Bool { kind == "event" }
     /// 「张三 · 周六下午三点」 style second line: who, when (their words), where it was said.
     var origin: String {
-        [person?.name ?? conversation?.title, when_text ?? AgendaDate.parse(start).map { AITodayColumn.dayTime($0) }, owner == "other" ? L("等对方") : nil]
-            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+        let when: String? = when_text ?? AgendaDate.parse(start).map(Self.dayTime)
+        let parts: [String?] = [person?.name ?? conversation?.title, when, owner == "other" ? L("等对方") : nil]
+        return parts.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    nonisolated static func dayTime(_ date: Date) -> String {
+        let f = DateFormatter(); f.locale = Locale(identifier: "zh_CN"); f.dateFormat = L("M月d日 HH:mm")
+        return f.string(from: date)
     }
 }
 

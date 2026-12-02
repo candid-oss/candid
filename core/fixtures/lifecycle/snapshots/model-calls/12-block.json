@@ -9,7 +9,8 @@
     "outputs": [],
     "pending": [],
     "side": [],
-    "steps": []
+    "steps": [],
+    "title": null
   },
   "response_format": "json_object",
   "step": "block",

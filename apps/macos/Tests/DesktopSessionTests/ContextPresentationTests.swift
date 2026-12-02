@@ -150,37 +150,6 @@ import Testing
         #expect(result.value == "second")
     }
 
-    /// A block without a reading names its end, sources, length and record count instead of "processing".
-    @Test func todayRowsAreReadableAndRunsOfOneWindowMerge() throws {
-        let decoder = JSONDecoder()
-        decoder.keyDecodingStrategy = .convertFromSnakeCase
-        func block(_ id: String, _ start: Int64, main: String? = nil, label: String? = nil, app: String = "SYNTHETIC App") throws -> ContextBlock {
-            let fields: [String: Any?] = ["id": id, "start": start, "end": start + 60_000, "main": main, "label": label,
-                                          "refs": [], "sources": ["screen"], "ref_count": 4,
-                                          "apps": [["name": app, "seconds": 60]]]
-            let data = try JSONSerialization.data(withJSONObject: fields.mapValues { $0 ?? NSNull() })
-            return try decoder.decode(ContextBlock.self, from: data)
-        }
-        let rows = ContextTodayView.blockRows([
-            try block("a", 0, label: "SYNTHETIC App · build"),
-            try block("b", 60_000, label: "SYNTHETIC App · build"),
-            try block("c", 120_000, main: "SYNTHETIC reviewed the settings page"),
-        ])
-        #expect(rows.map(\.title) == ["SYNTHETIC reviewed the settings page", "SYNTHETIC App · build"], "newest first, one-minute runs merged")
-        #expect(rows[1].apps.first?.seconds == 120)
-        for row in rows { #expect(!row.title.contains("条记录") && !row.title.contains("records")) }
-        #expect(ContextTodayView.appLine(rows[1].apps)?.contains(TimeInterval(120).spokenDuration) == true)
-    }
-
-    @Test func heroLineSaysTheDayInOneSentence() throws {
-        let decoder = JSONDecoder()
-        decoder.keyDecodingStrategy = .convertFromSnakeCase
-        let glance = try decoder.decode(ContextGlance.self, from: Data(#"{"screen_seconds":22320,"apps":[{"name":"Ghostty","seconds":9600},{"name":"Chrome","seconds":5700}],"prompts":38,"mails":12}"#.utf8))
-        let line = try #require(ContextTodayView.heroLine(glance, isToday: true, recording: true, waiting: 3))
-        #expect(line.contains("Ghostty") && line.contains("Chrome") && line.contains(TimeInterval(22320).spokenDuration))
-        #expect(ContextTodayView.heroLine(nil, isToday: false, recording: true, waiting: 0) == nil)
-    }
-
     @Test func aFailedRefreshKeepsWhatIsOnScreen() async throws {
         let result = ContextLoad<String>()
         #expect(await result.load { "shown" })

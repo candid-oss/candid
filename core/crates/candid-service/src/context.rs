@@ -108,6 +108,7 @@ pub(crate) fn handle(core: &Core, request: &HttpRequest) -> HttpResponse {
     if matches!(
         action,
         "today"
+            | "day_timeline"
             | "now"
             | "loops"
             | "attention"

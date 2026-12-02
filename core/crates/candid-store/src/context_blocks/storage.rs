@@ -342,6 +342,23 @@ impl TimelineStore {
         })
     }
 
+    /// The day's blocks as the timeline draws them (docs/specs/query.md#local-channel): times, the block's name and
+    /// main line, its steps, outputs, pending and side topics as plain sentences, and no references (evidence is
+    /// opened through `day_blocks` or `context_reference`). `extra` adds App-side fields such as the window label.
+    pub(crate) fn day_blocks_timeline_within(
+        &self,
+        req: &DayBlocksRequest,
+        client_id: &str,
+        bytes: i64,
+        extra: impl Fn(&mut Value),
+    ) -> Result<Value> {
+        self.read_day_blocks(req, client_id, "items", Some(bytes), |block| {
+            let mut view = timeline_projection(block);
+            extra(&mut view);
+            Ok(view)
+        })
+    }
+
     fn read_day_blocks(
         &self,
         req: &DayBlocksRequest,
@@ -443,6 +460,7 @@ fn projection(block: &StoredBlock) -> Value {
         "main": null, "steps": [], "links": [], "outputs": [], "side": [],
         "pending": [], "new": [], "uncited": d.members.len(),
     }));
+    view["title"] = json!(block.reading.as_ref().and_then(block_title));
     view["id"] = json!(d.id);
     view["revision"] = json!(block.rev);
     view["start"] = json!(d.time.start_ms);
@@ -453,6 +471,71 @@ fn projection(block: &StoredBlock) -> Value {
     view["threads"] = json!([]);
     view["status"] = json!("draft");
     view
+}
+
+/// One timeline row: no references, only the sentences a person reads.
+fn timeline_projection(block: &StoredBlock) -> Value {
+    let d = &block.draft;
+    let reading = block.reading.as_ref();
+    let field = |key: &str| reading.and_then(|r| r[key].as_array()).cloned().unwrap_or_default();
+    let statements = |key: &str| field(key).iter().filter_map(|row| row["statement"].as_str().map(str::to_string)).collect::<Vec<_>>();
+    let main = reading.and_then(|r| r["main"]["statement"].as_str());
+    json!({
+        "id": d.id,
+        "revision": block.rev,
+        "start": d.time.start_ms,
+        "end": d.time.end_ms,
+        "sources": d.sources,
+        "read": main.is_some(),
+        "title": reading.and_then(block_title),
+        "main": main,
+        "steps": statements("steps"),
+        "outputs": field("outputs").iter().filter_map(|row| Some(json!({"kind": row["kind"].as_str()?, "statement": row["statement"].as_str()?}))).collect::<Vec<_>>(),
+        "pending": statements("pending"),
+        "side": field("side").iter().filter_map(|row| Some(json!({"topic": row["topic"].as_str()?, "count": row["count"].as_i64().unwrap_or(1)}))).collect::<Vec<_>>(),
+    })
+}
+
+/// The block's name: the reading's own title, or for a reading made before titles existed, the first sentence of
+/// its main line when it is short enough, else its first clause, else its first characters.
+pub(crate) fn block_title(reading: &Value) -> Option<String> {
+    use super::reader::TITLE_CHARS;
+    if let Some(title) = reading["title"].as_str().map(str::trim).filter(|t| !t.is_empty()) {
+        return Some(title.to_string());
+    }
+    let main = reading["main"]["statement"].as_str()?.trim();
+    let sentence = main.split(['。', '！', '？', '；', '!', '?', ';', '\n']).next()?.trim();
+    // 「在 ChatGPT 中推进……」: where it happened is the lane's app icons; the name is what was done.
+    let sentence = strip_place(sentence);
+    let fits = |s: &str| (2..=TITLE_CHARS).contains(&s.chars().count());
+    if fits(sentence) {
+        return Some(sentence.to_string());
+    }
+    let clause = sentence.split(['，', ',', '：', ':', '并']).next().map(str::trim).unwrap_or(sentence);
+    if fits(clause) {
+        return Some(clause.to_string());
+    }
+    // Too long: cut at the last space inside the limit, so a word is not split; else mark the cut.
+    let head: String = clause.chars().take(TITLE_CHARS).collect();
+    if clause.chars().nth(TITLE_CHARS) == Some(' ') {
+        return Some(head.trim_end().to_string());
+    }
+    match head.rfind(' ').map(|i| head[..i].trim_end()) {
+        Some(words) if words.chars().count() >= 4 => Some(words.to_string()),
+        _ => (!clause.is_empty()).then(|| clause.chars().take(TITLE_CHARS - 1).collect::<String>() + "…"),
+    }
+}
+
+/// Drops a leading 「在 X 中/里/上」 (X at most 16 characters) when something follows it.
+fn strip_place(sentence: &str) -> &str {
+    let Some(rest) = sentence.strip_prefix('在') else { return sentence };
+    for (i, c) in rest.char_indices().take(18) {
+        if matches!(c, '中' | '里' | '上') && i > 0 {
+            let tail = rest[i + c.len_utf8()..].trim_start();
+            if tail.chars().count() >= 2 { return tail; }
+        }
+    }
+    sentence
 }
 
 impl TimelineStore {
@@ -540,6 +623,20 @@ pub(crate) fn public_references(value: &mut Value, numbered_revisions: &BTreeMap
 #[cfg(test)]
 mod wire_reference_tests {
     use super::*;
+
+    #[test]
+    fn block_title_prefers_the_reading_then_the_main_lines_first_words() {
+        let main = |text: &str| json!({"title": null, "main": {"statement": text, "refs": []}});
+        assert_eq!(block_title(&json!({"title": "设计评审", "main": {"statement": "评审通过横向方案。"}})).as_deref(), Some("设计评审"));
+        assert_eq!(block_title(&main("排查今天页加载失败。找到原因：结果超过上限。")).as_deref(), Some("排查今天页加载失败"));
+        assert_eq!(block_title(&main("和设计组定首页方向，决定保留横向时间线")).as_deref(), Some("和设计组定首页方向"));
+        assert_eq!(block_title(&main("在 ChatGPT 中推进 respec-v2 M 卡片工作")).as_deref(), Some("推进 respec-v2"));
+        assert_eq!(block_title(&main("在 ChatGPT 中优化 voxt 悬浮球 UI 并讨论后端技术栈")).as_deref(), Some("优化 voxt 悬浮球"));
+        assert_eq!(block_title(&main("在 Claude 中讨论 TCAD 论文实验优化与收尾")).as_deref(), Some("讨论 TCAD"));
+        assert!(block_title(&main("在 ChatGPT 里讨论 kernel 计时方案的细节")).unwrap().chars().count() <= TITLE_CHARS_FOR_TEST);
+        assert!(block_title(&json!({"title": null, "main": null})).is_none());
+    }
+    const TITLE_CHARS_FOR_TEST: usize = super::super::reader::TITLE_CHARS;
 
     #[test]
     fn wire_reference_preserves_numeric_versions_and_opaque_fingerprints() {
