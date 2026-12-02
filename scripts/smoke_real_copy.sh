@@ -118,6 +118,10 @@ for item in blobs media memory store.json; do
   [[ -e "$SOURCE/$item" ]] && cp -c -R "$SOURCE/$item" "$ROOT/"
 done
 COPY_SECONDS=$((SECONDS - t0))
+# The copy must never reach back into the real library: finished legacy media migrations record the real Hub's
+# absolute path, and the core takes a write lock on that Hub's media database at start. Drop those records in the
+# copy only (its media are already native), so the copy core touches nothing outside $ROOT.
+sqlite3 "$ROOT/timeline.sqlite" "DELETE FROM media_migrations; DELETE FROM store_meta WHERE key='media.migration.pending';"
 
 # ---- 2. 主链计数（副本，起核心之前） ----
 python3 "$HELPER" counts --db "$ROOT/timeline.sqlite" --date "$TODAY" --out "$OUT/counts.json"
