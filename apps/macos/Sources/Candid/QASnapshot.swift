@@ -3,7 +3,7 @@ import Foundation
 
 /// QA only, enabled by `--qa-snapshot-dir DIR`. Views handle navigation such as `page today`, `page review`,
 /// `page about-me`, `page review-media`, and `settings data`. The `shot NAME`, `ballshot NAME`, and
-/// `menushot NAME` commands render app-owned views to DIR/NAME.png without screen recording permission.
+/// `menushot NAME` (and `callshot NAME`, the call-recording prompt) commands render app-owned views to DIR/NAME.png without screen recording permission.
 /// Mock launches can resize the main window and send it Tab or Return for focus checks.
 @MainActor enum QASnapshot {
     static let command = Notification.Name("Candid.qaCommand")
@@ -35,12 +35,14 @@ import Foundation
             defer { handlingRequest = false }
             for line in text.split(separator: "\n").map({ $0.trimmingCharacters(in: .whitespaces) }) where !line.isEmpty {
                 let parts = line.split(separator: " ", maxSplits: 1)
-                if parts.count == 2, ["shot", "ballshot", "menushot"].contains(parts[0]) {
+                if parts.count == 2, ["shot", "ballshot", "menushot", "callshot"].contains(parts[0]) {
                     let name = parts[1].replacingOccurrences(of: "/", with: "_")
                     let output = directory.appendingPathComponent(name + ".png")
                     switch parts[0] {
                     case "ballshot": FloatingControl.shared.snapshot(to: output)
                     case "menushot": statusItem?.snapshot(to: output)
+                    // The call-recording prompt as CallRecordingReminder shows it, with a placeholder app name.
+                    case "callshot": statusItem?.callPromptSnapshot(to: output)
                     default: write(output)
                     }
                 } else {

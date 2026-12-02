@@ -13,6 +13,7 @@
 | [memory-systems-survey.md](memory-systems-survey.md) | 2026-12-01 | 开源记忆系统与个人 agent 怎么组织、更新、检索记忆？哪些能直接用？Candid 多出哪些难点？ | 作为[重定规格总规划](../plans/respec-v2.md)记忆一块的输入；尚无规格采用 |
 | [understanding-references.md](understanding-references.md) | 2026-12-01 | 认识一个人该关注什么、以什么为单位、怎样呈现？现有 agent 记忆系统怎么做？ | 草稿采用：[认识框架](../understanding.md)，待主人确认 |
 | [voice-and-platform-survey.md](voice-and-platform-survey.md) | 2026-12-02 | Voxt、VoxtMini、opencode 怎么跨平台、怎么在本机下载和运行语音模型、开发文档怎么组织？要不要引入 Python？ | 未采用：产品自带模型下载与推理需主人决定是否修改 [ADR-024](../decisions/024-rust-core.md) |
+| [ux-audit-2026-12.md](ux-audit-2026-12.md) | 2026-12-02 | 在真实资料库副本上，每个界面第一眼给人看什么、差在哪、原因在代码还是数据？ | 未采用：作为[体验重整](../plans/experience-reset.md)样张与界面落地的输入 |
 | [memory-and-persona.md](memory-and-persona.md) | ≤2026-11-18 | 记忆与人格画像、「你关心什么」、主动打扰怎么做？ | 未采用：只列议题；由[认识框架](../understanding.md)接续 |
 | [data-layer-lab.md](../plans/data-layer-lab.md) | 2026-11-25 | 在真实数据副本上，数据层各来源现在走到哪一步？截图读取选什么读法和模型？ | 仍在进行，文件暂留在 `plans/`，完成后再迁入本目录 |
 
