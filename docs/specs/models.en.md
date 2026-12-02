@@ -25,7 +25,7 @@ This document defines how the core calls models: model providers and roles, acco
 
 ### 1.2 Two lanes
 
-Model calls in the core run on two lanes. They do not wait for each other (`Lane` in `core/crates/candid-service/src/workflows.rs`). The interactive lane runs one call at a time. On the background lane, jobs whose model is on this Mac (a loopback address) and recordings run one at a time; jobs whose model is remote each get a thread, at most 4 at once (`REMOTE_PARALLEL`), because they spend no power on this Mac. Jobs whose results append in order do not run side by side: screenshot excerpts of one window, item extraction of one conversation, one at a time.
+Model calls in the core run on two lanes. They do not wait for each other (`Lane` in `core/crates/candid-service/src/workflows.rs`). The interactive lane runs one call at a time. On the background lane, jobs whose model is on this Mac (a loopback address) and recordings run one at a time; jobs whose model is remote each get a thread, at most 4 at once (`REMOTE_PARALLEL`), because they spend no power on this Mac; trials on a copy of a library (smoke runs, `candid-lab`, cold-start trials) raise it with the environment variable `CANDID_REMOTE_PARALLEL` (1 to 32), which the app does not set. Jobs whose results append in order do not run side by side: screenshot excerpts of one window, item extraction of one conversation, one at a time.
 
 | Lane | Who uses it | Features |
 |---|---|---|

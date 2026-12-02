@@ -373,12 +373,24 @@ pub(crate) fn run_queue(store: &SharedStore, on_start: &dyn Fn()) -> QueueOutcom
 pub const REMOTE_PARALLEL: usize = 4;
 static REMOTE_IN_FLIGHT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
+/// The remote limit in effect: `REMOTE_PARALLEL`, unless `CANDID_REMOTE_PARALLEL` (1–32) raises or lowers it. Runs on
+/// copies of a library (smoke runs, candid-lab, cold-start trials) set it so a trial against a cloud model does not
+/// queue for hours; the app does not set it.
+pub fn remote_parallel() -> usize {
+    static LIMIT: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *LIMIT.get_or_init(|| {
+        std::env::var("CANDID_REMOTE_PARALLEL").ok().and_then(|v| v.trim().parse().ok())
+            .map_or(REMOTE_PARALLEL, |n: usize| n.clamp(1, 32))
+    })
+}
+
 pub(crate) struct RemoteSlot;
 impl RemoteSlot {
     pub(crate) fn acquire() -> Option<Self> {
         use std::sync::atomic::Ordering::SeqCst;
+        let limit = remote_parallel();
         REMOTE_IN_FLIGHT.fetch_update(SeqCst, SeqCst, |running| {
-            (running < REMOTE_PARALLEL).then_some(running + 1)
+            (running < limit).then_some(running + 1)
         }).ok().map(|_| Self)
     }
 }

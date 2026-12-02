@@ -142,7 +142,7 @@ fi
 
 echo "smoke: 起副本核心"
 t0=$SECONDS
-nice -n 10 "$CORE" serve --root "$ROOT" --run-dir "$CANDID_RUN_DIR" --socket "$SOCK" --power battery \
+CANDID_REMOTE_PARALLEL="${CANDID_REMOTE_PARALLEL:-16}" nice -n 10 "$CORE" serve --root "$ROOT" --run-dir "$CANDID_RUN_DIR" --socket "$SOCK" --power battery \
   >"$CANDID_RUN_DIR/core.out" 2>"$CANDID_RUN_DIR/core.log" &
 CORE_PID=$!
 if ! python3 "$HELPER" health --socket "$SOCK" --wait 300 >/dev/null; then
