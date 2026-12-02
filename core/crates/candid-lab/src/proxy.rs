@@ -24,6 +24,9 @@ pub struct Proxy {
     pub log: Arc<Mutex<std::fs::File>>,
     /// Where requests that missed the cache in offline mode are written, to see why a replay diverged.
     pub misses: Option<PathBuf>,
+    /// Upstream named in the cache key (defaults to `upstream`): replies cached from one service can be replayed
+    /// while misses go to another, e.g. cached cloud screenshot readings with everything new on a local model.
+    pub cache_as: Option<String>,
 }
 
 /// Sorted keys, so the cache key does not depend on map order.
@@ -126,7 +129,7 @@ impl Proxy {
         if let Some(extra) = self.model_request.get(&model) {
             merge(&mut body, extra);
         }
-        let key = candid_store::sha256_hex(format!("{}\n{}", self.upstream, canonical(&body)).as_bytes());
+        let key = candid_store::sha256_hex(format!("{}\n{}", self.cache_as.as_deref().unwrap_or(&self.upstream), canonical(&body)).as_bytes());
         let file = self.cache.join(&key[..2]).join(format!("{key}.json"));
         let system = body["messages"][0]["content"].as_str().map(|s| candid_store::sha256_hex(s.as_bytes())[..12].to_string());
         let started = Instant::now();

@@ -107,12 +107,15 @@ impl TimelineStore {
                     WHEN 'screen.excerpt' THEN COALESCE(e.start_ms,e.ingested_ms)
                     WHEN 'screen.summarize' THEN (SELECT end_ms FROM episodes WHERE episode_id=j.input_ref ORDER BY rev DESC LIMIT 1)
                     WHEN 'items.extract' THEN (SELECT last_ms FROM conversations WHERE conversation_id=j.input_ref)
+                    WHEN 'context.read' THEN (SELECT end_ms FROM blocks WHERE block_id=j.input_ref)
                     ELSE COALESCE((SELECT COALESCE(end_ms,start_ms) FROM events WHERE event_id=j.input_ref),
                        (SELECT COALESCE(end_ms,start_ms) FROM events WHERE source_key='media:'||j.input_ref
                         AND kind IN ('audio.recording','image.capture') ORDER BY ingest_seq LIMIT 1))
                   END,created_ms),
                 CASE WHEN e.event_id IS NOT NULL THEN COALESCE(e.app_name,'')||char(1)||COALESCE(e.title,'') END,
-                COALESCE(e.start_ms,e.ingested_ms,j.created_ms)
+                -- Blocks queued in one scan are read in time order, not in the order of their random job ids.
+                CASE WHEN j.kind='context.read' THEN COALESCE((SELECT start_ms FROM blocks WHERE block_id=j.input_ref),j.created_ms)
+                     ELSE COALESCE(e.start_ms,e.ingested_ms,j.created_ms) END
              FROM jobs j INDEXED BY jobs_pending
              LEFT JOIN (SELECT event_id,start_ms,ingested_ms,app_name,title FROM events) e
                ON j.kind='screen.excerpt' AND e.event_id=j.input_ref

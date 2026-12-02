@@ -11,8 +11,11 @@ use serde_json::{json, Value};
 pub(crate) const JOB_KIND: &str = "context.read";
 const FEATURE: &str = "screen-episodes";
 const PROMPT: &str = include_str!("../../../../prompts/read-block.md");
-// Byte count bounds the request even for text poorly served by the model tokenizer.
-const INPUT_LIMIT: usize = 6000;
+// Byte count bounds the request even for text poorly served by the model tokenizer. Chinese text is three bytes
+// a character, so this is about 5,000 characters: enough for a sample across an hour-long block.
+const INPUT_LIMIT: usize = 16_000;
+const EVIDENCE_BYTES: usize = 360;
+const TIME_SLICES: usize = 12;
 
 struct Packet {
     content: String,
@@ -31,12 +34,22 @@ impl TimelineStore {
             return Ok(json!({}));
         }
         let now = self.clock.now_ms();
-        let unowned = "b.current_rev IS NOT NULL AND r.invalidated=0 AND r.reading_json IS NULL
+        // Every sealed block is read once. Desktop-only blocks joined when window segments stopped being
+        // summarised one by one; like the screen pipeline, their automatic reading starts where the user opted in,
+        // and older ones stay rule drafts. Cross-source blocks are read as before.
+        let since = self.automation_get("screen.automatic-since/1")?.as_i64().unwrap_or(now);
+        // A block whose screenshots are still being read will gain messages and be cut again: reading it now
+        // would spend a second model call on the same time.
+        let unowned = format!("b.current_rev IS NOT NULL AND r.invalidated=0 AND r.reading_json IS NULL
           AND NOT EXISTS(SELECT 1 FROM block_dirty d WHERE d.day_ms=b.day_ms AND d.first_ms<b.end_ms)
-          AND (NOT EXISTS(SELECT 1 FROM block_evidence be JOIN events e USING(event_id) JOIN sources s USING(source_id)
+          AND NOT EXISTS(SELECT 1 FROM jobs j JOIN events e ON e.event_id=j.input_ref
+            WHERE j.kind='screen.excerpt' AND j.state IN ('queued','running')
+              AND e.start_ms>=b.start_ms AND e.start_ms<b.end_ms)
+          AND (b.end_ms>={since}
+            OR NOT EXISTS(SELECT 1 FROM block_evidence be JOIN events e USING(event_id) JOIN sources s USING(source_id)
               WHERE be.block_id=b.block_id AND be.rev=b.current_rev AND s.kind='mac.desktop')
             OR (SELECT COUNT(DISTINCT e.source_id) FROM block_evidence be JOIN events e USING(event_id)
-              WHERE be.block_id=b.block_id AND be.rev=b.current_rev)>1)";
+              WHERE be.block_id=b.block_id AND be.rev=b.current_rev)>1)");
         let version = self.block_read_config_key()?;
         let rows=self.db.query(&format!(
           "SELECT b.block_id, r.input_key FROM blocks b JOIN block_revisions r ON r.block_id=b.block_id AND r.rev=b.current_rev
@@ -195,54 +208,128 @@ impl TimelineStore {
         )
     }
 
+    /// What the model sees of a block: where the time went (foreground apps and windows, from the focus records),
+    /// then a sample of the records that say what happened, spread over the whole block so a long block is not
+    /// read from its first minutes only. Records that say more (an outcome, something the user sent or asked, a
+    /// message, a recording) come before screen text; repeated text is sent once.
     fn context_packet(&self, block: &BlockDraft) -> Result<Packet> {
-        let mut indices = (0..block.members.len()).collect::<Vec<_>>();
-        indices.sort_by_key(|&i| {
-            (
-                block.members[i].outcome.is_none(),
-                block.members[i].role == Role::Side,
-                i,
-            )
-        });
-        // Allocate one representative per source before adding the remaining records.
-        let mut represented = BTreeSet::new();
-        let (first, rest): (Vec<_>, Vec<_>) = indices
-            .into_iter()
-            .partition(|&i| represented.insert(&block.members[i].source));
-        let mut headers = json!({"start":block.time.start_ms,"end":block.time.end_ms,"sources":block.sources,"evidence":[],"new_candidates":[]});
-        let mut slots = BTreeMap::new();
-        for index in first.into_iter().chain(rest) {
-            let member = &block.members[index];
-            let id = format!("e{}", slots.len() + 1);
-            let represented_by_curation = member.reference.kind == "screen.text"
+        let span = (block.time.end_ms - block.time.start_ms).max(1);
+        let slice = |i: usize| {
+            let at = block.members[i].time.start_ms.clamp(block.time.start_ms, block.time.end_ms - 1);
+            ((at - block.time.start_ms) as i128 * TIME_SLICES as i128 / span as i128) as usize
+        };
+        let mut focus = BTreeMap::<(String, String), i64>::new();
+        let mut candidates: Vec<(usize, u8, String, String)> = Vec::new();
+        for (index, member) in block.members.iter().enumerate() {
+            let kind = member.reference.kind.as_str();
+            if matches!(kind, "app.focus" | "window.focus") {
+                let (app, title) = self.db.first(
+                    "SELECT COALESCE(app_name,''),COALESCE(title,'') FROM events WHERE event_id=?",
+                    &[text(&member.reference.id)], |r| (r.text(0), r.text(1)))?.unwrap_or_default();
+                if kind == "app.focus" && !app.is_empty() {
+                    *focus.entry((app, String::new())).or_default() += member.time.end_ms - member.time.start_ms;
+                } else if !app.is_empty() && !title.is_empty() {
+                    *focus.entry((app, title)).or_default() += member.time.end_ms - member.time.start_ms;
+                }
+                continue;
+            }
+            let represented_by_curation = kind == "screen.text"
                 && block.members.iter().any(|other| {
                     matches!(other.reference.kind.as_str(), "excerpt" | "message")
                         && other.raw_event_ids.contains(&member.reference.id)
                 });
-            let mut body = if represented_by_curation {
-                String::new()
-            } else {
-                self.context_evidence_text(member)?
-            };
-            if body.len() > 600 {
-                let boundary = body.floor_char_boundary(600);
-                body.truncate(boundary);
-            }
-            let actor = self.context_evidence_actor(member)?;
-            let entry = json!({"id":id,"source":member.source,"kind":member.reference.kind,"role":member.role,
-                "actor":actor,"time":member.time,"occurrence":member.occurrence,"outcome":member.outcome,"text":body});
-            let rows = headers["evidence"]
-                .as_array_mut()
-                .expect("packet evidence array");
-            rows.push(entry);
-            if crate::json::canonical(&headers).len() + PROMPT.len() > INPUT_LIMIT {
-                headers["evidence"]
-                    .as_array_mut()
-                    .expect("packet evidence array")
-                    .pop();
+            if represented_by_curation {
                 continue;
             }
-            slots.insert(id, index);
+            let mut body = self.context_evidence_text(member)?;
+            if body.trim().is_empty() {
+                continue;
+            }
+            if body.len() > EVIDENCE_BYTES {
+                let boundary = body.floor_char_boundary(EVIDENCE_BYTES);
+                body.truncate(boundary);
+            }
+            // Text on the user's screen was seen, not written: `self` is kept for what the user sent or asked.
+            let actor = if matches!(kind, "screen.text" | "image.text" | "excerpt") {
+                "screen".to_string()
+            } else {
+                self.context_evidence_actor(member)?
+            };
+            let tier = match (member.outcome.is_some(), kind, actor == "self") {
+                (true, _, _) => 0,
+                (_, "message" | "ai.prompt" | "ai.turn" | "mail.message", true) => 1,
+                (_, "speech.segment" | "project.file_change", _) => 2,
+                (_, "message" | "mail.message" | "calendar.event", false) => 3,
+                (_, "excerpt", _) => 4,
+                _ => 5,
+            };
+            candidates.push((index, tier, actor, body));
+        }
+
+        // Where the time went: the longest app totals, each with its longest window titles.
+        let mut apps = BTreeMap::<&str, (i64, Vec<(&str, i64)>)>::new();
+        for ((app, title), ms) in &focus {
+            let entry = apps.entry(app.as_str()).or_default();
+            if title.is_empty() {
+                entry.0 += ms;
+            } else {
+                entry.1.push((title.as_str(), *ms));
+            }
+        }
+        let mut apps: Vec<_> = apps.into_iter().map(|(app, (ms, mut titles))| {
+            titles.sort_by_key(|(t, ms)| (std::cmp::Reverse(*ms), *t));
+            let ms = ms.max(titles.iter().map(|(_, ms)| *ms).sum());
+            (app, ms, titles.into_iter().take(3).map(|(t, _)| t.chars().take(60).collect::<String>()).collect::<Vec<_>>())
+        }).collect();
+        apps.sort_by_key(|(app, ms, _)| (std::cmp::Reverse(*ms), *app));
+        let foreground: Vec<Value> = apps.iter().take(8).filter(|(_, ms, _)| *ms >= 30_000)
+            .map(|(app, ms, titles)| json!({"app": app, "minutes": (*ms as f64 / 60_000.0 * 10.0).round() / 10.0, "windows": titles}))
+            .collect();
+
+        // Round-robin over time slices, taking each slice's most telling record not yet sent.
+        let mut by_slice: Vec<Vec<usize>> = vec![Vec::new(); TIME_SLICES];
+        let mut order: Vec<usize> = (0..candidates.len()).collect();
+        order.sort_by_key(|&c| (candidates[c].1, candidates[c].0));
+        for c in order {
+            by_slice[slice(candidates[c].0).min(TIME_SLICES - 1)].push(c);
+        }
+        let base = json!({"start":block.time.start_ms,"end":block.time.end_ms,"sources":block.sources,"foreground":foreground,"evidence":[],"new_candidates":[]});
+        let mut used = crate::json::canonical(&base).len() + PROMPT.len();
+        let mut chosen: Vec<usize> = Vec::new();
+        let mut seen = BTreeSet::new();
+        let mut cursor = vec![0usize; TIME_SLICES];
+        let mut progress = true;
+        while progress {
+            progress = false;
+            for s in 0..TIME_SLICES {
+                while let Some(&c) = by_slice[s].get(cursor[s]) {
+                    cursor[s] += 1;
+                    let key: String = candidates[c].3.chars().filter(|ch| ch.is_alphanumeric()).take(80).collect();
+                    if !seen.insert(key) {
+                        continue;
+                    }
+                    let cost = candidates[c].3.len() + 220;
+                    if used + cost > INPUT_LIMIT {
+                        continue;
+                    }
+                    used += cost;
+                    chosen.push(c);
+                    progress = true;
+                    break;
+                }
+            }
+        }
+        chosen.sort_by_key(|&c| (block.members[candidates[c].0].time.start_ms, candidates[c].0));
+        let mut headers = base;
+        let mut slots = BTreeMap::new();
+        for c in chosen {
+            let (index, _, actor, body) = &candidates[c];
+            let member = &block.members[*index];
+            let id = format!("e{}", slots.len() + 1);
+            headers["evidence"].as_array_mut().expect("packet evidence array").push(json!({
+                "id":id,"source":member.source,"kind":member.reference.kind,"role":member.role,
+                "actor":actor,"time":member.time,"occurrence":member.occurrence,"outcome":member.outcome,"text":body}));
+            slots.insert(id, *index);
         }
         if slots.is_empty() {
             return Err(denied("empty_block_input"));
@@ -312,132 +399,105 @@ impl TimelineStore {
     }
 }
 
+/// Turns the model's reply into a stored reading. Short codes become the original references; anything the
+/// evidence does not support is dropped row by row, so one slip (a miscounted side topic, an unknown code, a main
+/// line without citations) costs that row, not the whole block. Only a reply that is not a JSON object fails.
 fn resolve_reading(
-    mut reading: Value,
+    reading: Value,
     draft: &BlockDraft,
     slots: &BTreeMap<String, usize>,
 ) -> Result<Value> {
-    let invalid = || denied("invalid_block_reading");
-    let obj = reading.as_object_mut().ok_or_else(invalid)?;
-    if obj.len() != 7
-        || ![
-            "main", "steps", "links", "outputs", "side", "pending", "new",
-        ]
-        .iter()
-        .all(|k| obj.contains_key(*k))
-    {
-        return Err(invalid());
-    }
+    let obj = reading.as_object().ok_or_else(|| denied("invalid_block_reading"))?;
     let mut cited = BTreeSet::<usize>::new();
-    let mut resolve = |group: &mut Value| -> Result<Vec<usize>> {
-        let refs = group
-            .as_array()
-            .filter(|r| !r.is_empty() && r.len() <= 32)
-            .ok_or_else(invalid)?;
-        let numbers = refs
-            .iter()
-            .map(|id| {
-                id.as_str()
-                    .and_then(|key| slots.get(key))
-                    .copied()
-                    .filter(|&i| i < draft.members.len())
-                    .ok_or_else(invalid)
-            })
-            .collect::<Result<Vec<_>>>()?;
-        let unique = numbers.iter().copied().collect::<BTreeSet<_>>();
-        if unique.len() != numbers.len() {
-            return Err(invalid());
-        }
-        cited.extend(unique);
-        *group = json!(numbers
-            .iter()
-            .map(|&i| &draft.members[i].reference)
-            .collect::<Vec<_>>());
-        Ok(numbers)
+    // Known, distinct members; at most 32.
+    let numbers = |group: &Value| -> Vec<usize> {
+        let mut seen = BTreeSet::new();
+        group.as_array().into_iter().flatten()
+            .filter_map(|id| id.as_str().and_then(|key| slots.get(key)).copied())
+            .filter(|&i| i < draft.members.len() && seen.insert(i))
+            .take(32)
+            .collect()
     };
-    let statement = |v: &Value, key: &str| {
-        v[key]
-            .as_str()
-            .is_some_and(|s| !s.trim().is_empty() && s.chars().count() <= 1200)
+    let refs = |ids: &[usize]| json!(ids.iter().map(|&i| &draft.members[i].reference).collect::<Vec<_>>());
+    let text_of = |v: Option<&Value>| {
+        v.and_then(Value::as_str).map(str::trim)
+            .filter(|s| !s.is_empty() && *s != "null" && s.chars().count() <= 1200)
+            .map(str::to_string)
     };
-    let fields = |v: &Value, names: &[&str]| {
-        v.as_object()
-            .is_some_and(|o| o.len() == names.len() && names.iter().all(|k| o.contains_key(*k)))
-    };
-    let main = &mut obj.get_mut("main").expect("required main");
-    if !main.is_null() {
-        if !fields(main, &["statement", "refs"]) || !statement(main, "statement") {
-            return Err(invalid());
-        }
-        resolve(&mut main["refs"])?;
-    }
-    for key in ["steps", "links", "outputs", "side", "pending", "new"] {
-        let array = obj
-            .get_mut(key)
-            .and_then(Value::as_array_mut)
-            .filter(|a| a.len() <= 32)
-            .ok_or_else(invalid)?;
-        // No producer supplies a checked causal edge yet. Keep grounded sections and omit
-        // unsupported causal sentences, including their citations.
-        if key == "links" {
-            array.retain(|row| row["kind"] != "causal");
-        }
-        for row in array {
-            match key {
-                "steps" | "pending" => {
-                    if !fields(row, &["statement", "refs"]) || !statement(row, "statement") {
-                        return Err(invalid());
-                    }
-                    resolve(&mut row["refs"])?;
+    let rows = |key: &str| obj.get(key).and_then(Value::as_array).cloned().unwrap_or_default();
+
+    let mut steps = Vec::new();
+    let mut step_refs: Vec<usize> = Vec::new();
+    for row in rows("steps") {
+        let ids = numbers(&row["refs"]);
+        if let (Some(text), false) = (text_of(row.get("statement")), ids.is_empty()) {
+            for i in &ids {
+                if !step_refs.contains(i) && step_refs.len() < 32 {
+                    step_refs.push(*i);
                 }
-                "links" => {
-                    if !fields(row, &["statement", "kind", "from", "to"])
-                        || !statement(row, "statement")
-                        || !matches!(row["kind"].as_str(), Some("related" | "causal"))
-                    {
-                        return Err(invalid());
-                    }
-                    let a = resolve(&mut row["from"])?;
-                    let b = resolve(&mut row["to"])?;
-                    if a.iter().any(|i| b.contains(i))
-                        || !a.iter().any(|&i| {
-                            b.iter()
-                                .any(|&j| draft.members[i].source != draft.members[j].source)
-                        })
-                    {
-                        return Err(invalid());
-                    }
-                }
-                "outputs" => {
-                    if !fields(row, &["statement", "kind", "refs"]) || !statement(row, "statement")
-                    {
-                        return Err(invalid());
-                    }
-                    let outcome = serde_json::from_value::<Outcome>(row["kind"].clone())
-                        .map_err(|_| invalid())?;
-                    let ids = resolve(&mut row["refs"])?;
-                    if !ids
-                        .iter()
-                        .any(|&i| draft.members[i].outcome == Some(outcome))
-                    {
-                        return Err(invalid());
-                    }
-                }
-                "side" => {
-                    if !fields(row, &["topic", "count", "refs"]) || !statement(row, "topic") {
-                        return Err(invalid());
-                    }
-                    let ids = resolve(&mut row["refs"])?;
-                    if row["count"].as_u64() != Some(ids.len() as u64)
-                        || ids.iter().any(|&i| draft.members[i].role != Role::Side)
-                    {
-                        return Err(invalid());
-                    }
-                }
-                _ => return Err(invalid()), // New objects require core-issued candidates.
             }
+            cited.extend(ids.iter().copied());
+            steps.push(json!({"statement": text, "refs": refs(&ids)}));
         }
     }
-    obj.insert("uncited".into(), json!(draft.members.len() - cited.len()));
-    Ok(reading)
+    // A main line given as plain text rests on the steps it summarises.
+    let main = match obj.get("main") {
+        Some(main @ Value::String(_)) => text_of(Some(main))
+            .filter(|_| !step_refs.is_empty())
+            .map(|text| json!({"statement": text, "refs": refs(&step_refs)})),
+        Some(main @ Value::Object(_)) => {
+            let ids = numbers(&main["refs"]);
+            text_of(main.get("statement")).filter(|_| !ids.is_empty()).map(|text| {
+                cited.extend(ids.iter().copied());
+                json!({"statement": text, "refs": refs(&ids)})
+            })
+        }
+        _ => None,
+    };
+    let mut pending = Vec::new();
+    for row in rows("pending") {
+        let ids = numbers(&row["refs"]);
+        if let (Some(text), false) = (text_of(row.get("statement")), ids.is_empty()) {
+            cited.extend(ids.iter().copied());
+            pending.push(json!({"statement": text, "refs": refs(&ids)}));
+        }
+    }
+    // No producer supplies a checked causal edge yet: only `related`, and only across sources.
+    let mut links = Vec::new();
+    for row in rows("links") {
+        let (a, b) = (numbers(&row["from"]), numbers(&row["to"]));
+        let crosses = a.iter().any(|&i| b.iter().any(|&j| draft.members[i].source != draft.members[j].source));
+        let grounded = row["kind"] == "related" && crosses && !a.iter().any(|i| b.contains(i));
+        if let (Some(text), true) = (text_of(row.get("statement")), grounded) {
+            cited.extend(a.iter().chain(&b).copied());
+            links.push(json!({"statement": text, "kind": "related", "from": refs(&a), "to": refs(&b)}));
+        }
+    }
+    let mut outputs = Vec::new();
+    for row in rows("outputs") {
+        let ids = numbers(&row["refs"]);
+        let Ok(outcome) = serde_json::from_value::<Outcome>(row["kind"].clone()) else { continue };
+        let proven = ids.iter().any(|&i| draft.members[i].outcome == Some(outcome));
+        if let (Some(text), true) = (text_of(row.get("statement")), proven) {
+            cited.extend(ids.iter().copied());
+            outputs.push(json!({"statement": text, "kind": row["kind"], "refs": refs(&ids)}));
+        }
+    }
+    let mut side = Vec::new();
+    for row in rows("side") {
+        let ids: Vec<usize> = numbers(&row["refs"]).into_iter().filter(|&i| draft.members[i].role == Role::Side).collect();
+        if let (Some(topic), false) = (text_of(row.get("topic")), ids.is_empty()) {
+            cited.extend(ids.iter().copied());
+            side.push(json!({"topic": topic, "count": ids.len(), "refs": refs(&ids)}));
+        }
+    }
+    let take = |mut v: Vec<Value>| {
+        v.truncate(32);
+        v
+    };
+    Ok(json!({
+        "main": main, "steps": take(steps), "links": take(links), "outputs": take(outputs), "side": take(side),
+        "pending": take(pending), "new": [], // new objects require core-issued candidates
+        "uncited": draft.members.len() - cited.len(),
+    }))
 }

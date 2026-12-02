@@ -24,7 +24,7 @@
         "apps": [
           "微信"
         ],
-        "by": "model",
+        "by": "rule",
         "conversations": [
           "chat:<hex>"
         ],
@@ -32,8 +32,8 @@
         "episode_id": "screen:<hex>",
         "excerpts": [],
         "start": "2026-11-23T10:00:00.000+08:00",
-        "summary": "张三约周四下午三点评审会，要求周三前发报价单和合同草稿；已答应周三上午发。",
-        "title": "和张三约评审会、催报价单",
+        "summary": "10:00–10:02 在 微信 的「微信」约 2 分钟。",
+        "title": "微信 · 微信",
         "window": "微信"
       },
       {
@@ -41,7 +41,7 @@
         "apps": [
           "Safari"
         ],
-        "by": "model",
+        "by": "rule",
         "conversations": [],
         "end": "2026-11-23T11:04:00.000+08:00",
         "episode_id": "screen:<hex>",
@@ -49,8 +49,8 @@
           "ax:<hex>"
         ],
         "start": "2026-11-23T11:00:00.000+08:00",
-        "summary": "读了梯度压缩的综述：量化、稀疏化与误差反馈。",
-        "title": "阅读梯度压缩综述",
+        "summary": "11:00–11:04 在 Safari 的「梯度压缩综述 - Safari」约 4 分钟。",
+        "title": "Safari · 梯度压缩综述 - Safari",
         "window": "梯度压缩综述 - Safari"
       }
     ],

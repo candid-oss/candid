@@ -155,8 +155,11 @@ fn activity_summary_is_cached_until_the_input_changes_and_edits_survive() {
     // Automatic work starts from the opt-in; let this block count.
     fx.store.raw_db().script(&format!("INSERT OR REPLACE INTO store_meta VALUES('screen.automatic-since/1','{at}');")).unwrap();
     fx.store.screen_scan().unwrap();
-    assert_eq!(fx.scalar("SELECT COUNT(*) FROM jobs WHERE kind='screen.summarize' AND state='queued'"), 1);
+    // Segments are no longer summarised automatically (the cross-source block is read instead); on request they are.
+    assert_eq!(fx.scalar("SELECT COUNT(*) FROM jobs WHERE kind='screen.summarize'"), 0);
     let id = ep_id(&fx);
+    fx.store.screen_command(&json!({"action":"run","id":&id})).unwrap();
+    assert_eq!(fx.scalar("SELECT COUNT(*) FROM jobs WHERE kind='screen.summarize' AND state='queued'"), 1);
     let job = claim(&fx);
     let r = fx.store.screen_prepare(&job).unwrap();
     let first_job = job.clone();
@@ -170,9 +173,11 @@ fn activity_summary_is_cached_until_the_input_changes_and_edits_survive() {
     assert_eq!(st["episodes"][0]["title"], "标题一");
     assert!(fx.scalar("SELECT COUNT(*) FROM episodes") >= revs);
     assert!(fx.store.screen_prepare(&first_job).unwrap_err().message().contains("cache_hit"));
-    // A new message changes the input: a new job and a new revision.
+    // A new message changes the input: a new job (on request) and a new revision.
     fx.store.raw_db().script(&format!("INSERT INTO messages(message_id,conversation_id,sent_ms,actor,sender,text,producer,created_ms) VALUES('m-3','chat:t',{},'other','张三','补充：改到周四','test',{at}); INSERT INTO message_sources VALUES('m-3','{src}');", at + 20000)).unwrap();
     fx.store.screen_scan().unwrap();
+    assert_eq!(fx.scalar("SELECT COUNT(*) FROM jobs WHERE kind='screen.summarize' AND state='queued'"), 0);
+    fx.store.screen_command(&json!({"action":"run","id":&id})).unwrap();
     assert_eq!(fx.scalar("SELECT COUNT(*) FROM jobs WHERE kind='screen.summarize' AND state='queued'"), 1);
     let job = claim(&fx);
     let r = fx.store.screen_prepare(&job).unwrap();

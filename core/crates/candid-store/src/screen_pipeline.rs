@@ -184,18 +184,10 @@ impl TimelineStore {
         })?;
         // A block counts as ended ten minutes after its last frame: the worker sleeps until the next one does.
         let next_due = episodes.iter().filter(|ep| ep.end_ms > self.clock.now_ms() - 600000).map(|ep| ep.end_ms + 600000).min();
-        // Queue outside the transaction: job_command owns its atomic insert.
-        if policy["enabled"] == true {
-            for ep in &episodes {
-                if ep.end_ms >= automatic_since && ep.end_ms <= self.clock.now_ms() - 600000 {
-                    // Only blocks with curated content reach the model, and only when its input is new.
-                    let Ok(input) = self.activity_input(ep) else { continue };
-                    if !input.has_curated { continue; }
-                    if self.activity_cache_key(&input).is_ok_and(|k| self.automation_get(&format!("screen.cache/1:{}", ep.id)).is_ok_and(|v| v["key"] == json!(k))) { continue; }
-                    let _ = self.screen_enqueue(&ep.id, None);
-                }
-            }
-        }
+        // Window segments are no longer summarised one by one: the model reads the cross-source block that holds
+        // them, once per block (`context.read`, docs/specs/curation.md#context-block-rules). A summary of a single
+        // segment is still made on request (`run`).
+        let _ = automatic_since;
         let mut report = self.automation_get("screen.scan/1")?;
         report["next_due_ms"] = json!(next_due);
         Ok(report)

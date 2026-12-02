@@ -1,0 +1,35 @@
+{
+  "conversation": "",
+  "image": null,
+  "model": "stub-text",
+  "reply": {
+    "links": [],
+    "main": {
+      "refs": [
+        "e1"
+      ],
+      "statement": "和张三约评审会、催报价单。张三约周四下午三点评审，要你周三前发报价单。"
+    },
+    "new": [],
+    "outputs": [],
+    "pending": [],
+    "side": [],
+    "steps": [
+      {
+        "refs": [
+          "e1"
+        ],
+        "statement": "答应张三周三上午发报价单"
+      }
+    ]
+  },
+  "response_format": "json_object",
+  "step": "block",
+  "system_prompt": {
+    "first_line": "# 读懂一段时间",
+    "sha256": "<hex>"
+  },
+  "user": [
+    "{\"end\":1795399440000,\"evidence\":[{\"actor\":\"screen\",\"id\":\"e1\",\"kind\":\"screen.text\",\"occurrence\":{\"at_ms\":1795399200000,\"type\":\"point\",\"uncertainty_ms\":0},\"outcome\":null,\"role\":\"side\",\"source\":\"screen\",\"text\":\"微信\\n张三\\n周四下午三点开评审会可以吗？\",\"time\":{\"end_ms\":1795399200001,\"start_ms\":1795399200000}},{\"actor\":\"other\",\"id\":\"e2\",\"kind\":\"message\",\"occurrence\":{\"at_ms\":1795399220000,\"type\":\"point\",\"uncertainty_ms\":0},\"outcome\":null,\"role\":\"side\",\"source\":\"chat\",\"text\":\"周四下午三点开评审会可以吗？\",\"time\":{\"end_ms\":1795399220001,\"start_ms\":1795399220000}},{\"actor\":\"self\",\"id\":\"e3\",\"kind\":\"message\",\"occurrence\":{\"at_ms\":1795399220001,\"type\":\"point\",\"uncertainty_ms\":0},\"outcome\":null,\"role\":\"side\",\"source\":\"chat\",\"text\":\"可以，我准时到\",\"time\":{\"end_ms\":1795399220002,\"start_ms\":1795399220001}},{\"actor\":\"other\",\"id\":\"e4\",\"kind\":\"message\",\"occurrence\":{\"at_ms\":1795399220002,\"type\":\"point\",\"uncertainty_ms\":0},\"outcome\":null,\"role\":\"side\",\"source\":\"chat\",\"text\":\"报价单记得周三前发我\",\"time\":{\"end_ms\":1795399220003,\"start_ms\":1795399220002}},{\"actor\":\"screen\",\"id\":\"e5\",\"kind\":\"screen.text\",\"occurrence\":{\"at_ms\":1795399320000,\"type\":\"point\",\"uncertainty_ms\":0},\"outcome\":null,\"role\":\"side\",\"source\":\"screen\",\"text\":\"微信\\n张三\\n好的，周三上午发你\",\"time\":{\"end_ms\":1795399320001,\"start_ms\":1795399320000}},{\"actor\":\"self\",\"id\":\"e6\",\"kind\":\"message\",\"occurrence\":{\"at_ms\":1795399340000,\"type\":\"point\",\"uncertainty_ms\":0},\"outcome\":null,\"role\":\"side\",\"source\":\"chat\",\"text\":\"好的，周三上午发你\",\"time\":{\"end_ms\":1795399340001,\"start_ms\":1795399340000}},{\"actor\":\"other\",\"id\":\"e7\",\"kind\":\"message\",\"occurrence\":{\"at_ms\":1795399340001,\"type\":\"point\",\"uncertainty_ms\":0},\"outcome\":null,\"role\":\"side\",\"source\":\"chat\",\"text\":\"顺便把合同草稿也带上\",\"time\":{\"end_ms\":1795399340002,\"start_ms\":1795399340001}}],\"foreground\":[{\"app\":\"微信\",\"minutes\":4,\"windows\":[]}],\"new_candidates\":[],\"sources\":[\"chat\",\"screen\"],\"start\":1795399200000}"
+  ]
+}

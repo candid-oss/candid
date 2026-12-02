@@ -6,6 +6,9 @@
     {"source_key": "t-quote", "kind": "mail_thread", "title": "Q4 报价确认"}
   ],
   "events": [
+    {"day": 1, "at": "09:30", "until": "09:36", "source_key": "d1-focus-notes", "kind": "app.focus", "app_name": "备忘录", "app_bundle_id": "com.apple.Notes", "payload": {"reason": "switch"}},
+    {"day": 1, "at": "10:00", "until": "10:04", "source_key": "d1-focus-wechat", "kind": "app.focus", "app_name": "微信", "app_bundle_id": "com.tencent.xinWeChat", "payload": {"reason": "switch"}},
+    {"day": 1, "at": "11:00", "until": "11:06", "source_key": "d1-focus-safari", "kind": "app.focus", "app_name": "Safari", "app_bundle_id": "com.apple.Safari", "payload": {"reason": "switch"}},
     {"day": 1, "at": "09:30", "source_key": "d1-notes-1", "kind": "screen.text", "app_name": "备忘录", "app_bundle_id": "com.apple.Notes", "title": "Q4 预算草稿",
      "text": [{"field": "body", "content": "Q4 预算草稿\n差旅 3000 元\n设备 12000 元", "visible": true, "focus_distance": 0}]},
     {"day": 1, "at": "09:34", "source_key": "d1-notes-2", "kind": "screen.text", "app_name": "备忘录", "app_bundle_id": "com.apple.Notes", "title": "Q4 预算草稿",

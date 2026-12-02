@@ -374,10 +374,14 @@ fn cap_uses_latest_natural_boundary_then_hard_limit_and_places_edge_points_once(
     );
     assert_eq!(member(&blocks[2], "work").time, range(7_100_000, 8_000_000));
 
+    // Without a known topic a window change is not a boundary by itself: untitled work is cut near 30 minutes,
+    // at the latest window change before that.
     let unknown = [interval("untitled", range(0, 200_000), Topic::default())];
+    assert_eq!(times(&partition(&unknown, &[100_000])), [range(0, 200_000)]);
+    let long = [interval("untitled", range(0, 3_000_000), Topic::default())];
     assert_eq!(
-        times(&partition(&unknown, &[100_000])),
-        [range(0, 100_000), range(100_000, 200_000)]
+        times(&partition(&long, &[100_000, 1_500_000, 1_900_000])),
+        [range(0, 1_500_000), range(1_500_000, 3_000_000)]
     );
 }
 
@@ -513,4 +517,42 @@ fn invalid_and_contradictory_provenance_is_rejected() {
         end: 225_001,
     });
     assert!(BlockTimeline::new(&[fixture.evidence[6].clone(), recording], &[], &[]).is_err());
+}
+
+fn doc(key: &str) -> Topic {
+    Topic {
+        strong: BTreeSet::from([StrongAnchor::Document(key.into())]),
+        ..Topic::default()
+    }
+}
+
+#[test]
+fn a_different_object_held_more_than_five_minutes_starts_a_block() {
+    let held = [
+        interval("a", range(0, 600_000), doc("synthetic/a")),
+        interval("b", range(600_000, 1_200_000), doc("synthetic/b")),
+    ];
+    assert_eq!(times(&partition(&held, &[])), [range(0, 600_000), range(600_000, 1_200_000)]);
+
+    // Three minutes on another page, then nothing else: one block, the visit is side work.
+    let brief = [
+        interval("a", range(0, 600_000), doc("synthetic/a")),
+        interval("b", range(600_000, 780_000), doc("synthetic/b")),
+    ];
+    let blocks = partition(&brief, &[]);
+    assert_eq!(times(&blocks), [range(0, 780_000)]);
+    assert_eq!(member(&blocks[0], "b").role, Role::Side);
+}
+
+#[test]
+fn the_main_line_follows_where_the_time_went_not_the_first_visit() {
+    let evidence = [
+        point("opened", 0, doc("synthetic/a")),
+        interval("worked", range(10_000, 200_000), doc("synthetic/b")),
+        point("glanced", 210_000, doc("synthetic/a")),
+    ];
+    let blocks = partition(&evidence, &[]);
+    assert_eq!(blocks.len(), 1);
+    assert_eq!(member(&blocks[0], "worked").role, Role::Main);
+    assert_eq!(member(&blocks[0], "opened").role, Role::Side);
 }

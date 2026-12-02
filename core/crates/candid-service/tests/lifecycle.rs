@@ -99,7 +99,7 @@ fn lifecycle_three_days_through_the_real_worker() {
             "SELECT kind||':'||COUNT(*)||':'||COALESCE(SUM(cpu_ms),0) FROM jobs WHERE cpu_ms IS NOT NULL GROUP BY kind ORDER BY kind"));
     }
     let stored = texts("SELECT kind||':'||COUNT(*) FROM events GROUP BY kind ORDER BY kind");
-    assert_eq!(stored, ["ai.prompt:2", "audio.recording:1", "image.text:2", "mail.message:3", "screen.shot:2", "screen.text:6", "speech.segment:3"]);
+    assert_eq!(stored, ["ai.prompt:2", "app.focus:3", "audio.recording:1", "image.text:2", "mail.message:3", "screen.shot:2", "screen.text:6", "speech.segment:3"]);
 
     // 2. Curated layer: chat (from screenshots), two mail threads, the meeting, the AI session.
     let conversations = texts("SELECT kind||'|'||COALESCE(app,'')||'|'||COALESCE(title,'')||'|'||(SELECT COUNT(*) FROM messages m WHERE m.conversation_id=c.conversation_id) FROM conversations c ORDER BY kind,title");
@@ -114,13 +114,17 @@ fn lifecycle_three_days_through_the_real_worker() {
     // Safari's accessibility text becomes a reading excerpt without any model call.
     assert_eq!(texts("SELECT app||'|'||COALESCE(title,'') FROM excerpts ORDER BY start_ms"), ["Safari|梯度压缩综述"]);
 
-    // 4. Activity blocks: Notes has no curated content (rule block, no model); WeChat and Safari are summarised.
+    // 4. Activity: window segments stay rule drafts (no model per segment); the model reads each cross-source block
+    // once, and the WeChat and Safari work comes back as block main lines.
     let day1 = call(&s, &client, "day", json!({"date": days[0]}));
     let blocks: Vec<(String, String, String)> = day1["blocks"].as_array().unwrap().iter().map(|b| (b["app"].as_str().unwrap_or("").to_string(), b["by"].as_str().unwrap_or("").to_string(), b["title"].as_str().unwrap_or("").to_string())).collect();
-    assert_eq!(steps("activity"), 2, "{blocks:?}");
-    assert!(blocks.iter().any(|(app, by, _)| app == "备忘录" && by == "rule"), "{blocks:?}");
-    assert!(blocks.iter().any(|(app, by, title)| app == "微信" && by != "rule" && title == "和张三约评审会、催报价单"), "{blocks:?}");
-    assert!(blocks.iter().any(|(app, by, title)| app == "Safari" && by != "rule" && title == "阅读梯度压缩综述"), "{blocks:?}");
+    assert_eq!(steps("activity"), 0, "{blocks:?}");
+    assert!(blocks.iter().all(|(_, by, _)| by == "rule"), "{blocks:?}");
+    let read = call(&s, &client, "day_blocks", json!({"date": days[0]}));
+    let mains: Vec<String> = read["items"].as_array().unwrap().iter().filter_map(|b| b["main"].as_str().map(String::from)).collect();
+    assert!(steps("block") >= 2, "{read}");
+    assert!(mains.iter().any(|m| m.starts_with("和张三约评审会、催报价单")), "{mains:?}");
+    assert!(mains.iter().any(|m| m == "阅读梯度压缩综述"), "{mains:?}");
 
     // 5. People: WeChat 张三, the recording speaker 张三 and the mail sender 张三 are candidates, judged by the model.
     assert!(steps("people") >= 1);
@@ -260,7 +264,8 @@ fn lifecycle_power_gate_holds_local_model_work_until_plugged_in() {
     drain(&store, &mut worker);
     assert_eq!(stub.calls().len(), 1, "nothing else ran on battery");
     let waiting = db("SELECT kind||':'||COALESCE(error_code,'') FROM jobs WHERE state='queued' AND manual=0 ORDER BY kind");
-    assert!(waiting.iter().any(|w| w.starts_with("screen.summarize:")), "activity blocks were queued: {waiting:?}");
+    // Model work found on battery is queued and held; window segments are no longer summarised one by one.
+    assert!(!waiting.is_empty() && waiting.iter().all(|w| !w.starts_with("screen.summarize:")), "{waiting:?}");
     assert!(waiting.iter().all(|w| w.ends_with(":waiting_power")), "{waiting:?}");
 
     // 手动: every automatic job waits for 「现在处理」.
@@ -670,6 +675,8 @@ fn describe(body: &Value) -> Value {
         "people"
     } else if system.contains("\"ops\"") {
         "items"
+    } else if system.contains("\"main\"") && system.contains("\"steps\"") {
+        "block"
     } else {
         "unknown"
     };

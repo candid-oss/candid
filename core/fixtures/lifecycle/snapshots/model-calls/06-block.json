@@ -1,0 +1,35 @@
+{
+  "conversation": "",
+  "image": null,
+  "model": "stub-text",
+  "reply": {
+    "links": [],
+    "main": {
+      "refs": [
+        "e1"
+      ],
+      "statement": "阅读梯度压缩综述"
+    },
+    "new": [],
+    "outputs": [],
+    "pending": [],
+    "side": [],
+    "steps": [
+      {
+        "refs": [
+          "e1"
+        ],
+        "statement": "读了量化、稀疏化与误差反馈三部分"
+      }
+    ]
+  },
+  "response_format": "json_object",
+  "step": "block",
+  "system_prompt": {
+    "first_line": "# 读懂一段时间",
+    "sha256": "<hex>"
+  },
+  "user": [
+    "{\"end\":1795403160000,\"evidence\":[{\"actor\":\"screen\",\"id\":\"e1\",\"kind\":\"excerpt\",\"occurrence\":{\"at_ms\":1795402800000,\"type\":\"point\",\"uncertainty_ms\":0},\"outcome\":null,\"role\":\"side\",\"source\":\"screen\",\"text\":\"梯度压缩综述\\n分布式训练里，梯度压缩可以把通信量降低一个数量级，但会带来收敛变慢的问题。\\n常见做法包括量化、稀疏化和误差反馈。\\n压缩率越高越省带宽，但收敛需要的轮数也越多，需要在两者之间取舍。\\n误差反馈把被丢掉的梯度累积到下一轮，能补回大部分精\",\"time\":{\"end_ms\":1795402800001,\"start_ms\":1795402800000}}],\"foreground\":[{\"app\":\"Safari\",\"minutes\":6,\"windows\":[]}],\"new_candidates\":[],\"sources\":[\"screen\"],\"start\":1795402800000}"
+  ]
+}

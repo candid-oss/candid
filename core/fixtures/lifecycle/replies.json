@@ -1,5 +1,5 @@
 {
-  "comment": "桩模型的固定回复。step 由请求本身判断（截图摘录 / 活动块 / 人物判断 / 条目抽取），when 里的字符串都出现在用户输入里才算匹配，按顺序取第一条。没有匹配的请求会让测试失败并列出输入。",
+  "comment": "桩模型的固定回复。step 由请求本身判断（截图摘录 / 活动块 / 读块 / 人物判断 / 条目抽取），when 里的字符串都出现在用户输入里才算匹配，按顺序取第一条。没有匹配的请求会让测试失败并列出输入。",
   "rules": [
     {"step": "excerpt", "when": ["可以，我准时到", "报价单记得周三前发我"],
      "reply": {"kind": "chat", "title": "张三", "excerpt": "", "messages": [
@@ -35,6 +35,16 @@
      "reply": {"ops": [
        {"op": "create", "kind": "reminder", "owner": "self", "title": "周五前确认张三的 Q4 报价单 v3", "when_text": "周五（11 月 27 日）前", "start": "2026-11-27", "all_day": true, "basis": [1]}]}},
     {"step": "items", "when": [],
-     "reply": {"ops": []}}
+     "reply": {"ops": []}},
+    {"step": "block", "when": ["评审会"],
+     "reply": {"main": {"statement": "和张三约评审会、催报价单。张三约周四下午三点评审，要你周三前发报价单。", "refs": ["e1"]},
+       "steps": [{"statement": "答应张三周三上午发报价单", "refs": ["e1"]}],
+       "links": [], "outputs": [], "side": [], "pending": [], "new": []}},
+    {"step": "block", "when": ["梯度压缩"],
+     "reply": {"main": {"statement": "阅读梯度压缩综述", "refs": ["e1"]},
+       "steps": [{"statement": "读了量化、稀疏化与误差反馈三部分", "refs": ["e1"]}],
+       "links": [], "outputs": [], "side": [], "pending": [], "new": []}},
+    {"step": "block", "when": [],
+     "reply": {"main": null, "steps": [], "links": [], "outputs": [], "side": [], "pending": [], "new": []}}
   ]
 }

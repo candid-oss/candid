@@ -38,6 +38,7 @@ pub fn dump(s: &TimelineStore, from: i64, until: i64) -> Value {
         "SELECT e.episode_id,e.start_ms,e.end_ms,COALESCE(e.title,''),COALESCE(e.summary,''),e.status,e.producer,(SELECT COUNT(*) FROM episode_evidence v WHERE v.episode_id=e.episode_id AND v.rev=e.rev) FROM episodes e WHERE e.episode_id GLOB 'screen:*' AND e.end_ms>=? AND e.start_ms<=? AND e.rev=(SELECT MAX(rev) FROM episodes x WHERE x.episode_id=e.episode_id) ORDER BY e.start_ms",
         &w(), |r| json!({"from": hm(s, r.int(1)), "to": hm(s, r.int(2)), "title": r.text(3), "summary": r.text(4), "status": r.text(5), "producer": r.text(6), "evidence": r.int(7)}),
     ).unwrap();
+    let blocks = blocks(s, from, until);
     let mut people: Vec<Value> = db.query(
         "SELECT e.entity_id,COALESCE(e.name,''),e.status,(SELECT json_group_array(a.alias_kind||':'||a.alias) FROM (SELECT * FROM entity_aliases a WHERE a.entity_id=e.entity_id ORDER BY a.alias_kind,a.alias) a),(SELECT COUNT(*) FROM messages m WHERE m.sender_entity_id=e.entity_id) FROM entities e WHERE e.merged_into IS NULL",
         &[], |r| json!({"name": r.text(1), "status": r.text(2), "aliases": serde_json::from_str::<Value>(&r.text(3)).unwrap_or(json!([])), "messages": r.int(4)}),
@@ -64,10 +65,56 @@ pub fn dump(s: &TimelineStore, from: i64, until: i64) -> Value {
             "excerpts": excerpts.len(), "episodes": episodes.len(),
             "episodes_summarised": episodes.iter().filter(|e| e["producer"] != "screen-cleanup/1").count(),
             "people": people.len(), "items": items.len(), "memos": memos.len(),
+            "blocks": blocks.len(), "blocks_read": blocks.iter().filter(|b| b["read"] == true).count(),
         },
-        "conversations": conversations, "excerpts": excerpts, "episodes": episodes,
+        "conversations": conversations, "excerpts": excerpts, "episodes": episodes, "blocks": blocks,
         "people": people, "items": items, "memos": memos, "jobs": jobs, "calls": calls,
     })
+}
+
+/// Cross-source context blocks (docs/specs/curation.md#context-block-rules) in the window: the rule cut, plus the
+/// model reading when one exists. `text` is what a reader would see: the reading's main line and steps, or, for a
+/// block nobody has read yet, the strongest anchor the cut found.
+fn blocks(s: &TimelineStore, from: i64, until: i64) -> Vec<Value> {
+    let db = s.raw_db();
+    let rows = db.query(
+        "SELECT b.start_ms,b.end_ms,r.draft_json,r.reading_json,
+           (SELECT json_group_array(DISTINCT e.kind) FROM block_evidence be JOIN events e USING(event_id) WHERE be.block_id=b.block_id AND be.rev=b.current_rev),
+           (SELECT json_group_array(DISTINCT COALESCE(e.app_name,'')) FROM block_evidence be JOIN events e USING(event_id) WHERE be.block_id=b.block_id AND be.rev=b.current_rev AND e.app_name IS NOT NULL)
+         FROM blocks b JOIN block_revisions r ON r.block_id=b.block_id AND r.rev=b.current_rev
+         WHERE b.current_rev IS NOT NULL AND r.invalidated=0 AND b.end_ms>? AND b.start_ms<? ORDER BY b.start_ms",
+        &[P::Integer(from), P::Integer(until)],
+        |r| (r.int(0), r.int(1), r.opt_text(2), r.opt_text(3), r.text(4), r.text(5)),
+    );
+    let Ok(rows) = rows else { return vec![] }; // a root from before the block tables
+    rows.into_iter().map(|(start, end, draft, reading, kinds, apps)| {
+        let draft: Value = draft.and_then(|d| serde_json::from_str(&d).ok()).unwrap_or(json!({}));
+        let reading: Option<Value> = reading.and_then(|r| serde_json::from_str(&r).ok());
+        let statements = |key: &str| -> Vec<String> {
+            reading.as_ref().and_then(|r| r[key].as_array()).into_iter().flatten()
+                .filter_map(|x| x["statement"].as_str().or(x["topic"].as_str()).map(str::to_string)).collect()
+        };
+        let main = reading.as_ref().and_then(|r| r["main"]["statement"].as_str().map(str::to_string));
+        let members = draft["members"].as_array().cloned().unwrap_or_default();
+        let anchors: Vec<String> = draft["primary"]["strong"].as_array().into_iter().flatten()
+            .map(|a| format!("{}:{}", a["type"].as_str().unwrap_or(""), a["key"].as_str().unwrap_or(""))).collect();
+        let side = members.iter().filter(|m| m["role"] == "side").count();
+        let steps = statements("steps");
+        let text = match &main {
+            Some(m) => std::iter::once(m.clone()).chain(steps.iter().cloned()).collect::<Vec<_>>().join(" "),
+            None => anchors.join(" "),
+        };
+        json!({
+            "from": hm(s, start), "to": hm(s, end), "minutes": (end - start) as f64 / 60000.0,
+            "read": reading.is_some(), "main": main, "steps": steps, "outputs": statements("outputs"),
+            "pending": statements("pending"), "side_topics": statements("side"),
+            "goal": draft["primary"]["goal"], "anchors": anchors, "sources": draft["sources"],
+            "members": members.len(), "side_members": side,
+            "kinds": serde_json::from_str::<Value>(&kinds).unwrap_or(json!([])),
+            "apps": serde_json::from_str::<Value>(&apps).unwrap_or(json!([])),
+            "text": text,
+        })
+    }).collect()
 }
 
 /// Human-readable view of a dump plus the proxy's call log.

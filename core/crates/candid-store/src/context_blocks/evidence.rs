@@ -224,13 +224,13 @@ impl TimelineStore {
         if let Some(thread) = &row.thread {
             strong.insert(StrongAnchor::Conversation(thread.clone()));
         }
-        if let Some(url) = row.url.as_ref().filter(|url| url.starts_with("file://")) {
+        if let Some(url) = row.url.as_ref().filter(|url| url.starts_with("file://") && !app_private(url)) {
             strong.insert(StrongAnchor::Document(url.clone()));
         }
         let capture = &row.payload["record_evidence"];
         if let Some(path) = capture["object"]["key"]
             .as_str()
-            .filter(|_| capture["object"]["basis"] == "path")
+            .filter(|path| capture["object"]["basis"] == "path" && !app_private(path))
         {
             strong.insert(StrongAnchor::Document(path.into()));
         }
@@ -394,7 +394,7 @@ impl TimelineStore {
             let deps = self.context_curated_sources("excerpt_sources","excerpt_id",&id)?;
             if deps.is_empty() || self.context_event_ids(ctx,&deps,false)? != deps { continue; }
             let revision=crate::sha256_hex(crate::json::canonical(&json!([at,title,url,body,deps])));
-            let strong = url.filter(|url| url.starts_with("file://")).map(StrongAnchor::Document).into_iter().collect();
+            let strong = url.filter(|url| url.starts_with("file://") && !app_private(url)).map(StrongAnchor::Document).into_iter().collect();
             excerpts.push(Evidence {
                 reference:EvidenceRef{id,kind:"excerpt".into(),revision,span:None},
                 source:"screen".into(), occurrence:Occurrence::Point {at_ms:at,uncertainty_ms:0},
@@ -613,5 +613,27 @@ fn event_row(r: &Row) -> Event {
         parent: r.opt_text(9),
         url: r.opt_text(10),
         payload: serde_json::from_str(&r.text(11)).unwrap_or_default(),
+    }
+}
+
+/// A file inside an application's own storage (a chat client's message cache, an app container) names the app's
+/// internals, not something the user is working on, so it is no anchor: WeChat reports such a path for every chat
+/// window, which let one "document" hold whole hours. See docs/specs/curation.md#context-block-rules.
+fn app_private(path: &str) -> bool {
+    ["/Library/Containers/", "/Library/Group Containers/", "/Library/Group%20Containers/", "/Library/Caches/",
+     "/Library/Application Support/", "/Library/Application%20Support/"]
+        .iter()
+        .any(|dir| path.contains(dir))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn app_storage_is_no_document() {
+        assert!(super::app_private("file:///Users/synthetic/Library/Containers/com.example.chat/Data/x.db"));
+        assert!(super::app_private("/Users/synthetic/Library/Application Support/Example/cache.json"));
+        assert!(super::app_private("file:///Users/synthetic/Library/Group%20Containers/x/y"));
+        assert!(!super::app_private("file:///Users/synthetic/Documents/plan.md"));
+        assert!(!super::app_private("/Users/synthetic/Projects/app/src/main.rs"));
     }
 }

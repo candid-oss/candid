@@ -1,0 +1,23 @@
+{
+  "conversation": "",
+  "image": null,
+  "model": "stub-text",
+  "reply": {
+    "links": [],
+    "main": null,
+    "new": [],
+    "outputs": [],
+    "pending": [],
+    "side": [],
+    "steps": []
+  },
+  "response_format": "json_object",
+  "step": "block",
+  "system_prompt": {
+    "first_line": "# 读懂一段时间",
+    "sha256": "<hex>"
+  },
+  "user": [
+    "{\"end\":1795397760000,\"evidence\":[{\"actor\":\"screen\",\"id\":\"e1\",\"kind\":\"screen.text\",\"occurrence\":{\"at_ms\":1795397400000,\"type\":\"point\",\"uncertainty_ms\":0},\"outcome\":null,\"role\":\"side\",\"source\":\"screen\",\"text\":\"Q4 预算草稿\\n差旅 3000 元\\n设备 12000 元\",\"time\":{\"end_ms\":1795397400001,\"start_ms\":1795397400000}},{\"actor\":\"screen\",\"id\":\"e2\",\"kind\":\"screen.text\",\"occurrence\":{\"at_ms\":1795397640000,\"type\":\"point\",\"uncertainty_ms\":0},\"outcome\":null,\"role\":\"side\",\"source\":\"screen\",\"text\":\"Q4 预算草稿\\n差旅 3000 元\\n设备 15000 元（含显示器）\",\"time\":{\"end_ms\":1795397640001,\"start_ms\":1795397640000}}],\"foreground\":[{\"app\":\"备忘录\",\"minutes\":6,\"windows\":[]}],\"new_candidates\":[],\"sources\":[\"screen\"],\"start\":1795397400000}"
+  ]
+}

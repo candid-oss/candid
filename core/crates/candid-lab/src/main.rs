@@ -5,6 +5,7 @@
 //! candid-lab run  <pack> <experiment.json> <run>   # clone, configure, run the real worker, dump → $CANDID_LAB/runs/<run>
 //! candid-lab diff <runA> <runB>                    # what changed between two runs
 //! candid-lab dump <root> <from> <until>            # dump any root (e.g. a run's root after poking it)
+//! candid-lab cut  <root>                           # rebuild a clone's cross-source blocks (writes the root)
 //! candid-lab score <run> <truth.json>              # standard-day scorecard → <run>/score.md, score.json
 //! ```
 //! `$CANDID_LAB` defaults to `~/CandidLab`. Model replies are cached under `$CANDID_LAB/cache` by request body.
@@ -59,6 +60,17 @@ fn main() {
             let store = candid_store::TimelineStore::open(a(2), "candid/lab", false, candid_store::Clock::default()).unwrap();
             let d = dump::dump(&store, run::parse_time(a(3)), run::parse_time(a(4)));
             println!("{}", serde_json::to_string_pretty(&d).unwrap());
+        }
+        "cut" => {
+            // Cut a root's cross-source blocks from scratch with the current rules (e.g. after changing them, or for
+            // a run made before the lab ran the cut). Writes the root: use it on a run's clone, never on a live library.
+            let store = candid_store::TimelineStore::open(a(2), "candid/lab", false, candid_store::Clock::default()).unwrap();
+            for sql in ["DELETE FROM block_evidence", "DELETE FROM block_model_owners", "UPDATE blocks SET current_rev=NULL",
+                        "DELETE FROM block_revisions", "DELETE FROM blocks", "DELETE FROM block_dirty",
+                        "DELETE FROM store_meta WHERE key='blocks.backfill/1'"] {
+                store.raw_db().execute(sql, &[]).unwrap_or_else(|e| panic!("{sql}: {}", e.message()));
+            }
+            eprintln!("rebuilt {} days", run::context_cut(&store, true));
         }
         "score" => {
             let run = resolve("runs", a(2));

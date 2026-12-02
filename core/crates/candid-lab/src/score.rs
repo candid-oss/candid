@@ -205,15 +205,31 @@ fn items(truth: &Value, dump: &Value) -> Value {
            "extracted": run.len(), "extra": extra.len(), "extra_titles": extra})
 }
 
-fn activity(truth: &Value, dump: &Value, day: &str) -> Value {
-    let blocks: Vec<(i64, i64, String)> = dump["episodes"].as_array().into_iter().flatten()
+/// Legacy activity blocks (`episodes`) as (start, end, text) minutes of the day.
+fn episode_spans(dump: &Value, day: &str) -> Vec<(i64, i64, String)> {
+    dump["episodes"].as_array().into_iter().flatten()
         .filter(|e| e["status"] != "superseded" && s(&e["from"]).starts_with(day))
         .filter_map(|e| {
             let (a, b) = (minutes(s(&e["from"]))?, minutes(s(&e["to"]))?);
             let text = format!("{} {}", s(&e["title"]), s(&e["summary"]));
             Some((a, b.max(a), text))
         })
-        .collect();
+        .collect()
+}
+
+/// Cross-source blocks: only a model reading counts as saying something; the rule anchors are not prose.
+fn block_spans(dump: &Value, day: &str) -> Vec<(i64, i64, String)> {
+    dump["blocks"].as_array().into_iter().flatten()
+        .filter(|b| s(&b["from"]).starts_with(day))
+        .filter_map(|b| {
+            let (a, e) = (minutes(s(&b["from"]))?, minutes(s(&b["to"]))?);
+            let text = if b["read"] == true { s(&b["text"]).to_string() } else { String::new() };
+            Some((a, e.max(a), text))
+        })
+        .collect()
+}
+
+fn activity(truth: &Value, blocks: Vec<(i64, i64, String)>) -> Value {
     let said: Vec<&(i64, i64, String)> = blocks.iter().filter(|b| !b.2.trim().is_empty()).collect();
     let mut right = 0;
     let mut wrong = vec![];
@@ -247,8 +263,12 @@ fn activity(truth: &Value, dump: &Value, day: &str) -> Value {
     }
     let mut lens: Vec<i64> = blocks.iter().map(|b| b.1 - b.0).collect();
     lens.sort();
+    let mut sorted: Vec<&(i64, i64, String)> = blocks.iter().collect();
+    sorted.sort();
+    let overlaps = sorted.windows(2).filter(|w| w[1].0 < w[0].1).count();
     json!({"periods": periods.len(), "right": right, "blank": blank, "wrong": wrong, "blocks": blocks.len(),
-           "blocks_with_text": said.len(), "median_minutes": lens.get(lens.len() / 2).copied().unwrap_or(0)})
+           "blocks_with_text": said.len(), "median_minutes": lens.get(lens.len() / 2).copied().unwrap_or(0),
+           "under_a_minute": lens.iter().filter(|l| **l < 1).count(), "overlaps": overlaps})
 }
 
 fn cost(run: &Path) -> Value {
@@ -275,7 +295,8 @@ pub fn score(run: &Path, truth_path: &Path) -> (Value, String) {
     let m = messages(&truth["messages"], &dump, day);
     let p = people(&truth["people"], &dump);
     let i = items(&truth["items"], &dump);
-    let a = activity(&truth["activity"], &dump, day);
+    let a = activity(&truth["activity"], episode_spans(&dump, day));
+    let b = activity(&truth["activity"], block_spans(&dump, day));
     let c = cost(run);
     let q = truth["questions"]["items"].as_array().map(Vec::len).unwrap_or(0);
     let n = |v: &Value, k: &str| v[k].as_u64().unwrap_or(0) as usize;
@@ -292,6 +313,8 @@ pub fn score(run: &Path, truth_path: &Path) -> (Value, String) {
         n(&i, "found"), n(&i, "required"), i["missed"].as_array().map(Vec::len).unwrap_or(0), n(&i, "extra"), n(&i, "extracted"), n(&i, "optional_hit"));
     let _ = writeln!(o, "| 活动 | 说对 {}/{} 个时段（{} 个没有活动块）；全天 {} 块，有概括的 {} 块，中位长度 {} 分钟 |",
         n(&a, "right"), n(&a, "periods"), n(&a, "blank"), n(&a, "blocks"), n(&a, "blocks_with_text"), n(&a, "median_minutes"));
+    let _ = writeln!(o, "| 跨来源块 | 说对 {}/{} 个时段（{} 个没有块）；全天 {} 块，读过的 {} 块，中位长度 {} 分钟，短于 1 分钟 {} 块 |",
+        n(&b, "right"), n(&b, "periods"), n(&b, "blank"), n(&b, "blocks"), n(&b, "blocks_with_text"), n(&b, "median_minutes"), n(&b, "under_a_minute"));
     let _ = writeln!(o, "| 问答 | {} 个固定问题，暂未自动评分 |", q);
     let _ = writeln!(o, "| 成本 | 模型调用 {} 次（缓存命中 {}）；输入 {} / 输出 {} token；后台 CPU {} 分钟 |\n",
         n(&c, "calls"), n(&c, "cached"), c["prompt_tokens"], c["completion_tokens"], c["cpu_minutes"]);
@@ -314,8 +337,11 @@ pub fn score(run: &Path, truth_path: &Path) -> (Value, String) {
     for x in a["wrong"].as_array().into_iter().flatten() {
         let _ = writeln!(o, "- 时段没说对：{}", s(x));
     }
+    for x in b["wrong"].as_array().into_iter().flatten() {
+        let _ = writeln!(o, "- 跨来源块没说对：{}", s(x));
+    }
     let card = json!({"day": truth["day"], "run": run.file_name().unwrap().to_string_lossy(), "messages": m, "people": p,
-                      "items": i, "activity": a, "questions": {"total": q, "graded": false}, "cost": c});
+                      "items": i, "activity": a, "blocks": b, "questions": {"total": q, "graded": false}, "cost": c});
     (card, o)
 }
 
@@ -366,7 +392,7 @@ mod tests {
         assert_eq!((p["recognised"].as_u64(), p["wrong_merges"].as_array().unwrap().len(), p["orgs_as_people"].as_u64()), (Some(2), 1, Some(1)));
         let i = items(&truth["items"], &dump);
         assert_eq!((i["found"].as_u64(), i["extra"].as_u64()), (Some(1), Some(1)));
-        let a = activity(&truth["activity"], &dump, "11-23");
+        let a = activity(&truth["activity"], episode_spans(&dump, "11-23"));
         assert_eq!(a["right"].as_u64(), Some(1));
     }
 }

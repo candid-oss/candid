@@ -4,6 +4,12 @@ const IDLE_MS: i64 = 5 * 60_000;
 const MAX_BLOCK_MS: i64 = 60 * 60_000;
 const RETURN_MS: i64 = 90_000;
 const NEW_GOAL_MS: i64 = 2 * 60_000;
+/// Without a known topic a block is a slice of continuous work, cut at a window change near this length rather
+/// than at every window change (which produced one block per window switch, a median of about a minute).
+const UNKNOWN_BLOCK_MS: i64 = 30 * 60_000;
+/// A different concrete object (document, conversation) holding attention this long starts its own block.
+const NEW_ANCHOR_MS: i64 = 5 * 60_000;
+const POINT_WEIGHT_MS: i64 = 30_000;
 
 #[derive(Clone, Copy)]
 struct Piece<'a> {
@@ -134,7 +140,7 @@ impl<'a> BlockTimeline<'a> {
 
         let runs = topic_runs(&island.pieces);
         let themes = theme_windows(island.time, &runs);
-        let windows = cap_windows(&themes, &natural, transitions);
+        let windows = cap_windows(&themes, &natural);
         self.assign(island, &windows)
     }
 
@@ -161,10 +167,37 @@ impl<'a> BlockTimeline<'a> {
                     start_ms: first.time.start_ms,
                     end_ms: pieces.iter().map(|piece| piece.time.end_ms).max()?,
                 };
-                let primary = pieces
+                // The main line is the concrete object the block spends the most time on (a point record counts
+                // as half a minute); the topic that opened the window is often a brief first visit (a page opened
+                // once) that would push the rest aside. On a tie the opening topic stays, then the earliest.
+                let mut weight = BTreeMap::<&StrongAnchor, (i64, bool, std::cmp::Reverse<i64>)>::new();
+                for piece in &pieces {
+                    let ms = (piece.time.end_ms - piece.time.start_ms).max(POINT_WEIGHT_MS);
+                    for anchor in &piece.evidence.topic.strong {
+                        let entry = weight.entry(anchor).or_insert((
+                            0,
+                            window.primary.strong.contains(anchor),
+                            std::cmp::Reverse(piece.time.start_ms),
+                        ));
+                        entry.0 += ms;
+                    }
+                }
+                let dominant = weight
                     .iter()
-                    .find(|piece| same_topic(window.primary, &piece.evidence.topic))
-                    .map(|_| window.primary)
+                    .max_by_key(|(anchor, key)| (**key, std::cmp::Reverse(**anchor)))
+                    .and_then(|(anchor, _)| {
+                        pieces
+                            .iter()
+                            .map(|piece| &piece.evidence.topic)
+                            .find(|topic| topic.strong.contains(*anchor))
+                    });
+                let primary = dominant
+                    .or_else(|| {
+                        pieces
+                            .iter()
+                            .find(|piece| same_topic(window.primary, &piece.evidence.topic))
+                            .map(|_| window.primary)
+                    })
                     .or_else(|| {
                         pieces
                             .iter()
@@ -410,9 +443,13 @@ fn theme_windows<'a>(time: TimeRange, runs: &[Run<'a>]) -> Vec<ThemeWindow<'a>> 
         }
         let verified_output =
             run.outcome && (conflicts || primary.has_distinct_output_target(run.topic));
-        let sustained_goal =
-            conflicts && run.confirmed_through.saturating_sub(run.start_ms) > NEW_GOAL_MS;
-        if verified_output || sustained_goal {
+        let held = run.confirmed_through.saturating_sub(run.start_ms);
+        let sustained_goal = conflicts && held > NEW_GOAL_MS;
+        let distinct_anchor = !primary.strong.is_empty()
+            && !run.topic.strong.is_empty()
+            && !primary.shares_anchor(run.topic);
+        let sustained_anchor = distinct_anchor && held > NEW_ANCHOR_MS;
+        if verified_output || sustained_goal || sustained_anchor {
             windows.push(ThemeWindow {
                 time: TimeRange {
                     start_ms,
@@ -434,24 +471,15 @@ fn theme_windows<'a>(time: TimeRange, runs: &[Run<'a>]) -> Vec<ThemeWindow<'a>> 
     windows
 }
 
-fn cap_windows<'a>(
-    themes: &[ThemeWindow<'a>],
-    natural: &[i64],
-    transitions: &[i64],
-) -> Vec<ThemeWindow<'a>> {
+fn cap_windows<'a>(themes: &[ThemeWindow<'a>], natural: &[i64]) -> Vec<ThemeWindow<'a>> {
     let mut windows = Vec::new();
     for theme in themes {
+        let limit = if theme.primary.known() { MAX_BLOCK_MS } else { UNKNOWN_BLOCK_MS };
         let mut start_ms = theme.time.start_ms;
         while start_ms < theme.time.end_ms {
-            let cap = start_ms.saturating_add(MAX_BLOCK_MS).min(theme.time.end_ms);
+            let cap = start_ms.saturating_add(limit).min(theme.time.end_ms);
             let first = natural.partition_point(|&at| at <= start_ms);
-            let next_transition =
-                transitions.get(transitions.partition_point(|&at| at <= start_ms));
-            let end_ms = if let Some(&at) =
-                next_transition.filter(|&&at| !theme.primary.known() && at < cap)
-            {
-                at
-            } else if cap < theme.time.end_ms {
+            let end_ms = if cap < theme.time.end_ms {
                 let last = natural.partition_point(|&at| at <= cap);
                 natural[first..last].last().copied().unwrap_or(cap)
             } else {

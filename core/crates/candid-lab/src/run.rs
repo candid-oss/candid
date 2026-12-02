@@ -52,9 +52,28 @@ const RESETS: &[(&str, &[&str])] = &[
 
 fn signature(s: &TimelineStore) -> String {
     s.raw_db().first(
-        "SELECT (SELECT COUNT(*) FROM ai_calls)||'/'||(SELECT COUNT(*) FROM jobs WHERE state IN ('queued','running'))||'/'||(SELECT COUNT(*) FROM jobs WHERE state='done')||'/'||(SELECT COUNT(*) FROM messages)||'/'||(SELECT COUNT(*) FROM items)||'/'||(SELECT COUNT(*) FROM episodes)",
+        "SELECT (SELECT COUNT(*) FROM ai_calls)||'/'||(SELECT COUNT(*) FROM jobs WHERE state IN ('queued','running'))||'/'||(SELECT COUNT(*) FROM jobs WHERE state='done')||'/'||(SELECT COUNT(*) FROM messages)||'/'||(SELECT COUNT(*) FROM items)||'/'||(SELECT COUNT(*) FROM episodes)||'/'||(SELECT COUNT(*) FROM block_revisions)",
         &[], |r| r.get::<_, String>(0).unwrap(),
     ).unwrap().unwrap_or_default()
+}
+
+/// The cross-source cut the live service runs from its background loop (`candid-service` `background.rs`), which
+/// `workflows::tick` does not include: seed historical days once, then rebuild every dirty day that is due.
+/// `all` rebuilds dirty days regardless of their quiet deadline (a finished copy has nothing more coming).
+pub fn context_cut(s: &TimelineStore, all: bool) -> usize {
+    let _ = s.seed_context_backfill();
+    let mut done = 0;
+    while let Ok(Some((day, due))) = s.context_dirty_day() {
+        if !all && due > s.clock.now_ms() {
+            break;
+        }
+        if let Err(e) = s.refresh_context_blocks(day) {
+            eprintln!("context cut {day}: {}", e.message());
+            break;
+        }
+        done += 1;
+    }
+    done
 }
 
 pub fn run(pack: &Path, exp_path: &Path, out: &Path) {
@@ -80,6 +99,7 @@ pub fn run(pack: &Path, exp_path: &Path, out: &Path) {
         model_request: exp.get("model_request").cloned().unwrap_or(json!({})),
         log,
         misses: Some(out.join("misses")),
+        cache_as: exp["cache_upstream"].as_str().map(str::to_string),
     };
     let port = proxy.start();
 
@@ -193,6 +213,7 @@ pub fn run(pack: &Path, exp_path: &Path, out: &Path) {
     let t2 = Instant::now();
     while ticks < max_ticks && idle <= max_idle {
         let before = signature(&shared.lock().unwrap());
+        context_cut(&shared.lock().unwrap(), false);
         candid_service::workflows::tick(&shared, &|| {});
         ticks += 1;
         let s = shared.lock().unwrap();
