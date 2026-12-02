@@ -1,0 +1,418 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Candid 时间线样张</title>
+<style>
+:root{color-scheme:light dark;
+  --desk:#dcdde1; --win:#ffffff; --bar:#f5f5f7; --panel:#ffffff; --well:#f7f7f8; --soft:#f0f0f2; --soft2:#e8e8eb;
+  --line:rgba(0,0,0,.08); --line2:rgba(0,0,0,.14); --line3:rgba(0,0,0,.24);
+  --t1:#1d1d1f; --t2:#6e6e73; --t3:#a2a2a7;
+  --sel:rgba(0,0,0,.06); --rec:#ff3b30; --ok:#30b158; --wait:#f59e0b; --head:#1d1d1f;
+  --win-shadow:0 0 0 .5px rgba(0,0,0,.2),0 22px 60px rgba(0,0,0,.22);
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){
+  --desk:#0c0c0e; --win:#1e1e20; --bar:#262628; --panel:#232325; --well:#1a1a1c; --soft:#2b2b2e; --soft2:#343437;
+  --line:rgba(255,255,255,.08); --line2:rgba(255,255,255,.14); --line3:rgba(255,255,255,.26);
+  --t1:#f2f2f4; --t2:#a3a3aa; --t3:#6c6c73; --sel:rgba(255,255,255,.08); --head:#f2f2f4;
+  --win-shadow:0 0 0 .5px rgba(255,255,255,.12),0 22px 60px rgba(0,0,0,.6);
+}}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark;
+  --desk:#0c0c0e; --win:#1e1e20; --bar:#262628; --panel:#232325; --well:#1a1a1c; --soft:#2b2b2e; --soft2:#343437;
+  --line:rgba(255,255,255,.08); --line2:rgba(255,255,255,.14); --line3:rgba(255,255,255,.26);
+  --t1:#f2f2f4; --t2:#a3a3aa; --t3:#6c6c73; --sel:rgba(255,255,255,.08); --head:#f2f2f4;
+  --win-shadow:0 0 0 .5px rgba(255,255,255,.12),0 22px 60px rgba(0,0,0,.6);
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--desk);color:var(--t1);font:13px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC",sans-serif;-webkit-font-smoothing:antialiased;padding:16px 16px 40px}
+.num{font-variant-numeric:tabular-nums}
+.meta{max-width:1440px;margin:0 auto 12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.meta h1{font-size:14px;font-weight:600;margin:0 6px 0 0}
+.seg{display:inline-flex;background:rgba(0,0,0,.07);border-radius:8px;padding:2px}
+:root[data-theme=dark] .seg{background:rgba(255,255,255,.08)}
+.seg button{border:0;background:transparent;color:var(--t2);font:inherit;font-size:12px;padding:3px 10px;border-radius:6px;cursor:pointer}
+.seg button.on{background:var(--win);color:var(--t1);font-weight:600;box-shadow:0 0 0 .5px var(--line2),0 1px 2px rgba(0,0,0,.08)}
+.note{color:var(--t2);font-size:12px}
+.win{max-width:1440px;height:880px;margin:0 auto;background:var(--win);border-radius:12px;box-shadow:var(--win-shadow);overflow:hidden;display:flex;flex-direction:column;position:relative}
+.tool{height:52px;flex:none;display:flex;align-items:center;padding:0 14px;gap:8px;background:var(--bar);border-bottom:.5px solid var(--line)}
+.lights{display:flex;gap:8px;margin-right:22px}.lights i{width:12px;height:12px;border-radius:50%}
+.lights i:nth-child(1){background:#ff5f57}.lights i:nth-child(2){background:#febc2e}.lights i:nth-child(3){background:#28c840}
+.tabs{display:flex;gap:2px}.tabs span{padding:5px 12px;border-radius:7px;color:var(--t2);font-weight:500;font-size:13px}
+.tabs span.on{background:var(--sel);color:var(--t1);font-weight:600}
+.sp{flex:1}
+.ib{width:28px;height:28px;border-radius:7px;display:grid;place-items:center;color:var(--t2);cursor:default}
+.ib:hover{background:var(--sel)}
+svg.i{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.recpill{display:flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:8px;border:.5px solid var(--line2);background:var(--win);font-weight:500;font-size:12px}
+.dot{width:7px;height:7px;border-radius:50%;display:inline-block;flex:none}
+.head{flex:none;display:flex;align-items:center;gap:10px;padding:14px 22px 10px}
+.date{font-size:22px;font-weight:700;letter-spacing:-.3px;color:var(--head)}
+.date small{font-size:13px;font-weight:500;color:var(--t2);margin-left:8px;letter-spacing:0}
+.stats{color:var(--t2);font-size:12px}
+.qbtn{height:26px;border:.5px solid var(--line2);background:var(--win);color:var(--t1);font:inherit;font-size:12px;padding:0 10px;border-radius:7px;display:inline-flex;align-items:center;gap:5px}
+.strip{flex:none;display:flex;gap:8px;padding:0 22px 12px;flex-wrap:wrap}
+.chip{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border:.5px solid var(--line2);border-radius:7px;background:var(--panel);font-size:12px;max-width:360px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chip .k{color:var(--t2)}.chip b{font-weight:600}
+
+.app{border-radius:23%;display:inline-grid;place-items:center;color:#fff;font-weight:700;flex:none;box-shadow:inset 0 0 0 .5px rgba(0,0,0,.18),0 .5px 1px rgba(0,0,0,.15);position:relative;overflow:hidden}
+.app:after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(255,255,255,.28),rgba(255,255,255,0) 55%)}
+
+.detail{flex:1;min-height:0;margin:0 22px 12px;background:var(--panel);border:.5px solid var(--line2);border-radius:12px;display:flex;flex-direction:column;overflow:hidden}
+.dh{flex:none;display:flex;align-items:center;gap:10px;padding:12px 14px 10px;border-bottom:.5px solid var(--line)}
+.dh .tt{font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dh .st{font-size:12px;color:var(--t2)}
+.db{flex:1;min-height:0;display:grid;grid-template-columns:250px minmax(0,1fr) 300px}
+.mlist{border-right:.5px solid var(--line);overflow-y:auto;padding:6px}
+.mrow{display:grid;grid-template-columns:56px minmax(0,1fr);gap:9px;align-items:center;padding:5px 6px;border-radius:8px;cursor:pointer}
+.mrow:hover{background:var(--soft)}
+.mrow.on{background:var(--sel)}
+.mrow .th{width:56px;height:35px;border-radius:5px;overflow:hidden;border:.5px solid var(--line2)}
+.mrow .tm{font-size:11px;color:var(--t2)}
+.mrow .tl{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mrow .tl{font-weight:500}
+.grp{border-radius:9px;margin-bottom:2px}
+.grp.open{background:var(--soft)}
+.grp.open>.mrow:hover{background:transparent}
+.subs{padding:0 6px 6px 71px;display:flex;flex-direction:column}
+.sub{display:grid;grid-template-columns:34px minmax(0,1fr);gap:6px;font-size:12px;padding:3px 6px;border-radius:6px;cursor:pointer;color:var(--t2)}
+.sub span:last-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--t1)}
+.sub:hover{background:var(--sel)}
+.sub.on{background:var(--win);box-shadow:0 0 0 .5px var(--line2)}
+.sub.on span:last-child{font-weight:600}
+.sub1{padding:0 12px 6px 77px;font-size:11px;color:var(--t2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:-4px}
+.pvw{display:flex;flex-direction:column;min-width:0;padding:12px 14px;gap:8px;background:var(--well)}
+.pvbox{flex:1;min-height:0;display:flex;align-items:center;justify-content:center}
+.pvimg{height:100%;max-width:100%;aspect-ratio:16/10;border-radius:8px;overflow:hidden;box-shadow:0 0 0 .5px var(--line3),0 4px 14px rgba(0,0,0,.08)}
+.cap{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--t2);min-height:18px}
+.cap b{color:var(--t1);font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ticks{position:relative;height:16px;border-radius:4px;background:var(--soft)}
+.ticks i{position:absolute;top:4px;width:2px;height:8px;border-radius:1px;background:var(--t3)}
+.ticks i.on{background:var(--t1);height:12px;top:2px}
+.ticks u{position:absolute;top:0;bottom:0;background:rgba(245,158,11,.18);border-radius:2px}
+.info{border-left:.5px solid var(--line);overflow-y:auto;padding:12px 14px}
+.sec{margin-bottom:14px}
+.sec h4{margin:0 0 6px;font-size:11px;font-weight:600;color:var(--t2)}
+.claim{font-size:13px;line-height:1.5;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.kv{display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-top:.5px solid var(--line);font-size:12px}
+.kv:first-of-type{border-top:0}.kv span:first-child{color:var(--t2);flex:none}
+.kv span:last-child{text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mini{display:flex;align-items:center;gap:7px;padding:4px 0;font-size:12px}
+.mini span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tag{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:5px;background:var(--soft);color:var(--t2);font-size:11px;white-space:nowrap}
+.more{font-size:12px;color:var(--t2);padding-top:2px}
+.ul{margin:0;padding-left:15px;font-size:12px}.ul li{margin:2px 0}
+
+.tl-wrap{flex:none;background:var(--bar);border-top:.5px solid var(--line);padding:8px 0 6px}
+.tctl{display:flex;align-items:center;gap:8px;padding:0 22px 6px}
+.play{width:28px;height:28px;border-radius:50%;border:.5px solid var(--line2);background:var(--win);display:grid;place-items:center;cursor:pointer;color:var(--t1)}
+.clock{font-size:17px;font-weight:600;position:absolute;left:50%;transform:translateX(-50%)}
+.tctl{position:relative}
+.zoom{display:flex;align-items:center;gap:2px;color:var(--t2);font-size:12px}
+.zoom button{border:0;background:transparent;color:var(--t2);width:24px;height:24px;border-radius:6px;font-size:15px;cursor:pointer}
+.zoom button:hover{background:var(--sel)}
+.lanes{display:grid;grid-template-columns:70px minmax(0,1fr)}
+.lbl{display:flex;flex-direction:column}
+.lbl div{display:flex;align-items:center;gap:6px;padding-left:22px;color:var(--t2);font-size:12px}
+.scroller{overflow-x:auto;overflow-y:hidden;position:relative;scrollbar-width:thin;cursor:default}
+.track{position:relative}
+.ln{position:relative}
+.blk{position:absolute;top:3px;bottom:3px;border-radius:7px;background:var(--panel);border:.5px solid var(--line2);padding:3px 7px;overflow:hidden;cursor:pointer;line-height:1.25}
+.blk.on{border-color:var(--line3);background:var(--soft2)}
+.blk b{display:block;font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.blk span{display:block;font-size:11px;color:var(--t2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.blk.slim{padding:0}
+.bar{position:absolute;height:8px;border-radius:3px;cursor:pointer}
+.ico{position:absolute;top:2px;display:flex;align-items:center;gap:2px}
+.badge{font-size:10px;font-weight:600;color:var(--t2);background:var(--win);border:.5px solid var(--line2);border-radius:5px;padding:0 3px;line-height:13px}
+.wt{position:absolute;top:5px;font-size:11px;color:var(--t2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tile{position:absolute;top:4px;bottom:4px;border-radius:6px;overflow:hidden;border:.5px solid var(--line2);cursor:pointer}
+.tile .n{position:absolute;right:4px;top:4px;font-size:10px;font-weight:700;color:#fff;background:rgba(0,0,0,.55);border-radius:5px;padding:0 4px;line-height:15px}
+.bub{position:absolute;top:6px;width:16px;height:16px;border-radius:50%;background:var(--panel);border:.5px solid var(--line3);display:grid;place-items:center;font-size:9px;font-weight:700;color:var(--t2);cursor:pointer}
+.wave{position:absolute;top:6px;height:14px;border-radius:4px;background:repeating-linear-gradient(90deg,var(--t3) 0 2px,transparent 2px 4px);opacity:.7}
+.axis{position:relative;height:18px}
+.axis span{position:absolute;top:2px;font-size:11px;color:var(--t3);transform:translateX(-50%)}
+.axis i{position:absolute;top:0;width:1px;height:4px;background:var(--line3)}
+.grid{position:absolute;top:0;bottom:18px;width:1px;background:var(--line)}
+.ph{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:var(--t1);pointer-events:none;z-index:5}
+.ph:before{content:"";position:absolute;top:-3px;left:-4px;width:10px;height:10px;border-radius:50%;background:var(--t1)}
+.nowl{position:absolute;top:0;bottom:18px;width:1px;background:var(--rec);opacity:.7}
+.away{position:absolute;top:0;bottom:18px;background:repeating-linear-gradient(135deg,transparent 0 5px,var(--line) 5px 6px)}
+.hint{position:absolute;top:8px;font-size:11px;color:var(--t3);white-space:nowrap;z-index:2;pointer-events:none}
+body.notes [data-note]{outline:1px dashed #e0457b;outline-offset:-1px;position:relative}
+body.notes [data-note]:after{content:attr(data-note);position:absolute;left:4px;top:4px;z-index:20;background:#e0457b;color:#fff;font:600 10px/1.35 -apple-system,"PingFang SC";padding:1px 5px;border-radius:4px;white-space:nowrap;pointer-events:none}
+body.notes .scroller [data-note]:after{top:auto;bottom:-14px}
+.hide{display:none!important}
+</style>
+</head>
+<body>
+<div class="meta">
+  <h1>时间线样张 · 横向</h1>
+  <div class="seg" id="mode"><button data-m="full" class="on">整理已跑</button><button data-m="raw">只有原始记录</button></div>
+  <div class="seg" id="notesw"><button data-n="0" class="on">不标注</button><button data-n="1">标注尺寸与字数</button></div>
+  <div class="seg" id="theme"><button data-t="auto" class="on">跟随系统</button><button data-t="light">浅色</button><button data-t="dark">深色</button></div>
+  <span class="note">合成数据。点轨道任意处移动播放头，拖动也行；空格播放，← → 切截图，⌘ 加滚轮缩放。</span>
+</div>
+
+<div class="win">
+  <div class="tool">
+    <div class="lights"><i></i><i></i><i></i></div>
+    <div class="tabs"><span>今天</span><span class="on">回看</span><span>关于我</span><span>设置</span></div>
+    <div class="sp"></div>
+    <div class="ib" title="搜索（⌘F）"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4-4"/></svg></div>
+    <div class="recpill"><span class="dot" style="background:var(--rec)"></span>记录中<span style="color:var(--t3)">·</span><span class="dot" id="orgdot" style="background:var(--ok)"></span><span style="color:var(--t2)" id="orgtxt">整理到 16:40</span></div>
+  </div>
+
+  <div class="head">
+    <div class="date">12月2日 周三<small>今天</small></div>
+    <div class="ib"><svg class="i" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></div>
+    <div class="ib"><svg class="i" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M9 3v4M15 3v4"/></svg></div>
+    <div class="ib" style="color:var(--t3)"><svg class="i" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></div>
+    <span class="stats num" id="stats" data-note="统计一行：时长 · 应用数 · 段数"></span>
+    <div class="sp"></div>
+    <div class="seg"><button class="on">片段</button><button>节律</button></div>
+    <button class="qbtn"><svg class="i" viewBox="0 0 24 24"><path d="M4 7h16v12H4zM9 7V5h6v2"/></svg>资料</button>
+  </div>
+  <div class="strip" id="strip" data-note="一眼条：最多 3 项，有才显示，每项 ≤ 360px（约 22 字）"></div>
+
+  <div class="detail">
+    <div class="dh" id="dh"></div>
+    <div class="db">
+      <div class="mlist" id="mlist" data-note="同一窗口连续的截图并成一组；组内每张只写变化"></div>
+      <div class="pvw">
+        <div class="pvbox"><div class="pvimg" id="pvimg"></div></div>
+        <div class="cap" id="cap"></div>
+        <div class="ticks" id="ticks" data-note="本段截图刻度；橙底 = 中途切走"></div>
+      </div>
+      <div class="info" id="info" data-note="300px · 主线 3 行约 60 字"></div>
+    </div>
+  </div>
+
+  <div class="tl-wrap">
+    <div class="tctl">
+      <div class="play" id="play" title="播放（空格）"><svg class="i" viewBox="0 0 24 24" id="pi"><path d="M8 5l11 7-11 7z"/></svg></div>
+      <button class="qbtn">60×</button>
+      <button class="qbtn" id="now">回到现在</button>
+      <span class="clock num" id="clock">13:47</span>
+      <div class="sp"></div>
+      <div class="zoom"><button id="zo">−</button><span id="zl" class="num" style="min-width:44px;text-align:center">3 小时</span><button id="zi">+</button></div>
+    </div>
+    <div class="lanes">
+      <div class="lbl" id="lbl"></div>
+      <div class="scroller" id="sc"><div class="track" id="track"></div></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const AP={
+ Xcode:["#3d8bfd","#1663e0","⌘"], 终端:["#4a4a4f","#202024","›_"], Zoom:["#4a9bff","#1f6fe5","Z"], ChatGPT:["#1fb58f","#0d8a6a","G"],
+ Chrome:["#f4c542","#e08a1e","C"], 微信:["#3fd16a","#1aa34a","微"], Claude:["#e88a6a","#c9603d","C"], Figma:["#a77bff","#7444e0","F"],
+ 备忘录:["#ffd84d","#f2b51c","备"], 邮件:["#5aa9ff","#2d7ff0","✉"], Codex:["#2b2b30","#0e0e10","❯"], 访达:["#62b8ff","#2f86f2","☺"]
+};
+const KIND={Xcode:"code",终端:"term",Codex:"term",Zoom:"meet",ChatGPT:"chat",Claude:"chat",Chrome:"web",微信:"im",Figma:"design",备忘录:"doc",邮件:"mail",访达:"web"};
+const M=s=>(+s.slice(0,2))*60+(+s.slice(3));
+const F=m=>String(Math.floor(m/60)).padStart(2,"0")+":"+String(Math.floor(m%60)).padStart(2,"0");
+const NOW=M("16:48");
+const BL=[
+ ["08:41","09:08",["微信","邮件"],"早上的消息和邮件","回了 4 条消息、读了 2 封邮件；设计评审改到下午 3 点半。",["林舟","陈默"],null,["微信 · 林舟","收件箱 · 设计评审改期","微信 · 产品群"]],
+ ["09:10","09:58",["Xcode","终端"],"排查今天页加载失败","找到原因：今天页的结果超过 64KB 上限被核心拒绝；缺口记录没有结束时间。",[],"Candid 0.2 修复",["ContextTodayView.swift","ledger.rs","candid serve — 日志"]],
+ ["10:22","11:05",["Zoom","备忘录"],"周会","定下周五前交设置页样张；你答应会后给林舟发评审时间。",["林舟","小王","陈默"],"设置页改版",["周会 · Zoom","周会记录"]],
+ ["11:05","11:41",["ChatGPT","Chrome"],"调研多平台界面做法","比较 Tauri 和 Flutter 做 Windows 版，倾向 Tauri：核心可以直接复用。",[],"Windows 版",["Tauri 和 Flutter 怎么选","tauri.app — Architecture","Flutter desktop 文档"]],
+ ["11:41","12:06",["微信"],"回消息","和 3 个人来往，约了周六吃饭；Alex 问的报价还没回。",["Alex","林舟"],null,["微信 · Alex","微信 · 家人","微信 · 林舟"]],
+ ["13:18","14:31",["Claude","Xcode","Chrome"],"梳理这一版的问题","把今天页、回看、设置的问题查清并写成计划，定了八张验收卡。",[],"Candid 0.2 修复",["这一版的问题与理顺方案","release-recovery.md","SwiftUI DatePicker 文档"]],
+ ["14:31","15:24",["Figma","Chrome"],"画时间线样张","比较横向时间线和竖向播放器，决定保留横向、按真实信息量重画。",["林舟"],"设置页改版",["时间线样张","Voxt 设置截图","Dribbble — timeline"]],
+ ["15:30","16:12",["Zoom"],"设计评审","评审通过横向方案；要求补「只有原始记录」时的样子和尺寸标注。",["林舟","陈默","小王"],"设置页改版",["设计评审 · Zoom"]],
+ ["16:12","16:48",["Xcode","Codex","终端"],"修缺口与刷新","缺口改成按时段合并；页面刷新改成不丢弃已返回的结果。",[],"Candid 0.2 修复",["ledger.rs","ContextPresentation.swift","cargo test"]]
+];
+let seed=7;const R=()=>(seed=(seed*16807)%2147483647)/2147483647;
+const SEG=[],SH=[],AI=[],AWAY=[];
+let prev=M("08:30");
+BL.forEach((b,bi)=>{
+  const s=M(b[0]),e=M(b[1]);
+  if(s-prev>8)AWAY.push([prev,s]);prev=e;
+  let t=s,k=0;
+  while(t<e){
+    const main=b[2][k%b[2].length];let len=Math.min(e-t,6+R()*16);
+    const titles=b[7];const title=titles[b[2].indexOf(main)%titles.length];
+    SEG.push({s:t,e:t+len,app:main,title,b:bi});
+    if(R()<.22&&t+len+3<e&&!["Zoom"].includes(main)){const ap=["微信","ChatGPT","Chrome"][Math.floor(R()*3)];const l=1+R()*3;SEG.push({s:t+len,e:t+len+l,app:ap,title:ap==="微信"?"微信 · 林舟":ap==="ChatGPT"?"一个快速问题":"搜索结果",b:bi,away:1});len+=l}
+    t+=len;k++;
+  }
+});
+const DELTA={code:["改了 fetchToday()","新增 ContextLoad 判断","删掉旧的重试分支","跳到 ledger_day()","加了一个测试","改了缺口合并规则"],
+ term:["cargo test：3 个失败","cargo test：全部通过","查看核心日志","git diff 2 个文件","重新编译 App"],
+ chat:["问：缺口怎么合并","回答给了两种做法","问：刷新为什么会丢结果","贴了一段报错","回答列了 4 个原因"],
+ web:["读到「限制日期范围」一节","看了 .graphical 样式示例","滚到 API 列表","打开第二个搜索结果","看了评论区"],
+ im:["林舟：评审改到 15:30","发了一张截图","Alex 问报价","群里在约周六","回了「收到」"],
+ meet:["林舟在共享屏幕","讨论设置页样张","切到演示文稿第 3 页","陈默提问"],
+ design:["调整整理轨高度","复制了一份 A 版","改了卡片圆角","加了尺寸标注"],
+ doc:["加了第 3.7 节","改了验收卡 A4","写了「不再显示的脏信息」","新增尺寸表"],
+ mail:["打开「设计评审改期」","回复了 1 封","归档 3 封"]};
+SEG.forEach(g=>{for(let t=g.s+R()*2;t<g.e;t+=2+R()*3.5){const pool=DELTA[KIND[g.app]];SH.push({t,app:g.app,title:g.title,b:g.b,away:g.away,delta:pool[Math.floor(R()*pool.length)]})}});
+const PROMPTS=["今天页为什么一直转圈","缺口记录没有结束时间怎么处理","SwiftUI 怎么限制 DatePicker 的最大日期","Tauri 和 Flutter 的包体积对比","帮我把这段话改得更口语","ImageIO 缩略图解码会不会全图解码","Observable 字典更新会不会触发整页重绘","Voxt 的设置页结构是什么样的","写一段给林舟的评审时间消息","这些测量为什么几天内就算快了"];
+SEG.forEach(g=>{if(["ChatGPT","Claude","Codex"].includes(g.app)){for(let t=g.s+1;t<g.e;t+=3+R()*6)AI.push({t,app:g.app,q:PROMPTS[Math.floor(R()*PROMPTS.length)],b:g.b})}});
+const REC=[[M("10:22"),M("11:05")],[M("15:30"),M("16:12")]];
+
+let raw=false, zoomH=3, ph=M("13:47"), playing=null;
+const icon=(a,sz)=>`<span class="app" style="width:${sz}px;height:${sz}px;font-size:${Math.round(sz*.5)}px;background:linear-gradient(180deg,${AP[a][0]},${AP[a][1]})">${AP[a][2]}</span>`;
+const curBlock=()=>{let i=BL.findIndex(b=>ph>=M(b[0])&&ph<M(b[1]));if(i<0){let best=0,bd=1e9;BL.forEach((b,j)=>{const d=Math.min(Math.abs(ph-M(b[0])),Math.abs(ph-M(b[1])));if(d<bd){bd=d;best=j}});i=best}return i};
+const segAt=t=>SEG.find(g=>t>=g.s&&t<g.e);
+
+function shot(kind,title,big){
+  const L=(w,c,h)=>`<div style="height:${(h||5)*0.62}cqh;width:${w}%;background:${c||"#d9dbe0"};border-radius:1px;margin:0 0 2.6cqh 0"></div>`;
+  const bar=`<div style="height:7%;background:#ececef;display:flex;align-items:center;gap:2.5%;padding:0 3%;flex:none"><i style="width:2.6%;aspect-ratio:1;border-radius:50%;background:#ff5f57"></i><i style="width:2.6%;aspect-ratio:1;border-radius:50%;background:#febc2e"></i><i style="width:2.6%;aspect-ratio:1;border-radius:50%;background:#28c840"></i>${big?`<span style="font-size:11px;color:#777;margin-left:3%;white-space:nowrap">${title}</span>`:""}</div>`;
+  let body="";
+  if(kind==="code")body=`<div style="flex:1;display:flex;background:#fff"><div style="width:22%;background:#f3f4f6;padding:4%">${L(80)}${L(60)}${L(70,"#9fc5ff")}${L(50)}${L(65)}</div><div style="flex:1;padding:4%">${L(40,"#c678dd")}${L(70,"#61afef")}${L(55)}${L(80,"#98c379")}${L(35,"#c678dd")}${L(60,"#e5c07b")}${L(75)}${L(45,"#61afef")}</div></div>`;
+  else if(kind==="term")body=`<div style="flex:1;background:#1f2024;padding:5%">${L(55,"#4ade80")}${L(80,"#6b7280")}${L(70,"#6b7280")}${L(40,"#facc15")}${L(65,"#6b7280")}${L(30,"#4ade80")}</div>`;
+  else if(kind==="chat")body=`<div style="flex:1;display:flex;background:#fafafa"><div style="width:20%;background:#f0f0f2;padding:4%">${L(80)}${L(70)}${L(85)}${L(60)}</div><div style="flex:1;padding:5% 8%;display:flex;flex-direction:column;gap:5%"><div style="align-self:flex-end;width:45%;height:10%;background:#e3e3e8;border-radius:6px"></div><div>${L(90)}${L(85)}${L(70)}${L(80)}</div><div style="align-self:flex-end;width:35%;height:10%;background:#e3e3e8;border-radius:6px"></div><div>${L(75)}${L(60)}</div></div></div>`;
+  else if(kind==="web")body=`<div style="flex:1;background:#fff"><div style="height:9%;background:#f5f5f7;border-bottom:1px solid #e5e5ea"></div><div style="display:flex;gap:5%;padding:5%"><div style="flex:2">${L(60,"#1d1d1f",8)}${L(95)}${L(90)}${L(85)}${L(92)}${L(70)}</div><div style="flex:1;background:#f0f4ff;border-radius:4px;height:60%"></div></div></div>`;
+  else if(kind==="im")body=`<div style="flex:1;display:flex;background:#f5f5f5"><div style="width:30%;background:#ececec;padding:4%">${[0,1,2,3,4].map(()=>`<div style="display:flex;gap:6%;margin-bottom:8%"><i style="width:22%;aspect-ratio:1;background:#cfd2d6;border-radius:3px"></i><div style="flex:1">${L(70)}${L(45)}</div></div>`).join("")}</div><div style="flex:1;padding:6%;display:flex;flex-direction:column;gap:6%"><div style="width:50%;height:9%;background:#fff;border-radius:4px"></div><div style="align-self:flex-end;width:40%;height:9%;background:#95ec69;border-radius:4px"></div><div style="width:60%;height:9%;background:#fff;border-radius:4px"></div><div style="align-self:flex-end;width:30%;height:9%;background:#95ec69;border-radius:4px"></div></div></div>`;
+  else if(kind==="meet")body=`<div style="flex:1;background:#1c1c1e;display:grid;grid-template-columns:1fr 1fr;gap:3%;padding:4%">${["#3b3f4a","#464a52","#3f4450","#4a4f58"].map(c=>`<div style="background:${c};border-radius:4px;display:grid;place-items:center"><i style="width:22%;aspect-ratio:1;border-radius:50%;background:#6b7280"></i></div>`).join("")}</div>`;
+  else if(kind==="design")body=`<div style="flex:1;display:flex;background:#e9e9ec"><div style="width:16%;background:#fff;padding:4%">${L(80)}${L(60)}${L(70)}</div><div style="flex:1;padding:6%;display:grid;grid-template-columns:1fr 1fr;gap:6%"><div style="background:#fff;border-radius:3px;box-shadow:0 0 0 1px #d4d4d8"></div><div style="background:#fff;border-radius:3px;box-shadow:0 0 0 1px #a78bfa"></div></div><div style="width:16%;background:#fff"></div></div>`;
+  else body=`<div style="flex:1;background:#fffdf5;padding:6%">${L(45,"#1d1d1f",8)}${L(90)}${L(85)}${L(70)}${L(88)}${L(60)}</div>`;
+  return `<div style="width:100%;height:100%;container-type:size;display:flex;flex-direction:column;background:#fff">${bar}${body}</div>`;
+}
+
+function renderHead(){
+  const total=SEG.reduce((a,g)=>a+(g.e-g.s),0);
+  document.getElementById("stats").textContent=`记录 ${Math.floor(total/60)} 小时 ${Math.round(total%60)} 分 · 12 个应用 · ${raw?SEG.length+" 段窗口":BL.length+" 段"}`;
+  document.getElementById("strip").innerHTML=raw?
+   `<span class="chip"><span class="dot" style="background:var(--wait)"></span><span class="k">整理没在运行</span><b>截图摘录等 4 项是关的</b><span style="color:var(--t2);text-decoration:underline;margin-left:4px">打开</span></span><span class="chip"><span class="k">下一场</span><b>17:30 一对一</b></span>`:
+   `<span class="chip"><span class="dot" style="background:var(--wait)"></span><span class="k">等你</span><b>给林舟发评审时间</b></span><span class="chip"><span class="dot" style="background:var(--wait)"></span><span class="k">等你</span><b>回 Alex 的报价</b></span><span class="chip"><span class="k">下一场</span><b>17:30 一对一</b><span style="color:var(--t3)">还有 42 分钟</span></span>`;
+  document.getElementById("orgdot").style.background=raw?"var(--wait)":"var(--ok)";
+  document.getElementById("orgtxt").textContent=raw?"整理没在运行":"整理到 16:40";
+}
+
+function renderDetail(){
+  const bi=curBlock(),b=BL[bi],s=M(b[0]),e=M(b[1]);
+  const shots=SH.filter(x=>x.b===bi&&!x.away);
+  let cur=shots.reduce((a,x)=>Math.abs(x.t-ph)<Math.abs(a.t-ph)?x:a,shots[0]);
+  const segs=SEG.filter(g=>g.b===bi),aways=segs.filter(g=>g.away);
+  const mainApps=[...new Set(segs.filter(g=>!g.away).map(g=>g.app))];
+  const title=raw?`${mainApps[0]} · ${segs.find(g=>!g.away).title}`:b[3];
+  document.getElementById("dh").innerHTML=`<span style="display:flex;gap:3px">${mainApps.slice(0,3).map(a=>icon(a,26)).join("")}</span>
+   <div style="min-width:0"><div class="tt" data-note="15pt 半粗 · 1 行">${title}</div><div class="st num">${mainApps.join("、")} · ${b[0]} – ${b[1]} · ${Math.round(e-s)} 分钟${aways.length?` · 中途切走 ${aways.length} 次`:""}</div></div>
+   <div class="sp"></div><div class="ib">···</div><div class="ib">✕</div>`;
+  const groups=[];shots.forEach(x=>{const g=groups[groups.length-1];if(g&&g.title===x.title&&g.app===x.app)g.items.push(x);else groups.push({title:x.title,app:x.app,items:[x]})});
+  document.getElementById("mlist").innerHTML=groups.map(g=>{const open=g.items.includes(cur),last=g.items[g.items.length-1];
+    return `<div class="grp ${open?"open":""}">
+    <div class="mrow ${open&&g.items.length===1?"on":""}" data-t="${(open?cur:last).t}">
+      <div class="th">${shot(KIND[g.app],g.title)}</div>
+      <div style="min-width:0"><div class="tl">${g.title}</div><div class="tm num">${F(g.items[0].t)}${g.items.length>1?` – ${F(last.t)} · ${g.items.length} 张`:""}</div></div></div>
+    ${g.items.length>1&&open?`<div class="subs">${g.items.map(x=>`<div class="sub ${x===cur?"on":""}" data-t="${x.t}"><span class="num">${F(x.t)}</span><span>${x.delta}</span></div>`).join("")}</div>`:
+      g.items.length===1?"":`<div class="sub1">${last.delta}</div>`}
+    </div>`}).join("");
+  document.querySelectorAll(".mrow,.sub").forEach(el=>el.onclick=()=>{ph=+el.dataset.t+0.01;update(false)});
+  const on=document.querySelector(".sub.on")||document.querySelector(".grp.open");if(on)on.scrollIntoView({block:"nearest"});
+  document.getElementById("pvimg").innerHTML=shot(KIND[cur.app],cur.title,1);
+  document.getElementById("cap").innerHTML=`${icon(cur.app,16)}<b>${cur.title}</b><span class="num" style="margin-left:auto">${F(cur.t)} · 第 ${shots.indexOf(cur)+1} / ${shots.length} 张</span>`;
+  const X=t=>((t-s)/(e-s)*100)+"%";
+  document.getElementById("ticks").innerHTML=aways.map(g=>`<u style="left:${X(g.s)};width:calc(${X(g.e)} - ${X(g.s)})" title="切到 ${g.app}"></u>`).join("")+shots.map(x=>`<i class="${x===cur?"on":""}" style="left:${X(x.t)}"></i>`).join("");
+  const ai=AI.filter(x=>x.b===bi);
+  const top=[...segs.filter(g=>!g.away).reduce((m,g)=>m.set(g.title,(m.get(g.title)||0)+(g.e-g.s)),new Map())].sort((a,c)=>c[1]-a[1]);
+  const awayChips=Object.entries(aways.reduce((m,g)=>(m[g.app]=(m[g.app]||0)+(g.e-g.s),m),{})).map(([a,d])=>`<span class="tag">${a} ${Math.max(1,Math.round(d))} 分</span>`).join(" ");
+  document.getElementById("info").innerHTML=(raw?
+   `<div class="sec"><h4>这段的窗口</h4>${top.slice(0,4).map(([t,d])=>`<div class="kv"><span style="color:var(--t1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${t}</span><span class="num" style="color:var(--t2);flex:none">${Math.round(d)} 分</span></div>`).join("")}</div>`:
+   `<div class="sec"><h4>这段在做什么</h4><div class="claim">${b[4]}</div></div>
+    <div class="sec"><h4>留下了什么</h4><ul class="ul">${b[6]?`<li>推进了「${b[6]}」</li>`:""}${bi===2?"<li>1 件等你：给林舟发评审时间</li>":""}${bi===4?"<li>1 件等你：回 Alex 的报价</li>":""}<li>${shots.length} 张截图${ai.length?`、${ai.length} 条 AI 对话`:""}${REC.some(r=>r[0]===s)?"、1 段录音（已转写）":""}</li></ul></div>`)+
+   `<div class="sec"><h4>概况</h4>
+     <div class="kv"><span>时长</span><span class="num">${Math.round(e-s)} 分钟</span></div>
+     ${aways.length?`<div class="kv"><span>中途切走</span><span>${awayChips}</span></div>`:""}
+     ${!raw&&b[5].length?`<div class="kv"><span>人</span><span>${b[5].join("、")}</span></div>`:""}
+     ${!raw&&b[6]?`<div class="kv"><span>事</span><span>${b[6]}</span></div>`:""}</div>`+
+   (ai.length?`<div class="sec"><h4>同一时间问 AI</h4>${ai.slice(0,3).map(x=>`<div class="mini">${icon(x.app,16)}<span>${x.q}</span></div>`).join("")}${ai.length>3?`<div class="more">还有 ${ai.length-3} 条</div>`:""}</div>`:"");
+  document.getElementById("clock").textContent=F(ph);
+}
+
+let PPM=1;const GAP=20,GAPW=64;let MAP=[];
+function buildMap(){MAP=[];let t=M("08:00"),x=0;const pts=[...AWAY.filter(a=>a[1]-a[0]>GAP)].sort((a,b)=>a[0]-b[0]);
+  for(const a of pts){MAP.push([t,a[0],x,PPM]);x+=(a[0]-t)*PPM;MAP.push([a[0],a[1],x,GAPW/(a[1]-a[0])]);x+=GAPW;t=a[1]}
+  MAP.push([t,M("18:00")+1,x,PPM])}
+function X(t){for(const [a,b,x,k] of MAP)if(t<b||b>M("18:00"))return x+(Math.max(a,t)-a)*k;return 0}
+function T(px){for(const [a,b,x,k] of MAP){const w=(b-a)*k;if(px<x+w)return a+(px-x)/k}return M("18:00")}
+const inGap=t=>AWAY.some(a=>a[1]-a[0]>GAP&&t>a[0]+1&&t<a[1]-1);
+const fmtDur=d=>d>=60?`${Math.floor(d/60)} 小时 ${Math.round(d%60)} 分`:`${Math.round(d)} 分钟`;
+function renderTimeline(){
+  const sc=document.getElementById("sc"),W=sc.clientWidth;PPM=W/(zoomH*60);
+  buildMap();const D0=M("08:00"),D1=M("18:00"),TW=X(D1);
+  const H={blk:raw?0:44,scr:40,shot:62,ai:28,rec:26};
+  const lanes=[]; if(!raw)lanes.push(["blk","整理"]); lanes.push(["scr","屏幕"],["shot","截图"],["ai","AI"],["rec","录音"]);
+  document.getElementById("lbl").innerHTML=lanes.map(([k,n])=>`<div style="height:${H[k]}px">${n}</div>`).join("")+`<div style="height:18px"></div>`;
+  let h=`<div class="track" style="width:${TW}px">`;
+  const step=zoomH<=1?5:zoomH<=3?15:60;
+  for(let t=D0;t<=D1;t+=step){if(inGap(t))continue;h+=`<div class="grid" style="left:${X(t)}px;${t%60?"opacity:.5":""}"></div>`}
+  AWAY.forEach(a=>{const w=X(a[1])-X(a[0]);h+=`<div class="away" style="left:${X(a[0])}px;width:${w}px"></div>`;if(a[1]-a[0]>GAP)h+=`<div class="hint" style="left:${X(a[0])}px;top:calc(50% - 22px);width:${w}px;text-align:center;white-space:normal;line-height:1.3;color:var(--t2)">离开<br><span class="num">${fmtDur(a[1]-a[0])}</span></div>`});
+  if(!raw){
+    h+=`<div class="ln" style="height:${H.blk}px">`;
+    BL.forEach((b,i)=>{const s=M(b[0]),e=M(b[1]),w=X(e)-X(s)-3;const on=i===curBlock();
+      const note=i===5?`data-note="宽 ${Math.round(w)}px：标题约 ${Math.max(0,Math.floor((w-14)/12))} 字，主线 1 行"`:"";
+      h+=w<56?`<div class="blk slim ${on?"on":""}" data-t="${s}" style="left:${X(s)+1}px;width:${Math.max(4,w)}px" title="${b[3]}"></div>`
+        :`<div class="blk ${on?"on":""}" data-t="${s}" ${note} style="left:${X(s)+1}px;width:${w}px"><b>${b[3]}</b>${w>110?`<span>${b[4]}</span>`:""}</div>`});
+    h+=`</div>`;
+  }
+  h+=`<div class="ln" style="height:${H.scr}px">`;
+  let lastX=-99,lastBadge=null,cnt=0;
+  SEG.forEach((g,i)=>{const x=X(g.s),w=Math.max(2,X(g.e)-X(g.s)-1);
+    h+=`<div class="bar" data-t="${g.s}" style="left:${x}px;top:26px;width:${w}px;background:linear-gradient(180deg,${AP[g.app][0]},${AP[g.app][1]});opacity:${g.away?.55:.9}" title="${g.app} · ${g.title}"></div>`;
+    const newApp=i===0||SEG[i-1].app!==g.app;
+    if(newApp){
+      if(x-lastX<24){cnt++;if(lastBadge!==null)h=h.replace(`%B${lastBadge}%`,`<span class="badge">+${cnt}</span>`).replace(new RegExp(`%B${lastBadge}%`,"g"),"")}
+      else{if(lastBadge!==null)h=h.replace(new RegExp(`%B${lastBadge}%`,"g"),"");lastBadge=i;cnt=0;lastX=x;
+        h+=`<div class="ico" style="left:${x}px">${icon(g.app,18)}%B${i}%</div>`;
+        let run=g.e;for(let j=i+1;j<SEG.length&&SEG[j].app===g.app;j++)run=SEG[j].e;
+        const room=X(run)-X(g.s)-50;if(room>60)h+=`<div class="wt" style="left:${x+44}px;max-width:${room}px">${g.title}</div>`;}
+    }
+  });
+  h=h.replace(/%B\d+%/g,"");
+  h+=`</div>`;
+  h+=`<div class="ln" style="height:${H.shot}px">`;
+  const bucket=zoomH<=1?5:zoomH<=3?15:30;
+  for(let t=D0;t<D1;t+=bucket){const xs=SH.filter(x=>x.t>=t&&x.t<t+bucket);if(!xs.length)continue;const mid=xs[Math.floor(xs.length/2)];
+    const w=X(t+bucket)-X(t)-4;if(w<20)continue;const note=t===M("13:30")?`data-note="${bucket} 分钟一格 · ${Math.round(w)}px"`:"";
+    h+=`<div class="tile" data-t="${mid.t}" ${note} style="left:${X(t)+2}px;width:${w}px">${shot(KIND[mid.app],mid.title)}<span class="n">${xs.length}</span></div>`}
+  h+=`</div>`;
+  h+=`<div class="ln" style="height:${H.ai}px">`;
+  const ab=zoomH<=1?3:zoomH<=3?8:20;
+  for(let t=D0;t<D1;t+=ab){const xs=AI.filter(x=>x.t>=t&&x.t<t+ab);if(!xs.length)continue;
+    h+=`<div class="bub" data-t="${xs[0].t}" style="left:${X(t+ab/2)-8}px" title="${xs.map(x=>x.q).join("\n")}">${xs.length>1?xs.length:"·"}</div>`}
+  h+=`</div><div class="ln" style="height:${H.rec}px">`;
+  REC.forEach(r=>h+=`<div class="wave" style="left:${X(r[0])}px;width:${X(r[1])-X(r[0])}px"></div>`);
+  h+=`</div><div class="axis">`;
+  const lstep=zoomH<=1?10:zoomH<=3?15:60;
+  let lx=-99;for(let t=D0;t<=D1;t+=lstep){if(inGap(t)||X(t)-lx<44)continue;lx=X(t);h+=`<i style="left:${X(t)}px"></i><span class="num" style="left:${X(t)}px">${F(t)}</span>`}
+  h+=`</div><div class="nowl" style="left:${X(NOW)}px"></div><div class="ph" id="ph" style="left:${X(ph)}px"></div></div>`;
+  document.getElementById("track").outerHTML=h.replace('<div class="track"','<div class="track" id="track"');
+  document.querySelectorAll("#track [data-t]").forEach(el=>el.addEventListener("click",ev=>{ev.stopPropagation();ph=+el.dataset.t+0.01;update(false)}));
+}
+function placePH(){const el=document.getElementById("ph");if(el)el.style.left=X(ph)+"px"}
+function ensureVisible(){const sc=document.getElementById("sc"),x=X(ph);if(x<sc.scrollLeft+40||x>sc.scrollLeft+sc.clientWidth-40)sc.scrollLeft=x-sc.clientWidth*.45}
+let lastBlock=-1;
+function update(full){
+  const bi=curBlock();
+  if(full||bi!==lastBlock){renderTimeline();lastBlock=bi}else placePH();
+  renderDetail();ensureVisible();
+}
+const sc=document.getElementById("sc");let drag=false;
+const tAt=ev=>{const r=sc.getBoundingClientRect();return T(ev.clientX-r.left+sc.scrollLeft)};
+sc.addEventListener("mousedown",ev=>{drag=true;ph=Math.min(NOW,tAt(ev));update(false)});
+window.addEventListener("mousemove",ev=>{if(drag){ph=Math.min(NOW,Math.max(M("08:00"),tAt(ev)));update(false)}});
+window.addEventListener("mouseup",()=>drag=false);
+sc.addEventListener("wheel",ev=>{if(ev.metaKey||ev.ctrlKey){ev.preventDefault();zoom(ev.deltaY>0?1:-1)}},{passive:false});
+const Z=[1,3,8];function zoom(d){const i=Math.max(0,Math.min(2,Z.indexOf(zoomH)+d));zoomH=Z[i];document.getElementById("zl").textContent=zoomH+" 小时";update(true)}
+document.getElementById("zi").onclick=()=>zoom(-1);document.getElementById("zo").onclick=()=>zoom(1);
+document.getElementById("now").onclick=()=>{ph=NOW-0.5;update(false)};
+function play(){const ic=document.getElementById("pi");if(playing){clearInterval(playing);playing=null;ic.innerHTML='<path d="M8 5l11 7-11 7z"/>';return}
+  ic.innerHTML='<path d="M8 5v14M16 5v14"/>';playing=setInterval(()=>{ph+=0.25;if(ph>=NOW){ph=NOW;play()}update(false)},50)}
+document.getElementById("play").onclick=play;
+document.addEventListener("keydown",e=>{if(e.key===" "){e.preventDefault();play()}
+  if(e.key==="ArrowRight"||e.key==="ArrowLeft"){e.preventDefault();const xs=SH.filter(x=>!x.away);const i=xs.findIndex(x=>x.t>ph+0.02);const j=e.key==="ArrowRight"?(i<0?xs.length-1:i):Math.max(0,(i<0?xs.length:i)-2);ph=xs[j].t;update(false)}});
+document.getElementById("mode").onclick=e=>{const m=e.target.dataset.m;if(!m)return;raw=m==="raw";document.querySelectorAll("#mode button").forEach(b=>b.classList.toggle("on",b.dataset.m===m));renderHead();update(true)};
+document.getElementById("notesw").onclick=e=>{const n=e.target.dataset.n;if(!n)return;document.body.classList.toggle("notes",n==="1");document.querySelectorAll("#notesw button").forEach(b=>b.classList.toggle("on",b.dataset.n===n))};
+document.getElementById("theme").onclick=e=>{const t=e.target.dataset.t;if(!t)return;document.querySelectorAll("#theme button").forEach(b=>b.classList.toggle("on",b.dataset.t===t));if(t==="auto")document.documentElement.removeAttribute("data-theme");else document.documentElement.setAttribute("data-theme",t)};
+window.addEventListener("resize",()=>update(true));
+renderHead();update(true);
+</script>
+</body>
+</html>
