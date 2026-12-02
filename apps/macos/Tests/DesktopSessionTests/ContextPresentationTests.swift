@@ -151,17 +151,34 @@ import Testing
     }
 
     /// A block without a reading names its end, sources, length and record count instead of "processing".
-    @Test func unorganizedTimeIsOneLineWithTheReason() throws {
-        let json = #"{"id":"block:s","start":1796140800000,"end":1796142180000,"main":null,"refs":[],"sources":["screen"],"ref_count":54}"#
+    @Test func todayRowsAreReadableAndRunsOfOneWindowMerge() throws {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
-        let block = try decoder.decode(ContextBlock.self, from: Data(json.utf8))
-        #expect(block.refCount == 54 && block.sources == ["screen"])
-        let alone = ContextTodayView.unorganizedSummary([block], alone: true, reason: "waiting_power")
-        #expect(alone.contains(TimeInterval(23 * 60).spokenDuration) && alone.contains(BackgroundPower.label("waiting_power")))
-        #expect(!alone.contains("54"), "a record count tells the reader nothing")
-        let tail = ContextTodayView.unorganizedSummary([block], alone: false, reason: nil)
-        #expect(tail != alone && !tail.contains(BackgroundPower.label("waiting_power")))
+        func block(_ id: String, _ start: Int64, main: String? = nil, label: String? = nil, app: String = "SYNTHETIC App") throws -> ContextBlock {
+            let fields: [String: Any?] = ["id": id, "start": start, "end": start + 60_000, "main": main, "label": label,
+                                          "refs": [], "sources": ["screen"], "ref_count": 4,
+                                          "apps": [["name": app, "seconds": 60]]]
+            let data = try JSONSerialization.data(withJSONObject: fields.mapValues { $0 ?? NSNull() })
+            return try decoder.decode(ContextBlock.self, from: data)
+        }
+        let rows = ContextTodayView.blockRows([
+            try block("a", 0, label: "SYNTHETIC App · build"),
+            try block("b", 60_000, label: "SYNTHETIC App · build"),
+            try block("c", 120_000, main: "SYNTHETIC reviewed the settings page"),
+        ])
+        #expect(rows.map(\.title) == ["SYNTHETIC reviewed the settings page", "SYNTHETIC App · build"], "newest first, one-minute runs merged")
+        #expect(rows[1].apps.first?.seconds == 120)
+        for row in rows { #expect(!row.title.contains("条记录") && !row.title.contains("records")) }
+        #expect(ContextTodayView.appLine(rows[1].apps)?.contains(TimeInterval(120).spokenDuration) == true)
+    }
+
+    @Test func heroLineSaysTheDayInOneSentence() throws {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let glance = try decoder.decode(ContextGlance.self, from: Data(#"{"screen_seconds":22320,"apps":[{"name":"Ghostty","seconds":9600},{"name":"Chrome","seconds":5700}],"prompts":38,"mails":12}"#.utf8))
+        let line = try #require(ContextTodayView.heroLine(glance, isToday: true, recording: true, waiting: 3))
+        #expect(line.contains("Ghostty") && line.contains("Chrome") && line.contains(TimeInterval(22320).spokenDuration))
+        #expect(ContextTodayView.heroLine(nil, isToday: false, recording: true, waiting: 0) == nil)
     }
 
     @Test func aFailedRefreshKeepsWhatIsOnScreen() async throws {

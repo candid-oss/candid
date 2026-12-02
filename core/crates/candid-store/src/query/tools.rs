@@ -75,39 +75,9 @@ impl TimelineStore {
             let we = Some(we_ms);
             let f = self.event_filter(ctx, None, None, None, None, ws, we, None);
             let total = self.db.scalar(&format!("SELECT COUNT(*) FROM events e WHERE {}", f.sql()), &f.params)?;
-            // Focus time per app. `app.focus` rows only mark switches, so a span without an explicit end runs until the
-            // last observation the same source recorded before the next switch, plus a one-minute tail.
+            // Focus time per app, shared with Today's glance so both report the same numbers.
             let focus_spans = || -> Result<Vec<(String, String, i64, i64)>> {
-                let mut g = f.clone();
-                g.add("e.kind='app.focus' AND e.start_ms IS NOT NULL", vec![]);
-                let rows = self.db.query(
-                    &format!(
-                        "SELECT e.source_id,COALESCE(e.app_bundle_id,'?'),COALESCE(e.app_name,e.app_bundle_id,'?'),e.start_ms,e.end_ms FROM events e WHERE {} ORDER BY e.source_id,e.start_ms",
-                        g.sql()
-                    ),
-                    &g.params,
-                    |r| (r.text(0), r.text(1), r.text(2), r.int(3), r.opt_int(4)),
-                )?;
-                let mut spans = Vec::new();
-                for (i, r) in rows.iter().enumerate() {
-                    let next = rows.get(i + 1).filter(|n| n.0 == r.0).map(|n| n.3);
-                    let end = match r.4 {
-                        Some(explicit) => explicit,
-                        None => {
-                            let last = self.db.scalar(
-                                "SELECT COALESCE(MAX(start_ms),0) FROM events WHERE source_id=? AND kind IN ('app.focus','window.focus','screen.text','screen.shot') AND start_ms>=? AND start_ms<?",
-                                &[text(&r.0), int(r.3), int(next.unwrap_or(i64::MAX))],
-                            )?;
-                            let mut end = last.max(r.3) + 60_000;
-                            if let Some(n) = next {
-                                end = end.min(n);
-                            }
-                            end
-                        }
-                    };
-                    spans.push((r.1.clone(), r.2.clone(), r.3.max(ws.unwrap_or(r.3)), end.min(we_ms)));
-                }
-                Ok(spans.into_iter().filter(|s| s.3 > s.2).collect())
+                Ok(self.focus_spans(&f, ws, we_ms)?.into_iter().map(|s| (s.bundle, s.app, s.start, s.end)).collect())
             };
             let mut groups: Vec<OverviewGroup> = Vec::new();
             match group_by.as_str() {

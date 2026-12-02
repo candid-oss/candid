@@ -64,7 +64,8 @@ struct AIHomeView: View {
                            focused: $composerFocused)
         }
         .padding(.horizontal, Space.page).padding(.top, 62).padding(.bottom, Space.m)
-        .frame(maxWidth: 820, maxHeight: .infinity, alignment: .topLeading)
+        // Today's two columns (story and side) need the room; the conversation alone reads fine at this width too.
+        .frame(maxWidth: todayContext == nil ? 820 : 1180, maxHeight: .infinity, alignment: .topLeading)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityIdentifier("candid.today")
         .onAppear { model.showInTimeline = showInTimeline }

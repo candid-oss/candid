@@ -58,7 +58,12 @@ impl TimelineStore {
             |access| {
                 let args = request.args();
                 match request.action() {
-                    "today" => self.delivery_today(client, args, calendar, access.scope().max_result_bytes),
+                    "today" => {
+                        // Window names are text; app time and titles are read through the caller's scope.
+                        let scope = access.scope();
+                        let glance = scope.text;
+                        self.delivery_today(client, args, calendar, scope.max_result_bytes, glance)
+                    }
                     "now" => self.delivery_now(client),
                     "loops" => self.delivery_loop_list(access, args),
                     "attention" => self.delivery_attention(client, calendar),
@@ -103,6 +108,7 @@ impl TimelineStore {
         args: &Map<String, Value>,
         calendar: &[CalendarOccurrence],
         max_bytes: i64,
+        glance: bool,
     ) -> Result<Value> {
         let clock = &self.clock;
         let now = clock.now_ms();
@@ -175,7 +181,10 @@ impl TimelineStore {
         // review) in one compact read, and the client pages on with `day_blocks` from `next_cursor`.
         // A busy day used to overflow and fail the whole page.
         const REVIEW_BYTES: i64 = 6_000;
-        let reserve = if day < today { REVIEW_BYTES } else { 0 };
+        // Room for the glance and the block names added after the blocks are read (bounded: five apps, and per
+        // block a cut window name and three apps).
+        const GLANCE_BYTES: i64 = 4_000;
+        let reserve = if day < today { REVIEW_BYTES } else { 0 } + if glance { GLANCE_BYTES } else { 0 };
         let left = max_bytes - crate::query::core::encoded_len(&out) as i64 - reserve - 256;
         let blocks = if left > 1024 {
             let request = DayBlocksRequest { date: date.clone(), limit: Some(20), ..Default::default() };
@@ -205,6 +214,24 @@ impl TimelineStore {
         if day < today && !notes.is_empty() {
             out["review"] = json!(notes.iter().map(|(text, _)| *text).collect::<Vec<_>>().join("\n"));
             out["review_refs"] = json!(notes.iter().flat_map(|(_, refs)| refs.iter()).collect::<Vec<_>>());
+        }
+        let mut blocks = blocks;
+        if glance {
+            let start = clock.zone.day_start(day);
+            let end = day.succ_opt().map_or(start + 86_400_000, |next| clock.zone.day_start(next)).min(now.max(start));
+            let Some((ctx, false)) = self.load_client(client)? else { return Err(TimelineError::Denied("out_of_scope".into())) };
+            let (summary, spans) = self.today_glance(&ctx, start, end)?;
+            out["glance"] = summary;
+            let titles = self.window_titles(&ctx, start, end)?;
+            for block in blocks.as_mut().and_then(|page| page["items"].as_array_mut()).into_iter().flatten() {
+                let (Some(s), Some(e)) = (block["start"].as_i64(), block["end"].as_i64()) else { continue };
+                if let Some((title, apps)) = super::today_glance::block_label(&spans, &titles, s, e) {
+                    if block["main"].is_null() {
+                        block["label"] = json!(title);
+                    }
+                    block["apps"] = json!(apps);
+                }
+            }
         }
         if let Some(blocks) = blocks {
             out["activity_blocks"] = blocks;

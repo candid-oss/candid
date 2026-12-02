@@ -96,6 +96,28 @@ public struct ContextBlock: Decodable, Identifiable, Sendable {
     /// Source kinds in the block (`screen`, `mail`, …) and the total number of cited records; older cores omit them.
     public let sources: [String]?
     public let refCount: Int?
+    /// For a block organizing has not named: its main window (「Ghostty · release-recovery」). App only.
+    public let label: String?
+    /// Screen time per app inside the block, longest first. App only.
+    public let apps: [ContextAppTime]?
+}
+
+public struct ContextAppTime: Decodable, Hashable, Sendable {
+    public let name: String
+    public let seconds: Int
+
+    public init(name: String, seconds: Int) {
+        self.name = name
+        self.seconds = seconds
+    }
+}
+
+/// What Today can say without a model (screen time, apps, prompts written, mails received). App only.
+public struct ContextGlance: Decodable, Sendable {
+    public let screenSeconds: Int
+    public let apps: [ContextAppTime]
+    public let prompts: Int
+    public let mails: Int
 }
 
 public enum ContextThreadState: String, Decodable, Sendable {
@@ -159,6 +181,7 @@ public struct ContextToday: Decodable, Sendable {
     public let review: String?
     public let reviewRefs: [ContextRef]?
     public let activityBlocks: ContextPage<ContextBlock>?
+    public let glance: ContextGlance?
 }
 
 public struct ContextPage<Item: Decodable & Sendable>: Decodable, Sendable {
