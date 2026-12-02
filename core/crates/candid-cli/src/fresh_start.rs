@@ -128,6 +128,8 @@ fn dry_run(o: &Options) -> Res<Value> {
 fn start(o: &Options) -> Res<Value> {
     let root = library(&o.support)?;
     phase(o.json, "prepare");
+    // The App stops its core just before running this: wait for it to let go of the library.
+    drop(lock_root(&root)?);
     // Opening it once the normal way upgrades an older schema and folds the WAL into the database, so the archive
     // is one self-contained file at the current version. It also refuses while a core holds the library.
     {

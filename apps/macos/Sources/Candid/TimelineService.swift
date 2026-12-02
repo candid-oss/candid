@@ -126,6 +126,12 @@ import CandidClient
         supervisor?.stop()
     }
 
+    /// Starts the core again after `stop()`, on the same locations: `candid fresh-start` replaced the library
+    /// underneath it and the App keeps running.
+    func startAgain() {
+        supervisor?.start()
+    }
+
     var channel: LocalChannel? {
         guard let supervisor, case .running = supervisor.state else { return nil }
         return supervisor.channel

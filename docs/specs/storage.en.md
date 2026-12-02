@@ -307,6 +307,18 @@ Rules:
 
 The existing old stores (the Mac desktop ledger and the Hub library) are read-only. Migration happens in the new library, and the old library is not deleted before verification passes. For migrations already completed, see [legacy-migration](../research/legacy-migration.md).
 
+<a id="fresh-start"></a>
+
+### 12.0 Fresh start: keep only the last few days
+
+When the history is long, organizing all of it at once costs too much power. `candid fresh-start` ("Start from the last few days" in the App) archives the library whole and starts a new one with only the last few days (3 by default, 1 to 30):
+
+- **Archive**: the library directory is renamed in place to `<name>-archive-<time>` (same volume, instant, nothing copied), gets an `ARCHIVED.json`, and its database and `store.json` become read-only. The core refuses to open a directory with this marker as a library.
+- **What the new library carries**: settings, sources, connector progress (`source_cursors` and the AI session checkpoints), AI providers and models, clients, your corrections, tombstones and media deletions come over whole; from `store_meta` only setting keys (models, features, power, budget, voiceprints, skill authorizations and the like), not derived state such as scan progress. Raw records come over only if they started, ended or were ingested from midnight of the first kept day on: events with their text, originals (hard links into the archive, copies only where a link is impossible), threads, media and AI chats; the records they point to (a screenshot's parent, a transcript's recording, a prompt's work) come with them, so no reference dangles. Conversations, excerpts, blocks, items, people, understanding and jobs never come over; the [first processing run](workflows.en.md#first-run) rebuilds them from the kept days.
+- **Identifiers kept**: event ids and ingest sequence numbers keep their values and new records continue the archive's sequence, so backfilling the archive later causes no collision. The new library records the archive path, the first kept day and what it carried in `store_meta` under `fresh_start.archive/1`.
+- **History floor**: in the new library, connectors that re-read their whole history (AI sessions, mail, calendar, reminders, browser history, project folders) do not add new records that ended before the first kept day; records already in the library are updated as usual, and children of a record left out are left out with it. The user's own captures and imports are never held back.
+- **Failure and undo**: any failure renames the archive back, and the library is as before. `candid fresh-start --undo` moves the new library to `<name>-fresh-<time>` (kept) and makes the archive the library again, writable.
+
 <a id="live-mirror"></a>
 
 ### 12.1 Incremental mirror and switching to direct write

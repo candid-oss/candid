@@ -141,6 +141,7 @@ struct HomeRootView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .candidQuickAction)) { note in
             if note.object as? String == "settings" { page = .settings; raiseMainWindow(); return }
+            if note.object as? String == "about-me" { showingContextProfile = false; page = .aboutMe; raiseMainWindow(); return }
             if let action = note.object as? QuickAction { perform(action) }
         }
         .onReceive(NotificationCenter.default.publisher(for: .candidCaptureAllowedWindow)) { _ in

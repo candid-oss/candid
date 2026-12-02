@@ -75,8 +75,18 @@ pub fn estimate_on(db: &Connection, schema: &str, from_ms: i64, _clock: &Clock) 
         .unwrap_or(None)
         .unwrap_or(DEFAULT_LATENCY_MS);
     let calls = screen + blocks + conversations + people + memory;
+    // Where the summary model runs decides how many calls go at once.
+    let config: Value = db
+        .query_row(&format!("SELECT value FROM {schema}.store_meta WHERE key='models.config/1'"), [], |r| r.get::<_, String>(0))
+        .ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(Value::Null);
+    let provider = config["roles"].as_array().into_iter().flatten().find(|a| a["role"] == "summary" && a["model"].is_object())
+        .and_then(|a| config["providers"].as_array().into_iter().flatten().find(|p| p["provider_id"] == a["model"]["provider_id"]));
+    let remote = provider.is_some_and(|p| !crate::feature_settings::is_loopback(p["base_url"].as_str().unwrap_or("")));
     Ok(json!({
         "calls": calls,
+        "minutes": minutes(calls, latency, remote),
+        "remote": remote,
+        "provider": provider.and_then(|p| p["name"].as_str()),
         "stages": {"screen": screen, "blocks": blocks, "items": conversations + people, "memory": memory},
         "latency_ms": latency.round() as i64,
     }))
@@ -134,6 +144,7 @@ impl TimelineStore {
         match v["action"].as_str().unwrap_or("status") {
             "status" => self.fresh_start_status(),
             "start" => self.fresh_start_start(v["days"].as_u64().map(|d| d as u32)),
+            "plan" => super::plan(self.db.raw(), v["days"].as_u64().map_or(super::DEFAULT_DAYS, |d| d as u32), &self.clock),
             "pause" => self.fresh_start_pause(),
             "resume" => self.fresh_start_resume(),
             _ => Err(TimelineError::InvalidInput("未知的首次整理操作".into())),
@@ -385,7 +396,7 @@ impl TimelineStore {
             "data_layer": FEATURES.iter().all(|id| self.feature_settings().map(|s| s["items"][*id]["enabled"] == true).unwrap_or(false)),
             "remote": remote,
             "provider": state["provider"].clone().as_str().map(str::to_string).or_else(|| summary.and_then(|p| p["name"].as_str().map(str::to_string))),
-            "estimate": {"calls": calls, "minutes": minutes(calls, latency, remote), "stages": estimate["stages"]},
+            "estimate": {"calls": calls, "minutes": minutes(calls, latency, remote), "stages": estimate["stages"], "provider": estimate["provider"]},
             "spent": {"calls": spent["calls"], "cpu_ms": spent["cpu_ms"], "cost": spent["cost"], "elapsed_ms": elapsed.max(0)},
             "remaining_minutes": if phase == "done" { 0 } else { minutes(remaining_calls, latency, remote) },
             "waiting": waiting,

@@ -20,6 +20,11 @@ struct ContextAboutView: View {
     @ViewState private var retry = 0
     @ViewState private var progressRetry = 0
     @ViewState private var noting = false
+    private let firstRun = FreshStartModel.shared
+
+    /// The first processing run's state, once the core answered (never in the preview or demo).
+    private var run: FreshStartStatus? { openProfile == nil ? firstRun.status : nil }
+    private var running: Bool { run.map { $0.state == .running || $0.state == .paused } ?? false }
 
     var body: some View {
         ScrollViewReader { scroll in
@@ -31,15 +36,24 @@ struct ContextAboutView: View {
                         if let openProfile { QuietButton(title: L("和我协作"), action: openProfile) }
                         QuietButton(title: L("记一笔")) { noting.toggle() }
                     }
-                    if modelConfigured == false, let openModel {
+                    if let run, run.state == .running || run.state == .paused {
+                        FirstRunProgress(status: run)
+                    } else if let run, run.state == .notStarted, entries.value?.items.isEmpty ?? true, requestedEntry == nil {
+                        FirstRunStart(status: run, openModel: openModel)
+                    } else if modelConfigured == false, let openModel {
                         ContextFeedback(text: L("尚未配置模型"), actionTitle: L("设置模型"), action: openModel)
                     } else if openProfile == nil {
                         OrganizationStatusRow { retry += 1; progressRetry += 1 }
                     }
-                    switch progress.phase {
-                    case .loading: EmptyView()
-                    case .loaded(let value): ContextHistoryProgress(progress: value, openSources: openSources)
-                    case .failed: ContextFeedback(text: L("加载整理进度失败"), actionTitle: L("重试")) { progressRetry += 1 }
+                    if !running {
+                        switch progress.phase {
+                        case .loading: EmptyView()
+                        case .loaded(let value): ContextHistoryProgress(progress: value, openSources: openSources)
+                        case .failed: ContextFeedback(text: L("加载整理进度失败"), actionTitle: L("重试")) { progressRetry += 1 }
+                        }
+                    }
+                    if let run, run.state == .done, run.freshStart != nil, requestedEntry == nil, !(entries.value?.items.isEmpty ?? true) {
+                        FirstRunSources(status: run)
                     }
                     if noting { InlinePanel { ContextNoteEditor(channel: channel) { noting = false } } }
                     content
@@ -54,6 +68,7 @@ struct ContextAboutView: View {
         .environment(\.locale, Locale(identifier: Localization.language.rawValue))
         .task(id: retry) { await reload(preservingCurrent: entries.value != nil) }
         .task(id: progressRetry) { await loadProgress() }
+        .task(id: TimelineService.shared.channel?.socketPath) { await firstRun.refresh() }
         .onChange(of: revision) {
             // Change events arrive about once a second while recording; a refresh must not cancel the load.
             let query = requestedEntry.map { [$0] }
@@ -62,7 +77,8 @@ struct ContextAboutView: View {
             Task {
                 async let list: Void = entries.refresh { try await channel.read(.aboutMe(entries: query, cursor: cursor)) }
                 async let state: Void = progress.refresh { try await channel.read(.coldStart) }
-                _ = await (list, state)
+                async let first: Void = firstRun.refresh()
+                _ = await (list, state, first)
             }
         }
         .onChange(of: requestedEntry, initial: true) { _, id in
@@ -75,12 +91,18 @@ struct ContextAboutView: View {
 
     @ViewBuilder private var content: some View {
         switch entries.phase {
-        case .loading: ProgressView().controlSize(.small).accessibilityLabel(L("正在加载认识"))
+        case .loading:
+            // While the first run goes, the progress above is the page; no spinner under it.
+            if !running { ProgressView().controlSize(.small).accessibilityLabel(L("正在加载认识")) }
         case .failed: ContextFeedback(text: L("加载认识失败"), actionTitle: L("重试")) { retry += 1 }
         case .loaded(let page):
             if page.items.isEmpty {
                 if requestedEntry != nil {
                     ContextFeedback(text: L("这条认识已不可用"))
+                } else if running || run?.state == .notStarted {
+                    EmptyView()
+                } else if run?.state == .done {
+                    ContextFeedback(text: L("整理完了，但这几天的记录还不够写下认识。之后会随新记录补上。"))
                 } else if progress.value?.state == .complete || modelConfigured == false {
                     ContextFeedback(text: L("还没有认识条目"))
                 } else if progress.value?.state == .notStarted {

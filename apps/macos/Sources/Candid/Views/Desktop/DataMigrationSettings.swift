@@ -200,7 +200,7 @@ struct DataMigrationGroup: View {
     }
 
     /// Runs the helper and hands every output line (progress, then the result) to `line` on the main actor.
-    nonisolated private static func execute(_ executable: URL, _ arguments: [String], line: @escaping @MainActor (String) -> Void) async {
+    nonisolated static func execute(_ executable: URL, _ arguments: [String], line: @escaping @MainActor (String) -> Void) async {
         let process = Process()
         process.executableURL = executable
         process.arguments = arguments

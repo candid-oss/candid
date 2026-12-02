@@ -121,6 +121,9 @@ impl TimelineStore {
         if !has_json && !has_db && !create {
             return Err(TimelineError::InvalidStore("数据根目录不存在或为空".into()));
         }
+        if root.join(crate::fresh_start::ARCHIVE_MARKER).exists() {
+            return Err(TimelineError::InvalidStore("这是「重新开始」时归档的资料库，只读保留，不能直接打开".into()));
+        }
         if has_json != has_db {
             return Err(TimelineError::InvalidStore(
                 if has_json { "缺少 timeline.sqlite，不会自动重建" } else { "缺少 store.json，不会自动重建" }.into(),
