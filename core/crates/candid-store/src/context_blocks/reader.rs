@@ -501,8 +501,19 @@ fn resolve_reading(
             outputs.push(json!({"statement": text, "kind": row["kind"], "refs": refs(&ids)}));
         }
     }
+    // A block that was all side talk still spent its time somewhere: with no main line, the largest side topic is it.
+    let mut side_rows = rows("side");
+    let main = main.or_else(|| {
+        let (at, ids) = side_rows.iter().enumerate()
+            .map(|(at, row)| (at, numbers(&row["refs"])))
+            .filter(|(at, ids)| !ids.is_empty() && text_of(side_rows[*at].get("topic")).is_some())
+            .max_by_key(|(at, ids)| (ids.len(), std::cmp::Reverse(*at)))?;
+        let text = text_of(side_rows.remove(at).get("topic"))?;
+        cited.extend(ids.iter().copied());
+        Some(json!({"statement": text, "refs": refs(&ids)}))
+    });
     let mut side = Vec::new();
-    for row in rows("side") {
+    for row in side_rows {
         let ids: Vec<usize> = numbers(&row["refs"]).into_iter().filter(|&i| draft.members[i].role == Role::Side).collect();
         if let (Some(topic), false) = (text_of(row.get("topic")), ids.is_empty()) {
             cited.extend(ids.iter().copied());
@@ -518,4 +529,44 @@ fn resolve_reading(
         "pending": take(pending), "new": [], // new objects require core-issued candidates
         "uncited": draft.members.len() - cited.len(),
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn member(id: &str, role: Role) -> BlockMember {
+        BlockMember {
+            reference: EvidenceRef { id: id.into(), kind: "message".into(), revision: "1".into(), span: None },
+            source: "chat".into(),
+            occurrence: Occurrence::Point { at_ms: 0, uncertainty_ms: 0 },
+            activity: Activity::Passive,
+            outcome: None,
+            time: TimeRange { start_ms: 0, end_ms: 1 },
+            role,
+            raw_event_ids: BTreeSet::new(),
+        }
+    }
+
+    #[test]
+    fn a_block_of_side_talk_takes_its_largest_side_topic_as_the_main_line() {
+        let draft = BlockDraft {
+            id: "b".into(),
+            time: TimeRange { start_ms: 0, end_ms: 60_000 },
+            sources: BTreeSet::from(["chat".to_string()]),
+            primary: Topic::default(),
+            members: vec![member("m1", Role::Side), member("m2", Role::Side), member("m3", Role::Side)],
+            layout_event_ids: BTreeSet::new(),
+        };
+        let slots = BTreeMap::from([("e1".to_string(), 0), ("e2".to_string(), 1), ("e3".to_string(), 2)]);
+        let reply = json!({"main": null, "steps": [], "links": [], "outputs": [], "pending": [], "new": [],
+            "side": [{"topic": "聊快递", "count": 1, "refs": ["e3"]},
+                     {"topic": "群里聊游戏", "count": 2, "refs": ["e1", "e2"]}]});
+        let read = resolve_reading(reply, &draft, &slots).unwrap();
+        assert_eq!(read["main"]["statement"], "群里聊游戏");
+        assert_eq!(read["main"]["refs"].as_array().unwrap().len(), 2);
+        assert_eq!(read["side"].as_array().unwrap().len(), 1);
+        assert_eq!(read["side"][0]["topic"], "聊快递");
+        assert_eq!(read["uncited"], 0);
+    }
 }

@@ -124,12 +124,13 @@ fn single_operations_are_dropped_by_their_checks() {
         {"op": "create", "kind": "event", "owner": "self", "title": "没有依据", "start": "2027-01-16T15:00:00+08:00"},
         {"op": "create", "kind": "event", "owner": "self", "title": "时间早于消息两天", "start": "2027-01-13T10:00:00+08:00", "basis": [1]},
         {"op": "create", "kind": "reminder", "owner": "self", "title": "把报价单发给张三", "when_text": "上周三", "start": "2027-01-13T10:00:00+08:00", "basis": [1]},
+        {"op": "create", "kind": "reminder", "owner": "other", "title": "张三确认报价", "basis": [2]},
         {"op": "update", "item_id": "it-nope", "title": "x", "basis": [1]},
         {"op": "fly", "basis": [1]},
         {"op": "memo", "text": "张三喜欢喝美式", "basis": [2]}
     ]));
     let reasons: Vec<&str> = r["dropped"].as_array().unwrap().iter().map(|d| d["reason"].as_str().unwrap()).collect();
-    assert_eq!(reasons, ["basis_out_of_range", "no_basis", "event_without_time", "unknown_item", "unknown_op"], "{r}");
+    assert_eq!(reasons, ["basis_out_of_range", "no_basis", "event_without_time", "reminder_for_someone_else", "unknown_item", "unknown_op"], "{r}");
     assert_eq!(r["applied"]["created"], 1);
     assert_eq!(r["applied"]["memo"], 1);
     let all = items(&fx);

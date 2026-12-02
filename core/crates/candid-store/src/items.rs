@@ -347,6 +347,10 @@ impl TimelineStore {
             Some("other") => "other",
             _ => "self",
         };
+        // A reminder is something the user has to remember to do; one for someone else is other people's business.
+        if kind == "reminder" && owner == "other" {
+            return Err(bad("reminder_for_someone_else"));
+        }
         let title = clean(&op["title"], 80).ok_or_else(|| bad("no_title"))?;
         let when_text = clean(&op["when_text"], 60);
         let start = op["start"].as_str().and_then(|s| self.resolve_time(s, basis_ms));
