@@ -45,7 +45,7 @@ impl TimelineStore {
         Ok(c)
     }
 
-    pub(super) fn automation_save_config(&self, v: &Value) -> Result<Value> {
+    pub(crate) fn automation_save_config(&self, v: &Value) -> Result<Value> {
         let mut c: AutomationConfig =
             serde_json::from_value(v.clone()).map_err(|_| bad("技能设置字段无效"))?;
         let previous = self.automation_config()?;

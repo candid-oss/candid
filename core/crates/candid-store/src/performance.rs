@@ -76,6 +76,8 @@ impl TimelineStore {
     /// applies (the job is then tried again and may wait for something else). Pausing organization keeps automatic
     /// jobs queued without preparing their inputs, independently of the power pace.
     pub fn pending_job_queue(&self) -> Result<Vec<(String, String, Option<String>)>> {
+        // The first processing run admits its own jobs like Run Now (docs/specs/workflows.md#first-run).
+        self.fresh_start_admit()?;
         let now = self.clock.now_ms();
         let kinds = crate::job_priority::kind_filter();
         let organization_gate = self.organization_queue_filter()?;

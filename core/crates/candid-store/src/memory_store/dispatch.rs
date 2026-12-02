@@ -61,11 +61,16 @@ impl TimelineStore {
                 job
             } else {
                 let job = uuid_v4();
+                let claimed = self.fresh_start_claims(JOB)?;
                 self.db.execute(
-                    "INSERT INTO jobs(job_id,kind,input_ref,config_version,state,feature,created_ms,updated_ms)
-                     VALUES(?,?,?,?,'queued','memory-organize',?,?)",
-                    &[text(&job), text(JOB), text(format!("{id}@{revision}")), text(CONFIG), int(now), int(now)],
+                    "INSERT INTO jobs(job_id,kind,input_ref,config_version,state,feature,created_ms,updated_ms,manual)
+                     VALUES(?,?,?,?,'queued','memory-organize',?,?,?)",
+                    &[text(&job), text(JOB), text(format!("{id}@{revision}")), text(CONFIG), int(now), int(now), int(i64::from(claimed))],
                 )?;
+                if claimed {
+                    jobs.push(MemoryJob { id: job, block: BlockRevision { id, revision }, end, requested: true });
+                    continue;
+                }
                 job
             };
             jobs.push(MemoryJob {

@@ -133,6 +133,7 @@ pub mod records;
 
 pub mod durable;
 pub mod memory_coldstart;
+pub mod fresh_start;
 pub mod memory_publication;
 pub mod memory_rules;
 pub mod memory_store;
