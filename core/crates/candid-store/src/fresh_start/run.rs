@@ -1,6 +1,6 @@
 //! The first processing run: the user starts it once, it organizes the kept days in one go (screenshot excerpts,
 //! blocks and their readings, items, people, memory) and then hands over to ordinary background work
-//! (docs/specs/workflows.md#first-run).
+//! (docs/specs/fresh-start.md#first-run).
 //!
 //! It adds no job kind and no loop of its own. Starting it turns the data layer on (the decision "a configured model
 //! means the data layer is on" never reached older libraries), moves the existing automatic-processing horizons back
@@ -43,16 +43,16 @@ fn denied(code: &str) -> TimelineError {
 
 /// Expected model calls and time for organizing everything from `from_ms` on, from raw records only, so the same
 /// numbers can be shown before a fresh start (on the old library) and before the run (on the new one).
-/// Calibrated on a real-library copy (docs/specs/workflows.md#first-run); it is an estimate, and the status
+/// Calibrated on a real-library copy (docs/specs/fresh-start.md#first-run); it is an estimate, and the status
 /// reports the actual counts as the run goes.
 pub fn estimate_on(db: &Connection, schema: &str, from_ms: i64, _clock: &Clock) -> rusqlite::Result<Value> {
     let one = |q: String| db.query_row(&q, [], |r| r.get::<_, i64>(0));
-    // Screenshot excerpts: one reading per window that showed new content, at most every five minutes.
-    let screen = one(format!(
-        "SELECT COUNT(*) FROM (SELECT DISTINCT app_name,title,COALESCE(start_ms,ingested_ms)/300000 FROM {schema}.events
-          WHERE kind='screen.shot' AND sensitivity<>'protected' AND COALESCE(start_ms,ingested_ms)>={from_ms}
-            AND COALESCE(app_bundle_id,'') NOT LIKE 'io.github.candid-oss.%')"
-    ))?;
+    // Screenshot excerpts: about four in five screenshots show new text and are read once each (measured on a
+    // real-library copy). Frames of one window are read in order, so the busiest window bounds the time.
+    let shots = format!("FROM {schema}.events WHERE kind='screen.shot' AND sensitivity<>'protected' AND COALESCE(start_ms,ingested_ms)>={from_ms}
+            AND COALESCE(app_bundle_id,'') NOT LIKE 'io.github.candid-oss.%'");
+    let screen = one(format!("SELECT COUNT(*) {shots}"))? * 4 / 5;
+    let serial = one(format!("SELECT COALESCE(MAX(n),0) FROM (SELECT COUNT(*) AS n {shots} GROUP BY app_name,title)"))? * 4 / 5;
     // Blocks are at most an hour; activity changes split them further.
     let hours = one(format!(
         "SELECT COUNT(DISTINCT start_ms/3600000) FROM {schema}.events WHERE start_ms>={from_ms}
@@ -84,7 +84,7 @@ pub fn estimate_on(db: &Connection, schema: &str, from_ms: i64, _clock: &Clock) 
     let remote = provider.is_some_and(|p| !crate::feature_settings::is_loopback(p["base_url"].as_str().unwrap_or("")));
     Ok(json!({
         "calls": calls,
-        "minutes": minutes(calls, latency, remote),
+        "minutes": minutes(calls, latency, remote).max(minutes(serial, latency, false)),
         "remote": remote,
         "provider": provider.and_then(|p| p["name"].as_str()),
         "stages": {"screen": screen, "blocks": blocks, "items": conversations + people, "memory": memory},
@@ -310,6 +310,18 @@ impl TimelineStore {
         Ok(true)
     }
 
+    /// Minutes left: once the run has done enough to measure, pending work at the measured pace; before that the
+    /// estimate.
+    fn run_remaining(&self, pending: &[i64], started: i64, elapsed: i64, calls: i64, latency: f64, remote: bool) -> Result<i64> {
+        let done = self.db.scalar(&format!(
+            "SELECT COUNT(*) FROM jobs WHERE state IN ('done','failed') AND updated_ms>=? AND {}", kinds_sql()), &[int(started)])?;
+        if done >= 20 && elapsed >= 5 * 60_000 {
+            let per_minute = done as f64 / (elapsed as f64 / 60_000.0);
+            return Ok((pending.len() as f64 / per_minute).ceil() as i64);
+        }
+        Ok(minutes(calls, latency, remote))
+    }
+
     fn run_spent(&self, started: i64, until: i64) -> Result<Value> {
         let calls = self.db.scalar("SELECT COUNT(*) FROM ai_calls WHERE started_ms>=? AND started_ms<=?", &[int(started), int(until)])?;
         let cpu = self.db.scalar(&format!(
@@ -372,17 +384,17 @@ impl TimelineStore {
             else if phase == "done" { state["spent"].clone() } else { self.run_spent(started, now)? };
         let queued = self.db.scalar(&format!("SELECT COUNT(*) FROM jobs WHERE state IN ('queued','running') AND {}", kinds_sql()), &[])?;
         let remaining_calls = (calls - spent["calls"].as_i64().unwrap_or(0)).max(queued);
-        let waiting = if phase == "running" {
-            self.db.first(&format!(
-                "SELECT error_code FROM jobs WHERE state='queued' AND error_code IS NOT NULL AND {} GROUP BY error_code ORDER BY COUNT(*) DESC LIMIT 1", kinds_sql()),
-                &[], |r| r.text(0))?
-        } else { None };
         let elapsed = match phase.as_str() {
             "not_started" => 0,
             "done" => state["finished_ms"].as_i64().unwrap_or(now) - started,
             "paused" => state["paused_ms"].as_i64().unwrap_or(now) - started,
             _ => now - started,
         } - state["paused_total_ms"].as_i64().unwrap_or(0);
+        let waiting = if phase == "running" {
+            self.db.first(&format!(
+                "SELECT error_code FROM jobs WHERE state='queued' AND error_code IS NOT NULL AND {} GROUP BY error_code ORDER BY COUNT(*) DESC LIMIT 1", kinds_sql()),
+                &[], |r| r.text(0))?
+        } else { None };
         Ok(json!({
             "state": phase,
             "fresh_start": archive.as_ref().map(|a| json!({"days": a["days"], "from_ms": a["from_ms"], "archived_ms": a["archived_ms"], "kept": a["kept"]["events"]})),
@@ -396,9 +408,9 @@ impl TimelineStore {
             "data_layer": FEATURES.iter().all(|id| self.feature_settings().map(|s| s["items"][*id]["enabled"] == true).unwrap_or(false)),
             "remote": remote,
             "provider": state["provider"].clone().as_str().map(str::to_string).or_else(|| summary.and_then(|p| p["name"].as_str().map(str::to_string))),
-            "estimate": {"calls": calls, "minutes": minutes(calls, latency, remote), "stages": estimate["stages"], "provider": estimate["provider"]},
+            "estimate": {"calls": calls, "minutes": estimate["minutes"].as_i64().unwrap_or_else(|| minutes(calls, latency, remote)), "stages": estimate["stages"], "provider": estimate["provider"]},
             "spent": {"calls": spent["calls"], "cpu_ms": spent["cpu_ms"], "cost": spent["cost"], "elapsed_ms": elapsed.max(0)},
-            "remaining_minutes": if phase == "done" { 0 } else { minutes(remaining_calls, latency, remote) },
+            "remaining_minutes": if phase == "done" { 0 } else { self.run_remaining(&pending, started, elapsed, remaining_calls, latency, remote)? },
             "waiting": waiting,
             "started_ms": state["started_ms"],
             "finished_ms": state["finished_ms"],

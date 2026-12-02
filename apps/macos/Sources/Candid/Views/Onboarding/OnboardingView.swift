@@ -244,7 +244,7 @@ struct OnboardingView: View {
         if session.isDemo { ContextPreview.shared.didStartRecording() }
         model.started = true
         // With a model, Candid starts getting to know the user from what is already here (AI sessions, mail,
-        // calendar of the last days) and About me shows how far it got (docs/specs/workflows.md#first-run).
+        // calendar of the last days) and About me shows how far it got (docs/specs/fresh-start.md#first-run).
         let firstRun = !session.isDemo && modelsReady && !model.recordsOnly ? await FreshStartModel.shared.startRun() : false
         close()
         if firstRun {

@@ -317,19 +317,6 @@ Model calls go through two channels that do not wait for each other: the interac
 
 Attached agent: Pi runs in RPC mode as a process managed by the app, the app provides the conversation interface, and its tools are only the three levels our extension provides: read, write in this library, and proposal. External AI such as Codex and Claude Code use the same skills and tools through MCP/API. Reading pi sessions is kept (`pv_agent_session`). The core has no agent backend or tool loop.
 
-<a id="first-run"></a>
-
-### 9.1 First processing run
-
-A new library (after a [fresh start](storage.en.md#fresh-start)) or an old one that was never organized gets one "Start organizing" from the user, and the last few days are organized in one go: screenshot excerpts, blocks and their readings, items, people, understanding. It adds no job kind and no loop of its own (`candid-store/src/fresh_start/run.rs`; the App uses `POST /local/fresh_start`):
-
-- **Start**: needs models for the vision and summary roles, otherwise `waiting_model`. Starting turns on "Let Candid organize" and the four data-layer features (screenshot excerpts, block summaries, item extraction, people judgement); when the configured model is in the cloud, the four may use it and the skills' remote sources gain every source not revoked ([decision log 2026-12-01](../decisions/log.md): a configured model means the data layer is on and may use the configured cloud service). The automatic-processing start of excerpts and block reading, the excerpt cursor and the item floor move to the first day of the window, so older data in the window is processed.
-- **Admission**: while it runs, data-layer jobs in the window (`screen.excerpt`, `context.read`, `items.extract`, `people.judge`, `memory.organize`) are admitted like Run Now: they do not wait for mains power, are not held by the saver pace, and are not cut off by a feature's daily call limit; the money limit, source authorization and model availability are checked as usual, and CPU and wall time are accounted as usual. Recordings and their workflows are not part of it.
-- **Pause and resume**: pausing hands these jobs back to the usual rules and holds them queued; resuming admits them again.
-- **End**: from three minutes after the start, once every input recorded before the start is organized (no queued job, no block left to cut or read, every reading given to memory, every screenshot scanned), the run ends and later data follows ordinary background rules.
-- **Progress**: the status holds the days read (days of the window with no pending input), four stages (screenshots, blocks, items and people, understanding), the estimate made before starting (model calls and minutes, serial for a provider on this Mac and four at once in the cloud), the calls and CPU spent, the minutes left, and why it waits. The App shows only days, stage and time as sentences.
-- **Estimate**: from raw records only: screenshots as one per window every five minutes, two blocks per active hour, one understanding pass per block, items by threads and chat windows. (Unverified: its error on a real copy is in the [cold-start plan](../plans/experience-reset.md#cold-start).)
-
 <a id="code"></a>
 
 ## 10. Implementation

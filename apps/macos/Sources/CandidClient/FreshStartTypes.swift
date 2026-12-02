@@ -1,6 +1,6 @@
 import Foundation
 
-// Wire shapes of `POST /local/fresh_start` (docs/specs/workflows.md#first-run). The core turns the numbers into
+// Wire shapes of `POST /local/fresh_start` (docs/specs/fresh-start.md#first-run). The core turns the numbers into
 // what the App shows; views never count records themselves.
 
 public struct FreshStartEstimate: Decodable, Sendable, Equatable {

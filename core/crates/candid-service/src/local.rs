@@ -560,7 +560,7 @@ impl Core {
         if path == "/local/power" {
             return self.power(request);
         }
-        // The first processing run after a fresh start (docs/specs/workflows.md#first-run). App only.
+        // The first processing run after a fresh start (docs/specs/fresh-start.md#first-run). App only.
         if path == "/local/fresh_start" {
             if method != "POST" { return HttpResponse::error(405, "method", "请用 POST。"); }
             if !bearer(request).is_empty() { return HttpResponse::error(403, "internal_only", "此操作只供 App 使用。"); }

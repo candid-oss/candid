@@ -9,7 +9,7 @@ extension Notification.Name {
     static let candidShowFreshStart = Notification.Name("candid.freshStart.show")
 }
 
-/// The fresh start and the first processing run (docs/specs/workflows.md#first-run, docs/data-migration.md#fresh-start).
+/// The fresh start and the first processing run (docs/specs/fresh-start.md#first-run, docs/data-migration.md#fresh-start).
 /// The core decides everything; this model asks it, shows what it says, and runs `candid fresh-start` with the core
 /// stopped, the same way 设置 → 数据 runs restore and move.
 @MainActor @Observable final class FreshStartModel {

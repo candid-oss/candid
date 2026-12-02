@@ -915,7 +915,7 @@ impl TimelineStore {
 
 impl TimelineStore {
     /// After a fresh start the library holds only the days from its first kept day on
-    /// (docs/specs/storage.md#fresh-start). A connector that re-reads its whole history (an AI session file that
+    /// (docs/specs/fresh-start.md#history-floor). A connector that re-reads its whole history (an AI session file that
     /// grew, a mailbox, a calendar range) must not bring the archived days back one by one: its new records that
     /// ended before that day are left out, while records already here are still updated. Captures and imports the
     /// user makes are never held back. Children of a record left out are left out with it.

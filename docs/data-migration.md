@@ -63,7 +63,7 @@ candid fresh-start --dry-run [--days 3]
 candid fresh-start --undo
 ```
 
-- **做什么**：`<支持目录>/timeline`（或 `move-root` 指向的位置）在原处改名为 `timeline-archive-<时间>`，只读保留；原位置建新库，只带最近几天的原始记录，原件是指向归档的硬链接，不多占空间。规则见[存储 · 重新开始](specs/storage.md#fresh-start)。`--process` 同时开始[首次整理](specs/workflows.md#first-run)。
+- **做什么**：`<支持目录>/timeline`（或 `move-root` 指向的位置）在原处改名为 `timeline-archive-<时间>`，只读保留；原位置建新库，只带最近几天的原始记录，原件是指向归档的硬链接，不多占空间。规则见[重新开始与首次整理](specs/fresh-start.md)。`--process` 同时开始[首次整理](specs/fresh-start.md#first-run)。
 - **何时能做**：和 restore 一样要求核心没在运行；App 的「从最近几天开始」先暂停采集、停核心，跑完再起核心、继续采集，不用重开 App。`--dry-run` 不改任何东西，App 运行中也能做，报告资料库有几天、会带多少、整理预计多少次模型调用和多久。
 - **撤回**：`--undo` 把新库移到 `timeline-fresh-<时间>`，归档换回原位并恢复可写。新库里这几天的整理结果随新库保留在旁边。
 - **归档里有什么**：原资料库的全部内容，原样不动。以后把归档分批补回新库走已有的冷启动回填（未实现）。

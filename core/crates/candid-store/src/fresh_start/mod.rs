@@ -1,4 +1,4 @@
-//! Fresh start: a new library that keeps only the last few days of an existing one (docs/specs/storage.md#fresh-start).
+//! Fresh start: a new library that keeps only the last few days of an existing one (docs/specs/fresh-start.md#archive).
 //!
 //! The old library is archived whole by the caller (`candid fresh-start` renames the directory and makes it
 //! read-only). This module builds the new library from that archive: settings, sources and connector checkpoints

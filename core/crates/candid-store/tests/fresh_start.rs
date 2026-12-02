@@ -1,4 +1,4 @@
-//! Fresh start and the first processing run (docs/specs/storage.md#fresh-start, docs/specs/workflows.md#first-run).
+//! Fresh start and the first processing run (docs/specs/fresh-start.md).
 //! Synthetic data only.
 mod common;
 
