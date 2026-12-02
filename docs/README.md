@@ -65,6 +65,7 @@ Documents fall into five groups: what the product is now (true today), how it is
 | [Windows 界面与系统接入 v1](plans/windows-platform-v1.md) | 界面用 Tauri 写第一版，Mac 保持 SwiftUI；先在 Mac 上清理只适用于 Mac 的设定、补本地通道契约、搭界面骨架；系统接入等 Windows 电脑 |
 | [Windows 本机语音 v1](plans/windows-voice-v1.md) | 核心的语音部分与 Mac 共用，推理程序换成 CPU 上的 sherpa-onnx；准确率在 Mac 上对照，测速等 Windows 电脑 |
 | [手机与多设备同步 v1](plans/mobile-sync-v1.md) | 手机是只在前台工作的第二入口；多台设备同步同一份时间线；先做同步，再做安卓 App；设计中 |
+| [安卓 App v1](plans/android-v1.md) | 安卓的功能、界面（首页选定 B）、手机核心、同步协议、录音与权限、工程与验收；设计稿 |
 
 <a id="feedback"></a>
 

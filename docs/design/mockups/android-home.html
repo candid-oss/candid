@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>安卓首页样张</title>
+<link rel="stylesheet" href="surfaces-base.css">
+<style>
+body{font-family:Roboto,"Noto Sans SC","PingFang SC",-apple-system,sans-serif}
+.row{max-width:1320px;margin:0 auto 22px;display:flex;flex-wrap:wrap;gap:22px;align-items:flex-start}
+.row>h2{flex-basis:100%;margin:6px 0 -8px;font-size:13px;font-weight:600;color:var(--t2)}
+.frame{display:flex;flex-direction:column;gap:6px}
+.frame>.lab{font-size:12px;color:var(--t2)}
+.frame>.lab b{color:var(--t1);font-weight:600}
+.phone{width:360px;height:760px;border-radius:34px;background:var(--win);box-shadow:var(--win-shadow);overflow:hidden;position:relative;display:flex;flex-direction:column;font-size:14px}
+.sb{height:30px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 22px;font-size:12px;font-weight:600;color:var(--t1)}
+.sb .r{display:flex;gap:5px;align-items:center}
+.sb .r i{display:block;width:14px;height:9px;border-radius:2px;background:var(--t1);opacity:.85}
+.gest{position:absolute;left:50%;bottom:7px;width:110px;height:4px;margin-left:-55px;border-radius:3px;background:var(--t1);opacity:.35}
+.top{flex:none;display:flex;align-items:center;gap:8px;padding:6px 16px 8px}
+.top .t{font-size:20px;font-weight:600;letter-spacing:-.2px}
+.top .sync{font-size:12px;color:var(--t3)}
+.top .sp{flex:1}
+.ib{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;color:var(--t2)}
+.body{flex:1;overflow:hidden;padding:0 16px;display:flex;flex-direction:column;gap:14px}
+.nav{flex:none;height:72px;display:flex;justify-content:space-around;align-items:flex-start;padding-top:9px;border-top:.5px solid var(--line)}
+.nav a{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:11px;color:var(--t3);text-decoration:none}
+.nav a .pill{width:56px;height:28px;border-radius:14px;display:grid;place-items:center}
+.nav a.on{color:var(--t1);font-weight:600}
+.nav a.on .pill{background:var(--fill2)}
+.ask{display:flex;align-items:center;gap:8px;height:48px;border-radius:24px;background:var(--soft);padding:0 6px 0 16px;color:var(--t3)}
+.ask .sp{flex:1}
+.ask .mic{width:36px;height:36px;border-radius:50%;background:var(--accent);color:var(--onaccent);display:grid;place-items:center}
+.acts{display:flex;gap:8px}
+.act{flex:1;height:64px;border-radius:16px;background:var(--well);border:.5px solid var(--line);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;font-size:12px;color:var(--t1)}
+.act.rec{color:var(--rec)}
+.act.rec span{color:var(--t1)}
+.sec{display:flex;flex-direction:column;gap:6px}
+.sec>.h{font-size:12px;font-weight:600;color:var(--t2);display:flex;align-items:baseline;gap:6px}
+.sec>.h .sp{flex:1}
+.sec>.h a{font-weight:400;color:var(--t3);font-size:12px}
+.card{border-radius:14px;background:var(--panel);border:.5px solid var(--line2);padding:11px 12px;display:flex;gap:10px;align-items:flex-start}
+.card .ic{width:30px;height:30px;border-radius:9px;background:var(--soft);display:grid;place-items:center;color:var(--t2);flex:none}
+.card .tx{flex:1;min-width:0}
+.card .tt{font-weight:600;font-size:14px;line-height:1.35}
+.card .st{font-size:12px;color:var(--t2);margin-top:2px;line-height:1.4}
+.card .fine{font-size:11px;color:var(--t3);margin-top:3px}
+.btn{height:30px;padding:0 12px;border-radius:15px;border:.5px solid var(--line2);background:var(--win);font:inherit;font-size:12px;color:var(--t1);display:inline-flex;align-items:center;gap:5px;flex:none}
+.btn.solid{background:var(--accent);color:var(--onaccent);border-color:transparent;font-weight:600}
+.btn.recb{color:var(--rec)}
+.list{border-radius:14px;background:var(--panel);border:.5px solid var(--line2);overflow:hidden}
+.li{display:flex;gap:10px;align-items:center;padding:10px 12px;border-top:.5px solid var(--line)}
+.li:first-child{border-top:0}
+.li .tm{font-size:12px;color:var(--t3);width:38px;flex:none;font-variant-numeric:tabular-nums}
+.li .tx{flex:1;min-width:0}
+.li .tt{font-size:14px;line-height:1.35}
+.li .st{font-size:12px;color:var(--t2);margin-top:1px}
+.li .ic{width:28px;height:28px;border-radius:8px;background:var(--soft);display:grid;place-items:center;color:var(--t2);flex:none}
+.tag{display:inline-flex;align-items:center;height:18px;padding:0 6px;border-radius:5px;background:var(--fill);color:var(--t2);font-size:11px}
+.tag.wait{background:var(--waitbg);color:var(--wait)}
+.big{font-size:28px;font-weight:600;letter-spacing:-.4px;line-height:1.15}
+.dim{color:var(--t2)}
+.fab{position:absolute;left:0;right:0;bottom:86px;display:flex;justify-content:center;gap:10px;pointer-events:none}
+.fab>*{pointer-events:auto}
+.fab .main{height:52px;padding:0 22px;border-radius:26px;background:var(--accent);color:var(--onaccent);display:flex;align-items:center;gap:8px;font-weight:600;font-size:15px;box-shadow:0 6px 20px rgba(0,0,0,.22)}
+.fab .side{width:52px;height:52px;border-radius:26px;background:var(--float);color:var(--t1);display:grid;place-items:center;box-shadow:var(--float-shadow)}
+.scrim{position:absolute;inset:0;background:rgba(0,0,0,.32)}
+.sheet{position:absolute;left:0;right:0;bottom:0;background:var(--win);border-radius:24px 24px 0 0;padding:10px 16px 34px;display:flex;flex-direction:column;gap:12px}
+.sheet .grab{width:36px;height:4px;border-radius:2px;background:var(--line3);margin:0 auto 4px}
+.sheet .h{font-size:16px;font-weight:600}
+.bigacts{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
+.bigacts .a{height:96px;border-radius:18px;background:var(--well);border:.5px solid var(--line);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;font-size:13px}
+.bigacts .a.rec{color:var(--rec)}
+.bigacts .a.rec span{color:var(--t1)}
+.wall{background:linear-gradient(170deg,#c9ccd4,#9ea3ae 60%,#7d828d)}
+:root[data-theme=dark] .wall{background:linear-gradient(170deg,#3a3d44,#22252b 60%,#15171b)}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .wall{background:linear-gradient(170deg,#3a3d44,#22252b 60%,#15171b)}}
+.wall .sb{color:#fff}
+.wall .sb .r i{background:#fff}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:18px 10px;padding:6px 18px}
+.appi{display:flex;flex-direction:column;align-items:center;gap:5px;font-size:11px;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.35)}
+.appi i{width:52px;height:52px;border-radius:16px;background:rgba(255,255,255,.55);display:block}
+.widget{margin:10px 14px;border-radius:24px;background:var(--float);box-shadow:0 4px 18px rgba(0,0,0,.18);padding:14px;display:flex;flex-direction:column;gap:12px}
+.widget .wh{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--t2)}
+.widget .wacts{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+.widget .wacts .a{height:58px;border-radius:16px;background:var(--soft);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:12px;color:var(--t1)}
+.widget .wacts .a.rec{color:var(--rec)}
+.widget .wacts .a.rec span{color:var(--t1)}
+.widget .next{display:flex;gap:8px;align-items:center;font-size:13px}
+.seg2{display:flex;background:var(--soft);border-radius:18px;padding:3px}
+.seg2 b{flex:1;text-align:center;height:30px;line-height:30px;border-radius:15px;font-size:13px;font-weight:500;color:var(--t2)}
+.seg2 b.on{background:var(--win);color:var(--t1);font-weight:600;box-shadow:0 0 0 .5px var(--line2)}
+.feedback{display:flex;gap:6px;margin-top:8px}
+.lock{background:linear-gradient(170deg,#1c1d21,#0d0e10)}
+.lock .sb{color:#fff}.lock .sb .r i{background:#fff}
+.clock{color:#fff;text-align:center;margin-top:46px}
+.clock .h{font-size:64px;font-weight:300;letter-spacing:-1px;line-height:1}
+.clock .d{font-size:14px;opacity:.8;margin-top:8px}
+.notif{margin:28px 12px 0;border-radius:22px;background:rgba(40,40,44,.92);color:#f2f2f4;padding:14px}
+.notif .nh{display:flex;align-items:center;gap:7px;font-size:12px;opacity:.75}
+.notif .nb{display:flex;align-items:baseline;gap:8px;margin-top:8px}
+.notif .nb .tm{font-size:26px;font-weight:600;font-variant-numeric:tabular-nums}
+.notif .nacts{display:flex;gap:8px;margin-top:12px}
+.notif .nacts b{flex:1;height:36px;border-radius:18px;background:rgba(255,255,255,.12);display:grid;place-items:center;font-size:13px;font-weight:500}
+.notif .nacts b.stop{background:#ff3b30;color:#fff}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--rec);display:inline-block;flex:none}
+.bubble-q{align-self:flex-end;max-width:80%;background:var(--accent);color:var(--onaccent);border-radius:18px 18px 4px 18px;padding:9px 13px;font-size:14px}
+.answer{display:flex;flex-direction:column;gap:8px;font-size:14px;line-height:1.55}
+.answer ul{margin:0;padding-left:18px}
+.src{display:flex;flex-wrap:wrap;gap:6px}
+.src span{display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 9px;border-radius:13px;background:var(--soft);font-size:12px;color:var(--t2)}
+.caveat{font-size:12px;color:var(--t3)}
+.k{border-radius:14px;background:var(--panel);border:.5px solid var(--line2);padding:12px}
+.k .tt{font-size:14px;line-height:1.45}
+.k .ev{font-size:12px;color:var(--t2);margin-top:8px;padding-top:8px;border-top:.5px solid var(--line);line-height:1.5}
+.share-src{margin:12px 16px;border-radius:16px;background:var(--soft);padding:12px;font-size:13px;line-height:1.5;color:var(--t1)}
+.share-src .from{font-size:11px;color:var(--t3);margin-bottom:4px}
+</style>
+</head>
+<body>
+<div class="meta"></div>
+<div class="why"></div>
+<div id="root"></div>
+<script src="surfaces-base.js"></script>
+<script>
+// 内容全部是合成数据：张三、林舟、周夏、「设计评审」都是虚构的。
+const SB = `<div class="sb"><span class="num">9:41</span><span class="r"><i></i><i style="width:10px"></i><i style="width:18px"></i></span></div>`;
+const GEST = `<div class="gest"></div>`;
+const phone = (label, spec, inner, cls = '') => `<div class="frame"><div class="lab"><b>${label}</b> ${spec || ''}</div><div class="phone ${cls}">${inner}${GEST}</div></div>`;
+const topBar = (title, sync = '截至 07:58') => `<div class="top">${mark('idle', 22)}<span class="t">${title}</span><span class="sync num">${sync}</span><span class="sp"></span><span class="ib">${ico('gear', 20)}</span></div>`;
+const nav = (on) => `<div class="nav">${[['今天', 'cal'], ['资料', 'doc'], ['关于我', 'people']].map(([n, i]) => `<a class="${n === on ? 'on' : ''}"><span class="pill">${ico(i, 20)}</span>${n}</a>`).join('')}</div>`;
+
+const glance = `<div class="sec"><div class="h">接下来</div>
+  <div class="card"><div class="ic">${ico('cal', 16)}</div><div class="tx"><div class="tt">10:00 设计评审</div><div class="st">19 分钟后 · 林舟、周夏</div></div><button class="btn recb">${ico('rec', 13)}录下来</button></div>
+  <div class="card"><div class="ic">${ico('reply', 16)}</div><div class="tx"><div class="tt">张三在等你的报价单</div><div class="st">你答应周三上午发 · 今天就是周三</div></div></div></div>`;
+
+const threads = `<div class="sec"><div class="h">正在做的事<span class="sp"></span><a>全部</a></div><div class="list">
+  <div class="li"><div class="tx"><div class="tt">安卓版设计</div><div class="st">首页三个方案等你选；同步端口要写决策</div></div>${ico('chev', 14)}</div>
+  <div class="li"><div class="tx"><div class="tt">张三的合同</div><div class="st">报价单今天发；合同草稿还差付款条款</div></div>${ico('chev', 14)}</div>
+  <div class="li"><div class="tx"><div class="tt">语音转写</div><div class="st">长会议分窗还没实测</div></div>${ico('chev', 14)}</div></div></div>`;
+
+const captured = `<div class="sec"><div class="h">今天收的</div><div class="list">
+  <div class="li"><span class="tm num">09:05</span><div class="ic">${ico('open', 15)}</div><div class="tx"><div class="tt">离线优先应用的同步设计</div><div class="st">分享的链接</div></div></div>
+  <div class="li"><span class="tm num">08:52</span><div class="ic">${ico('mic', 15)}</div><div class="tx"><div class="tt">随手记 · 0:18</div><div class="st">回家后由电脑转写</div></div></div></div></div>`;
+
+// ---------- A ----------
+function homeA() {
+  return phone('A · 首页', '问在最上面', SB + topBar('Candid') + `<div class="body">
+    <div class="ask">问点什么，或按住说话<span class="sp"></span><span class="mic">${ico('mic', 18)}</span></div>
+    <div class="acts"><div class="act rec">${ico('rec', 20)}<span>录音</span></div><div class="act">${ico('note', 20)}<span>记一句</span></div><div class="act">${ico('photo', 20)}<span>拍照</span></div></div>
+    ${glance}${captured}</div>` + nav('今天'));
+}
+function askA() {
+  return phone('A · 点开输入框', '问过的问题留在下面', SB + `<div class="top"><span class="ib">${ico('back', 20)}</span><span class="t">问</span></div><div class="body">
+    <div class="ask" style="background:var(--win);border:1px solid var(--line3);color:var(--t1)">我上周答应张三什么了<span style="display:inline-block;width:1.5px;height:16px;background:var(--t1);margin-left:1px"></span><span class="sp"></span><span class="mic">${ico('up', 18)}</span></div>
+    <div class="sec"><div class="h">最近问过</div><div class="list">
+      <div class="li"><div class="tx"><div class="tt">周夏上次说的接口文档放哪了</div><div class="st">昨天 18:20</div></div></div>
+      <div class="li"><div class="tx"><div class="tt">这周还有哪些会</div><div class="st">周一</div></div></div></div></div>
+    <div class="caveat">回答依据截至 07:58 的副本；要查原始记录时会告诉你。</div></div>` + nav('今天'));
+}
+
+// ---------- B ----------
+function homeB() {
+  return phone('B · 首页', '今天在最上面', SB + `<div class="top"><div><div class="big">今天</div><div class="dim" style="font-size:13px;margin-top:3px">12 月 3 日 周三 · <span class="num">截至 07:58</span></div></div><span class="sp"></span><span class="ib">${ico('gear', 20)}</span></div>
+    <div class="body">${glance}${threads}${captured}</div>
+    <div class="fab"><div class="main">${ico('rec', 18)}收</div><div class="side">${ico('spark', 20)}</div></div>` + nav('今天'));
+}
+function sheetB() {
+  return phone('B · 点「收」', '三个大按钮，点完就走', SB + `<div class="top"><div><div class="big">今天</div></div></div><div class="body" style="opacity:.5">${glance}</div>
+    <div class="scrim"></div><div class="sheet"><div class="grab"></div><div class="h">收进 Candid</div>
+    <div class="bigacts"><div class="a rec">${ico('rec', 26)}<span>录音</span></div><div class="a">${ico('note', 26)}<span>记一句</span></div><div class="a">${ico('photo', 26)}<span>拍照</span></div></div>
+    <div class="caveat">别的 App 里的东西，用系统的「分享」选 Candid。</div></div>`);
+}
+
+// ---------- C ----------
+function homescreenC() {
+  return phone('C · 桌面', '大部分事在小组件上完成', SB + `<div class="widget"><div class="wh">${mark('idle', 16)}Candid<span style="flex:1"></span><span class="num">截至 07:58</span></div>
+    <div class="wacts"><div class="a rec">${ico('rec', 20)}<span>录音</span></div><div class="a">${ico('note', 20)}<span>记一句</span></div><div class="a">${ico('spark', 20)}<span>问</span></div></div>
+    <div class="next">${ico('cal', 15)}<span><b>10:00 设计评审</b> <span class="dim">· 19 分钟后</span></span></div>
+    <div class="next">${ico('reply', 15)}<span>张三在等你的报价单</span></div></div>
+    <div class="grid" style="margin-top:14px">${['相机', '微信', '浏览器', '地图', '相册', '日历', 'Candid', '设置'].map(n => `<div class="appi"><i${n === 'Candid' ? ' style="background:#fcfcfc;display:grid;place-items:center"' : ''}>${n === 'Candid' ? mark('idle', 30, '#1d1d1f') : ''}</i>${n}</div>`).join('')}</div>`, 'wall');
+}
+function inboxC() {
+  return phone('C · 打开 App', '只有「刚收进来」和「等你确认」', SB + topBar('Candid') + `<div class="body">
+    <div class="seg2"><b>刚收进来 3</b><b class="on">等你确认 2</b></div>
+    <div class="k"><div class="dim" style="font-size:11px;margin-bottom:4px">新的认识</div><div class="tt">你最近在主导 Candid 安卓版的设计，偏好先定功能再定技术。</div>
+      <div class="feedback"><button class="btn">${ico('check', 13)}对</button><button class="btn">不对</button><button class="btn">${ico('pencil', 13)}改一句</button></div></div>
+    <div class="k"><div class="dim" style="font-size:11px;margin-bottom:4px">提案</div><div class="tt">把「周三上午给张三发报价单」加进日历</div>
+      <div class="feedback"><button class="btn solid">加进日历</button><button class="btn">不要</button></div></div>
+    <div class="caveat">你的选择先记在手机上，回到电脑旁同步后生效。</div>
+    ${glance}</div>
+    <div class="fab"><div class="main">${ico('spark', 18)}问</div></div>` + nav('今天'));
+}
+
+// ---------- 三版共用 ----------
+function recLock() {
+  return phone('录音中 · 锁屏', '常驻通知：时长、标记、停止', SB + `<div class="clock"><div class="h num">10:23</div><div class="d">12 月 3 日 周三</div></div>
+    <div class="notif"><div class="nh">${mark('rec', 14, '#f2f2f4')}Candid · 录音中</div><div class="nb"><span class="dot"></span><span class="tm">23:47</span><span style="opacity:.7;font-size:13px">已标记 2 处</span></div>
+    <div class="nacts"><b>标记此刻</b><b class="stop">停止</b></div></div>`, 'lock');
+}
+function shareSheet() {
+  return phone('分享进来', '从微信分享一段话', SB + `<div class="share-src"><div class="from">微信 · 张三</div>报价单今天能发我吗？另外合同里的付款节点我们这边想改成三期，你看行不行。</div>
+    <div class="scrim" style="top:auto;height:0"></div>
+    <div class="sheet" style="box-shadow:0 -8px 30px rgba(0,0,0,.18)"><div class="grab"></div>
+      <div style="display:flex;align-items:center;gap:8px">${mark('idle', 20)}<span class="h">Candid</span></div>
+      <div class="card"><div class="ic">${ico('text', 16)}</div><div class="tx"><div class="tt" style="font-weight:500;font-size:13px">报价单今天能发我吗？另外合同里的付款节点…</div><div class="fine">来自 微信</div></div></div>
+      <div style="display:flex;gap:10px"><button class="btn solid" style="flex:1;height:44px;justify-content:center;font-size:14px;border-radius:22px">帮我回</button><button class="btn" style="flex:1;height:44px;justify-content:center;font-size:14px;border-radius:22px">收下</button></div></div>`);
+}
+function answer() {
+  return phone('问的回答', '带出处；副本里没有的照实说', SB + `<div class="top"><span class="ib">${ico('back', 20)}</span><span class="t">问</span></div><div class="body">
+    <div class="bubble-q">我上周答应张三什么了？</div>
+    <div class="answer"><div>上周你答应了张三两件事：</div><ul><li>周三上午发报价单和合同草稿（还没发）</li><li>周四前确认付款节点（他今天又问了，想改成三期）</li></ul></div>
+    <div class="src"><span>${ico('reply', 12)}微信 · 张三 · 11 月 26 日</span><span>${ico('reply', 12)}微信 · 张三 · 今天</span></div>
+    <div class="caveat">依据截至 07:58 的副本。</div>
+    <div class="ask" style="margin-top:auto;margin-bottom:10px">接着问<span class="sp"></span><span class="mic">${ico('mic', 18)}</span></div></div>`);
+}
+function about() {
+  return phone('关于我', '点开一条看依据，可以对、不对、改', SB + topBar('关于我') + `<div class="body">
+    <div class="sec"><div class="h">在做的事</div>
+      <div class="k"><div class="tt">你在主导 Candid 安卓版的设计，偏好先定功能、再定技术。</div>
+        <div class="ev">依据：12 月 2 日和 3 日与 AI 的讨论；手机版的计划文档</div>
+        <div class="feedback"><button class="btn">${ico('check', 13)}对</button><button class="btn">不对</button><button class="btn">${ico('pencil', 13)}改一句</button><button class="btn">别再提</button></div></div></div>
+    <div class="sec"><div class="h">怎么写东西</div><div class="list">
+      <div class="li"><div class="tx"><div class="tt">给熟人回消息短，先说结论</div></div>${ico('chev', 14)}</div>
+      <div class="li"><div class="tx"><div class="tt">写文档喜欢用表格对比方案</div></div>${ico('chev', 14)}</div></div></div>
+    <div class="sec"><div class="h">常来往的人</div><div class="list">
+      <div class="li"><div class="tx"><div class="tt">张三</div><div class="st">合同和报价；你答应的事有 2 件没结</div></div>${ico('chev', 14)}</div></div></div></div>` + nav('关于我'));
+}
+
+setupPage({
+  key: 'android-home', title: '安卓首页',
+  versions: [
+    { id: 'A', name: 'A 问在最上面', why: '顶部是输入框，下面三个动作，再往下是接下来和今天收的。和 Mac 悬浮球同一个思路，问最顺手；今天被挤到第二屏。' },
+    { id: 'B', name: 'B 今天在最上面', why: '（主人 2026-12-03 选定）打开就是今天：接下来、正在做的事、今天收的。底部一个大的「收」按钮展开成录音、记一句、拍照，旁边是「问」。最像看自己一天的 App；问要多点一下。' },
+    { id: 'C', name: 'C 小组件为主', why: '大部分收和问在桌面小组件上完成；App 首页只有「刚收进来」和「等你确认」两栏，确认认识和批准提案在这里做。打开 App 的次数最少。',
+      beyond: { solves: '最贴合「手机不常驻」：不用打开 App 就能收和看下一件事；确认类的事集中在一处，不会散在各页。', costs: '今天和关于我退到第二层；依赖小组件，有人不习惯在桌面放小组件。' } },
+  ],
+  render(v) {
+    const own = { A: [homeA(), askA()], B: [homeB(), sheetB()], C: [homescreenC(), inboxC()] }[v];
+    document.getElementById('root').innerHTML =
+      `<div class="row"><h2>这一版不同的地方</h2>${own.join('')}</div>` +
+      `<div class="row"><h2>三版相同的几屏</h2>${recLock()}${shareSheet()}${answer()}${about()}</div>`;
+  },
+});
+</script>
+</body>
+</html>
