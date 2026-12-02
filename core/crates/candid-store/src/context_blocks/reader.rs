@@ -16,6 +16,7 @@ const PROMPT: &str = include_str!("../../../../prompts/read-block.md");
 const INPUT_LIMIT: usize = 16_000;
 const EVIDENCE_BYTES: usize = 360;
 const TIME_SLICES: usize = 12;
+const FOCUS_HOLD_MS: i64 = 10 * 60_000;
 
 struct Packet {
     content: String,
@@ -224,16 +225,16 @@ impl TimelineStore {
         };
         let mut focus = BTreeMap::<(String, String), i64>::new();
         let mut candidates: Vec<(usize, u8, String, String)> = Vec::new();
+        let mut switches: Vec<(i64, i64, String, String)> = Vec::new();
         for (index, member) in block.members.iter().enumerate() {
             let kind = member.reference.kind.as_str();
             if matches!(kind, "app.focus" | "window.focus") {
                 let (app, title) = self.db.first(
                     "SELECT COALESCE(app_name,''),COALESCE(title,'') FROM events WHERE event_id=?",
                     &[text(&member.reference.id)], |r| (r.text(0), r.text(1)))?.unwrap_or_default();
-                if kind == "app.focus" && !app.is_empty() {
-                    *focus.entry((app, String::new())).or_default() += member.time.end_ms - member.time.start_ms;
-                } else if !app.is_empty() && !title.is_empty() {
-                    *focus.entry((app, title)).or_default() += member.time.end_ms - member.time.start_ms;
+                if !app.is_empty() && (kind == "app.focus" || !title.is_empty()) {
+                    let title = if kind == "app.focus" { String::new() } else { title };
+                    switches.push((member.time.start_ms, member.time.end_ms, app, title));
                 }
                 continue;
             }
@@ -270,6 +271,18 @@ impl TimelineStore {
             candidates.push((index, tier, actor, body));
         }
 
+        // Focus records are mostly switch moments: an app (or window) holds the foreground until the next switch of
+        // the same kind, at most `FOCUS_HOLD_MS`, within the block. A record with its own interval keeps it.
+        for app_level in [true, false] {
+            let mut list: Vec<&(i64, i64, String, String)> =
+                switches.iter().filter(|s| s.3.is_empty() == app_level).collect();
+            list.sort_by_key(|s| s.0);
+            for (i, (start, end, app, title)) in list.iter().enumerate() {
+                let next = list.get(i + 1).map_or(block.time.end_ms, |n| n.0);
+                let held = if end - start > 1 { end - start } else { (next.min(block.time.end_ms) - start).min(FOCUS_HOLD_MS) };
+                *focus.entry((app.clone(), title.clone())).or_default() += held.max(0);
+            }
+        }
         // Where the time went: the longest app totals, each with its longest window titles.
         let mut apps = BTreeMap::<&str, (i64, Vec<(&str, i64)>)>::new();
         for ((app, title), ms) in &focus {
