@@ -245,9 +245,23 @@ struct OnboardingView: View {
         model.started = true
         // With a model, Candid starts getting to know the user from what is already here (AI sessions, mail,
         // calendar of the last days) and About me shows how far it got (docs/specs/fresh-start.md#first-run).
-        let firstRun = !session.isDemo && modelsReady && !model.recordsOnly ? await FreshStartModel.shared.startRun() : false
+        // A library with a long history is offered the fresh start first instead of organizing its old days.
+        var firstRun = false, offer = false
+        if !session.isDemo && modelsReady && !model.recordsOnly {
+            let fresh = FreshStartModel.shared
+            await fresh.refresh()
+            await fresh.loadPlan()
+            if fresh.status?.freshStart == nil, let plan = fresh.plan, plan.libraryDays > 7,
+               !UserDefaults.standard.bool(forKey: FreshStartModel.offeredKey) {
+                offer = true
+            } else {
+                firstRun = await fresh.startRun()
+            }
+        }
         close()
-        if firstRun {
+        if offer {
+            NotificationCenter.default.post(name: .candidShowFreshStart, object: nil)
+        } else if firstRun {
             NotificationCenter.default.post(name: .candidQuickAction, object: "about-me")
         } else {
             FloatingAssistant.shared(session: session, media: media).openToday()

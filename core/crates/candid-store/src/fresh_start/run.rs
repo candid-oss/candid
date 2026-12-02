@@ -22,6 +22,8 @@ pub const FEATURES: &[&str] = &["screen-excerpt", "screen-episodes", "item-extra
 /// Before the first job exists, the scans have not looked at the new data yet: do not call that "done".
 const SETTLE_MS: i64 = 3 * 60_000;
 const DEFAULT_LATENCY_MS: f64 = 8_000.0;
+/// A screenshot read by a vision model, measured on a real-library copy (about 18 s on a cloud 8B model).
+const DEFAULT_VISION_MS: f64 = 18_000.0;
 const REMOTE_PARALLEL: f64 = 4.0;
 const CHAT_APPS: &str = "'微信','WeChat','QQ','企业微信','WeCom','钉钉','DingTalk','飞书','Lark','Slack','Telegram','Discord','信息','Messages','WhatsApp'";
 
@@ -66,30 +68,46 @@ pub fn estimate_on(db: &Connection, schema: &str, from_ms: i64, _clock: &Clock) 
     ))?;
     let people = conversations / 8 + 1;
     let memory = blocks;
-    let latency = db
-        .query_row(
-            &format!("SELECT CASE WHEN COUNT(*)>=10 THEN AVG(latency_ms) END FROM {schema}.ai_calls WHERE status='ok' AND latency_ms>0 AND feature NOT LIKE '%synthetic%'"),
-            [],
-            |r| r.get::<_, Option<f64>>(0),
-        )
-        .unwrap_or(None)
-        .unwrap_or(DEFAULT_LATENCY_MS);
     let calls = screen + blocks + conversations + people + memory;
-    // Where the summary model runs decides how many calls go at once.
+    // Where each role's model runs decides how many calls go at once and how long each takes.
     let config: Value = db
         .query_row(&format!("SELECT value FROM {schema}.store_meta WHERE key='models.config/1'"), [], |r| r.get::<_, String>(0))
         .ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(Value::Null);
-    let provider = config["roles"].as_array().into_iter().flatten().find(|a| a["role"] == "summary" && a["model"].is_object())
-        .and_then(|a| config["providers"].as_array().into_iter().flatten().find(|p| p["provider_id"] == a["model"]["provider_id"]));
-    let remote = provider.is_some_and(|p| !crate::feature_settings::is_loopback(p["base_url"].as_str().unwrap_or("")));
+    let role = |name: &str| {
+        let model = config["roles"].as_array().into_iter().flatten().find(|a| a["role"] == name && a["model"].is_object()).map(|a| a["model"].clone());
+        let provider = model.as_ref().and_then(|m| config["providers"].as_array().into_iter().flatten().find(|p| p["provider_id"] == m["provider_id"]).cloned());
+        (model, provider)
+    };
+    let (vision_model, vision_provider) = role("vision");
+    let (summary_model, provider) = role("summary");
+    let remote_of = |p: &Option<Value>| p.as_ref().is_some_and(|p| !crate::feature_settings::is_loopback(p["base_url"].as_str().unwrap_or("")));
+    let remote = remote_of(&provider);
+    // Latency measured on this role's own model (at least ten successful calls), else a typical figure.
+    let latency = |model: &Option<Value>, default: f64| -> f64 {
+        model.as_ref().and_then(|m| db.query_row(
+            &format!("SELECT CASE WHEN COUNT(*)>=10 THEN AVG(latency_ms) END FROM {schema}.ai_calls WHERE status='ok' AND latency_ms>0
+                       AND provider_id=?1 AND model_id=?2 AND feature NOT LIKE '%synthetic%'"),
+            [m["provider_id"].as_str().unwrap_or(""), m["model_id"].as_str().unwrap_or("")], |r| r.get::<_, Option<f64>>(0)).ok().flatten())
+            .unwrap_or(default)
+    };
+    let vision_ms = latency(&vision_model, DEFAULT_VISION_MS);
+    let summary_ms = latency(&summary_model, DEFAULT_LATENCY_MS);
+    let all = minutes_ms(screen as f64 * vision_ms, remote_of(&vision_provider)) + minutes_ms((calls - screen) as f64 * summary_ms, remote);
     Ok(json!({
         "calls": calls,
-        "minutes": minutes(calls, latency, remote).max(minutes(serial, latency, false)),
+        "minutes": all.max(minutes_ms(serial as f64 * vision_ms, false)),
         "remote": remote,
-        "provider": provider.and_then(|p| p["name"].as_str()),
+        "provider": provider.as_ref().and_then(|p| p["name"].as_str()),
         "stages": {"screen": screen, "blocks": blocks, "items": conversations + people, "memory": memory},
-        "latency_ms": latency.round() as i64,
+        "latency_ms": summary_ms.round() as i64,
+        "vision_ms": vision_ms.round() as i64,
     }))
+}
+
+/// Minutes for `total_ms` of model time: remote providers take up to four calls at once, a model on this Mac one.
+fn minutes_ms(total_ms: f64, remote: bool) -> i64 {
+    let parallel = if remote { REMOTE_PARALLEL } else { 1.0 };
+    ((total_ms.max(0.0) / parallel) / 60_000.0).ceil() as i64
 }
 
 /// Minutes for `calls` model calls: remote providers take up to four at once, a model on this Mac one at a time.
@@ -312,14 +330,14 @@ impl TimelineStore {
 
     /// Minutes left: once the run has done enough to measure, pending work at the measured pace; before that the
     /// estimate.
-    fn run_remaining(&self, pending: &[i64], started: i64, elapsed: i64, calls: i64, latency: f64, remote: bool) -> Result<i64> {
+    fn run_remaining(&self, pending: &[i64], started: i64, elapsed: i64, planned: f64) -> Result<i64> {
         let done = self.db.scalar(&format!(
             "SELECT COUNT(*) FROM jobs WHERE state IN ('done','failed') AND updated_ms>=? AND {}", kinds_sql()), &[int(started)])?;
         if done >= 20 && elapsed >= 5 * 60_000 {
             let per_minute = done as f64 / (elapsed as f64 / 60_000.0);
             return Ok((pending.len() as f64 / per_minute).ceil() as i64);
         }
-        Ok(minutes(calls, latency, remote))
+        Ok(planned.ceil() as i64)
     }
 
     fn run_spent(&self, started: i64, until: i64) -> Result<Value> {
@@ -380,6 +398,7 @@ impl TimelineStore {
         let remote = state["remote"].as_bool().unwrap_or_else(|| summary.as_ref().is_some_and(|p| !crate::feature_settings::is_loopback(p["base_url"].as_str().unwrap_or(""))));
         let latency = estimate["latency_ms"].as_f64().unwrap_or(DEFAULT_LATENCY_MS);
         let calls = estimate["calls"].as_i64().unwrap_or(0);
+        let planned = estimate["minutes"].as_f64().unwrap_or_else(|| minutes(calls, latency, remote) as f64);
         let spent = if phase == "not_started" { json!({"calls": 0, "cpu_ms": 0, "cost": null}) }
             else if phase == "done" { state["spent"].clone() } else { self.run_spent(started, now)? };
         let queued = self.db.scalar(&format!("SELECT COUNT(*) FROM jobs WHERE state IN ('queued','running') AND {}", kinds_sql()), &[])?;
@@ -408,9 +427,9 @@ impl TimelineStore {
             "data_layer": FEATURES.iter().all(|id| self.feature_settings().map(|s| s["items"][*id]["enabled"] == true).unwrap_or(false)),
             "remote": remote,
             "provider": state["provider"].clone().as_str().map(str::to_string).or_else(|| summary.and_then(|p| p["name"].as_str().map(str::to_string))),
-            "estimate": {"calls": calls, "minutes": estimate["minutes"].as_i64().unwrap_or_else(|| minutes(calls, latency, remote)), "stages": estimate["stages"], "provider": estimate["provider"]},
+            "estimate": {"calls": calls, "minutes": planned as i64, "stages": estimate["stages"], "provider": estimate["provider"]},
             "spent": {"calls": spent["calls"], "cpu_ms": spent["cpu_ms"], "cost": spent["cost"], "elapsed_ms": elapsed.max(0)},
-            "remaining_minutes": if phase == "done" { 0 } else { self.run_remaining(&pending, started, elapsed, remaining_calls, latency, remote)? },
+            "remaining_minutes": if phase == "done" { 0 } else { self.run_remaining(&pending, started, elapsed, planned * remaining_calls as f64 / calls.max(1) as f64)? },
             "waiting": waiting,
             "started_ms": state["started_ms"],
             "finished_ms": state["finished_ms"],
