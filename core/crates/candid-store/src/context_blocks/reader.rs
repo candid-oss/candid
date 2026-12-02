@@ -145,7 +145,9 @@ impl TimelineStore {
             .flatten()
             .find(|p| p["provider_id"] == a["model"]["provider_id"] && p["enabled"] == true)
             .ok_or_else(|| denied("waiting_model"))?;
-        let local = provider["destination"] == "on_device"
+        // As in model pricing: a loopback provider is on this Mac unless marked cloud. Older provider
+        // configs carry no destination at all, and an on-device LM Studio must not wait for cloud approval.
+        let local = provider["destination"] != "cloud"
             && crate::feature_settings::is_loopback(provider["base_url"].as_str().unwrap_or(""));
         let approvals = self.automation_config()?;
         for source in self.context_block_source_ids(&block.draft.id, block.rev)? {
@@ -190,7 +192,9 @@ impl TimelineStore {
         else {
             return Ok(false);
         };
-        let local = provider["destination"] == "on_device"
+        // As in model pricing: a loopback provider is on this Mac unless marked cloud. Older provider
+        // configs carry no destination at all, and an on-device LM Studio must not wait for cloud approval.
+        let local = provider["destination"] != "cloud"
             && crate::feature_settings::is_loopback(provider["base_url"].as_str().unwrap_or(""));
         let approvals = self.automation_config()?;
         let allow_remote = self.feature_settings()?["items"][FEATURE]["allow_remote"] == true;
