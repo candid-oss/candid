@@ -11,6 +11,9 @@ use crate::router::{lock, SharedStore};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
 
+/// Two lines of different speakers are an echo when they overlap at least this much of the shorter one and read at least this alike.
+const ECHO_OVERLAP: f64 = 0.6;
+const ECHO_SIMILARITY: f64 = 0.9;
 pub const WINDOW_SECONDS: f64 = 600.0;
 pub const WINDOW_OVERLAP_SECONDS: f64 = 60.0;
 /// A short tail joins the window before it instead of becoming a window of its own (at most 12 minutes).
@@ -271,6 +274,50 @@ fn ledgered<T>(store: &SharedStore, r: &Value, call: impl FnOnce() -> Result<T, 
     out
 }
 
+/// MOSS sometimes writes one sentence twice, under two speakers, at the same time (seen in its own output within a
+/// single window, so not an effect of stitching). A line that overlaps an earlier line of another speaker for most of
+/// its length and says nearly the same thing is that echo: the longer text stays, the first on a tie. The same
+/// speaker repeating themselves, and different speakers saying different things at once, are never touched.
+/// Returns how many lines were removed. `kept` is sorted by start time.
+fn drop_echoes(kept: &mut Vec<(f64, f64, String, Option<usize>)>) -> u64 {
+    let mut removed = 0u64;
+    let mut i = 0;
+    while i < kept.len() {
+        let mut gone = false;
+        let mut j = i + 1;
+        while j < kept.len() && kept[j].0 < kept[i].1 {
+            let (a, b) = (&kept[i], &kept[j]);
+            let overlap = a.1.min(b.1) - a.0.max(b.0);
+            let shorter = (a.1 - a.0).min(b.1 - b.0);
+            if a.3 != b.3 && shorter > 0.0 && overlap / shorter >= ECHO_OVERLAP && similarity(&a.2, &b.2) >= ECHO_SIMILARITY {
+                removed += 1;
+                if characters(&b.2) > characters(&a.2) { kept.remove(i); gone = true; break; }
+                kept.remove(j);
+                continue;
+            }
+            j += 1;
+        }
+        if !gone { i += 1; }
+    }
+    removed
+}
+
+/// Dice coefficient over character pairs of the texts without spaces and punctuation; 1.0 for equal text.
+fn similarity(a: &str, b: &str) -> f64 {
+    let norm = |s: &str| -> Vec<char> { s.chars().filter(|c| c.is_alphanumeric()).collect() };
+    let (x, y) = (norm(a), norm(b));
+    if x == y { return 1.0; }
+    if x.len() < 2 || y.len() < 2 { return 0.0; }
+    let pairs = |v: &Vec<char>| -> HashMap<(char, char), usize> {
+        let mut m = HashMap::new();
+        for w in v.windows(2) { *m.entry((w[0], w[1])).or_insert(0) += 1; }
+        m
+    };
+    let (px, py) = (pairs(&x), pairs(&y));
+    let shared: usize = px.iter().map(|(k, n)| (*n).min(py.get(k).copied().unwrap_or(0))).sum();
+    2.0 * shared as f64 / ((x.len() - 1) + (y.len() - 1)) as f64
+}
+
 /// Each stretch of speech is taken from the window where it sits furthest from an edge.
 fn owned(windows: &[WindowResult], wi: usize, a: f64, b: f64) -> bool {
     let middle = (a + b) / 2.0;
@@ -332,6 +379,7 @@ pub fn stitch(scope: &str, revision: &str, mode: &str, windows: &[WindowResult],
         }
     }
     kept.sort_by(|x, y| x.0.total_cmp(&y.0).then(x.1.total_cmp(&y.1)));
+    if speakers_mode { dropped += drop_echoes(&mut kept); }
     // Speakers numbered in order of first appearance.
     let mut order: Vec<usize> = vec![];
     for (_, _, _, s) in &kept { if let Some(s) = s { if !order.contains(s) { order.push(*s); } } }
@@ -369,6 +417,64 @@ pub fn stitch(scope: &str, revision: &str, mode: &str, windows: &[WindowResult],
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn one_window(lines: Vec<(f64, f64, &str, &str)>) -> WindowResult {
+        WindowResult { start: 0.0, end: 600.0, segments: lines.into_iter().map(|(a, b, t, s)| (a, b, t.to_string(), Some(s.to_string()))).collect() }
+    }
+
+    fn texts(out: &Value) -> Vec<(String, String)> {
+        out["segments"].as_array().unwrap().iter().map(|s| (s["label"].as_str().unwrap().to_string(), s["text"].as_str().unwrap().to_string())).collect()
+    }
+
+    #[test]
+    fn a_sentence_the_model_gives_to_two_speakers_at_once_is_kept_once() {
+        // The same opening line at 0:02 under two speakers, the second a little different and a little longer.
+        let w = one_window(vec![
+            (2.0, 6.0, "大家好，今天我们开始开会", "S01"),
+            (2.1, 6.2, "大家好，今天我们开始开会了", "S02"),
+            (7.0, 9.0, "好的，那先讲第一项", "S02"),
+        ]);
+        let out = stitch("s", "r", "conversation", &[w], &json!([]));
+        let lines = texts(&out);
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert_eq!(lines[0].1, "大家好，今天我们开始开会了", "the longer text stays");
+        assert_eq!(out["dropped_segments"], 1);
+    }
+
+    #[test]
+    fn real_repeats_and_real_crosstalk_are_left_alone() {
+        let w = one_window(vec![
+            // One person saying the same thing twice in a row: not an echo.
+            (10.0, 12.0, "对对对对", "S01"),
+            (12.5, 14.5, "对对对对", "S01"),
+            // Two people talking over each other: different words.
+            (20.0, 24.0, "我觉得应该先做这个", "S01"),
+            (21.0, 25.0, "不行预算还没批下来", "S02"),
+            // Same words by two speakers, but one after the other, not at the same time.
+            (30.0, 32.0, "明白了", "S01"),
+            (40.0, 42.0, "明白了", "S02"),
+        ]);
+        let out = stitch("s", "r", "conversation", &[w], &json!([]));
+        assert_eq!(texts(&out).len(), 6);
+        assert_eq!(out["dropped_segments"], 0);
+    }
+
+    #[test]
+    fn text_only_engines_never_drop_lines_as_echoes() {
+        let w = WindowResult { start: 0.0, end: 60.0, segments: vec![(2.0, 6.0, "同一句话".into(), None), (2.0, 6.0, "同一句话".into(), None)] };
+        let out = stitch("s", "r", "quick", &[w], &json!([]));
+        assert_eq!(texts_len(&out), 2);
+    }
+
+    fn texts_len(out: &Value) -> usize { out["segments"].as_array().unwrap().len() }
+
+    #[test]
+    fn similarity_reads_alike_without_spaces_and_punctuation() {
+        assert_eq!(similarity("你好，世界", "你好 世界"), 1.0);
+        assert!(similarity("大家好今天开会", "大家好今天开会啊") >= 0.9);
+        assert!(similarity("我觉得应该先做这个", "不行预算还没批下来") < 0.3);
+        assert_eq!(similarity("a", "b"), 0.0);
+    }
 
     #[test]
     fn labels_and_timestamps_leave_the_text() {

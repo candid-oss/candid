@@ -2879,5 +2879,10 @@
  "还没转写": "Not transcribed yet",
  "这张图片暂时打不开。": "This image can't be opened right now.",
  "这段录音暂时打不开。": "This recording can't be opened right now.",
- "选一个语音模型": "Choose a speech model"
+ "选一个语音模型": "Choose a speech model",
+ "更准，口音、方言和人名更稳；占用更大；只出文字": "More accurate with accents, dialects and names; larger; text only",
+ "比 8-bit 小一点，准确度接近；只出文字": "A bit smaller than 8-bit with similar accuracy; text only",
+ "下载源": "Download source",
+ "下载慢或连不上时换一个；文件内容一样，都会逐个校验。": "Switch if downloads are slow or fail; the files are the same and each one is verified.",
+ "选择下载源": "Choose source"
 }

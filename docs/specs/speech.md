@@ -12,7 +12,7 @@
 
 | 引擎 | 是什么 | 出不出说话人 |
 |---|---|---|
-| 内置模型 | 核心下载并在本机运行的语音模型，三选一 | MOSS 出；SenseVoice、Qwen3-ASR 只出文字 |
+| 内置模型 | 核心下载并在本机运行的语音模型，三选一 | MOSS 出；SenseVoice、Qwen3-ASR（三个量化版本）只出文字 |
 | 外部转写服务 | 设置 → AI 里连上的一个服务的 OpenAI 兼容 `/audio/transcriptions` 接口 | 只出文字 |
 
 - 选择存在资料库的 `speech.settings/1`：`{"use":"builtin"|"external","model":<内置模型>,"external":{"provider_id","model_id"}|null}`。新资料库默认内置 MOSS；没下载就不运行。
@@ -32,8 +32,12 @@
 |---|---|---|
 | 推理程序 | sglang-omni 原生 MLX 程序，上游 GitHub 发布 `voxt-v2.1.4`（Apache-2.0），只按名字解出需要的程序与 `libmlx.dylib`、`mlx.metallib` | 约 66 MB，第一次下载任一模型时一起下 |
 | SenseVoice | `mlx-community/SenseVoiceSmall`，固定 revision | 约 0.94 GB |
-| Qwen3-ASR | `mlx-community/Qwen3-ASR-0.6B-4bit`，固定 revision | 约 0.71 GB |
+| Qwen3-ASR 0.6B · 4-bit | `mlx-community/Qwen3-ASR-0.6B-4bit`，固定 revision；最小最快，悬浮球语音输入首选 | 约 0.71 GB |
+| Qwen3-ASR 1.7B · 6-bit | `mlx-community/Qwen3-ASR-1.7B-6bit`，固定 revision | 约 2.04 GB |
+| Qwen3-ASR 1.7B · 8-bit | `mlx-community/Qwen3-ASR-1.7B-8bit`，固定 revision；更准，口音和人名更稳 | 约 2.47 GB |
 | MOSS | `OpenMOSS-Team/MOSS-Transcribe-Diarize`，固定 revision | 约 1.83 GB |
+
+量化版本取 Voxt 同款（Qwen3-ASR 三档）。MOSS 只提供官方版：社区的 4-bit、8-bit 转换版实测推理程序不认（适配层张量名多一层 `layers.`，改正后仍转写失败，原因未查清），不提供。SenseVoice 没有更小的 MLX 版本。
 
 只支持 Apple 芯片的 Mac；其他机器上下载按钮不可用，只能用外部转写服务。
 
@@ -41,6 +45,7 @@
 
 ### 2.2 下载、校验、删除
 
+- **下载源可选**：Hugging Face 或 ModelScope（魔搭），设置页「下载源」里换，用户选过的不会被改；中文系统第一次打开时自动选 ModelScope。实测同一台机器上 ModelScope 约 16 MB/s、hf-mirror 约 1.7 MB/s、Hugging Face 直连常常连不上，2.47 GB 的模型在 ModelScope 上 275 秒下完。两个源的文件内容一样（清单里每个文件的 SHA-256 都核对过），所以不论从哪个源下都按同一份清单校验；换源后已下的部分可以接着用。清单里每个模型写了它在镜像上的仓库名（例如 MOSS 在 ModelScope 上叫 `openmoss/MOSS-Transcribe-Diarize`）。下载请求带通用的客户端标识（`candid-core/版本`），ModelScope 的下载 CDN 拒绝没有它的请求。
 - **只在用户点下载时发网络请求**。下载登记为作业种类 `speech.download`（轻），后台线程执行，记 CPU。
 - 断点续传（HTTP Range）；每个文件先核对大小，再核对 SHA-256；不符就删掉并报「下载的文件校验失败，已删除，请重试」。
 - 全部文件通过后写 `.verified` 标记；之后每次只核对标记和文件大小，不重算哈希。
@@ -70,7 +75,7 @@
   - 只出文字：按模型的分块长度首尾相接（SenseVoice 30 秒、Qwen3-ASR 60 秒、外部服务 60 秒）；不足 5 秒的尾巴并进上一块。
   - 整窗静音（均方根低于阈值）不调用模型。
   - 每窗完成存一次检查点（`speaker_windows`），中断后从下一窗继续；身份含模式、内容修订、配置修订和模型，任何一项变了就重来。
-- **拼接**：每段话取离窗口边缘最远的那一窗；重叠里覆盖同一段话至少 1 秒且占比不低于 60% 的两个标签合并成同一个说话人；带说话人时去掉不足 1 秒且不超过 3 个字的短应答。已有的说话人名字按时间区间转给新说话人。
+- **拼接**：每段话取离窗口边缘最远的那一窗；重叠里覆盖同一段话至少 1 秒且占比不低于 60% 的两个标签合并成同一个说话人；带说话人时去掉不足 1 秒且不超过 3 个字的短应答。已有的说话人名字按时间区间转给新说话人。**回声去重**：MOSS 偶尔把同一句话在同一时刻分给两个说话人（单个窗口内就出现，不是拼接造成的；旧的 Python 路径同样有）。与前面另一位说话人的某行时间重叠不少于较短一行的 60%、文字相似度（去掉空格和标点后的字符对 Dice 系数）不低于 0.9 的，视为回声，留下字数多的一行，字数相同留先出现的；同一个人重复说、不同的人说不同的话、先后说同样的话都不动。只在带说话人时做。
 - 每窗一次调用记进调用账（`ai_calls`），计入每日上限。结果格式 `recording-speakers/2`，生产者 `candid-speech/1`，由核心按来源哈希校验后入库。
 - 转写完成后按[固定流程](workflows.md)自动起标题（`summary` 角色）；用户改过的标题不覆盖。
 
@@ -92,6 +97,7 @@
 |---|---|
 | `POST /local/speech {"action":"status"}` | 每个模型的大小、下载量、状态（`not_downloaded`、`downloading`、`verifying`、`ready`、`failed`）与进度，当前选择，语音输入用哪个模型，语音目录占用 |
 | `{"action":"download","model"}` / `cancel` / `delete` | 下载、取消、删除一个模型 |
+| `{"action":"source","source"}` | 换下载源（`status` 里有 `sources` 列表和当前 `source`） |
 | `{"action":"select","use","model","external"}` | 保存语音选择（核心校验外部服务存在且已启用） |
 | `POST /local/speech/transcribe[?preview=1]` | 语音输入：WAV 进，`{"text"}` 出 |
 
@@ -101,7 +107,7 @@
 
 ## 6. 设置页
 
-设置 → AI 里「语音」一组只出现一次：三个模型各一行，写明擅长什么、下载量、进度、占用、删除；一个「用来转写录音」标记；外部转写服务一行（选服务、填模型名）；一句说明悬浮球语音输入现在用哪个模型。原来的「本地语音服务」检测和「转写」「说话人」两个任务行已删除，App 不再自动添加 `candid-local-voice` 来源。旧配置里指向它的 `asr` 角色在 App 启动时清掉一次；这个来源和 `diarization` 角色暂时保留，只给声纹用（见[未实现与待定](#open)），也不出现在外部转写服务的候选里。
+设置 → AI 里「语音」一组只出现一次：五个模型各一行（SenseVoice、三个 Qwen3-ASR 量化版、MOSS），写明擅长什么、下载量、进度、占用、删除；一行「下载源」；一个「用来转写录音」标记；外部转写服务一行（选服务、填模型名）；一句说明悬浮球语音输入现在用哪个模型。原来的「本地语音服务」检测和「转写」「说话人」两个任务行已删除，App 不再自动添加 `candid-local-voice` 来源。旧配置里指向它的 `asr` 角色在 App 启动时清掉一次；这个来源和 `diarization` 角色暂时保留，只给声纹用（见[未实现与待定](#open)），也不出现在外部转写服务的候选里。
 
 <a id="code"></a>
 
@@ -124,7 +130,9 @@
 |---|---|---|
 | 声纹搬进核心 | 未实现 | 认人仍经 `diarization` 角色调外部 Python 服务；没有它时带说话人的转写只有匿名说话人 |
 | 窗口长度、每窗耗时、内存峰值 | 未验证 | 未在真模型上实测；10 分钟窗沿用 Python 服务的设定 |
-| 下载镜像 | 未实现 | 只从 GitHub 和 Hugging Face 下载 |
+| 推理程序的下载源 | 未实现 | 推理程序（66 MB）只从 GitHub 下载；模型的源可选 |
+| 下载中途自动换源 | 未实现 | 现在要用户自己换；连不上时提示换源 |
+| 量化版 MOSS | 未验证 | 社区版推理程序不认，原因没查清 |
 | 推理请求令牌 | 未实现 | 推理程序只监听回环，未加每次启动的随机令牌 |
 | 云端语音输入由 Swift 直连服务商 | 未实现 | 悬浮球选云端来源时仍不经核心，见[架构](../architecture.md#debts) |
 | 外部转写服务出说话人 | 未实现 | 外部服务只当只出文字的引擎用 |

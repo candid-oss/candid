@@ -48,11 +48,13 @@ pub fn start(e: &'static Engine, store: SharedStore, c: Catalog, m: Model) {
         map.insert(m.id.clone(), Progress { state: "downloading".into(), done: 0, total, error: None, cancel: cancel.clone() });
     }
     e.announce("progress");
+    // The source chosen when the download starts; a resumed file continues from the same bytes on any source.
+    let source = lock(&store).speech_settings().ok().and_then(|s| s["source"].as_str().map(String::from)).unwrap_or_default();
     let _ = std::thread::Builder::new().name("candid-speech-download".into()).spawn(move || {
         crate::scheduling::background();
         let (started, cpu) = (Instant::now(), crate::scheduling::thread_cpu_ms());
         let mut reporter = Reporter { e, id: m.id.clone(), last: Instant::now() - Duration::from_secs(2) };
-        let result = run(e, &c, &m, &cancel, &mut reporter);
+        let result = run(e, &c, &m, &source, &cancel, &mut reporter);
         match result {
             Ok(()) => {
                 e.downloads.0.lock().unwrap_or_else(|p| p.into_inner()).remove(&m.id);
@@ -91,13 +93,15 @@ impl Reporter {
 
 fn client() -> Result<reqwest::blocking::Client, String> {
     reqwest::blocking::Client::builder()
+        // Some download CDNs (ModelScope's) refuse a request without a User-Agent. A generic name, nothing about the user.
+        .user_agent(concat!("candid-core/", env!("CARGO_PKG_VERSION")))
         .connect_timeout(Duration::from_secs(30))
         .timeout(None::<Duration>)
         .build()
         .map_err(|_| "网络不可用".to_string())
 }
 
-fn run(e: &Engine, c: &Catalog, m: &Model, cancel: &AtomicBool, r: &mut Reporter) -> Result<(), String> {
+fn run(e: &Engine, c: &Catalog, m: &Model, source: &str, cancel: &AtomicBool, r: &mut Reporter) -> Result<(), String> {
     let client = client()?;
     let staging = e.dir.join("downloads");
     std::fs::create_dir_all(&staging).map_err(|_| "无法写入语音模型目录".to_string())?;
@@ -124,7 +128,7 @@ fn run(e: &Engine, c: &Catalog, m: &Model, cancel: &AtomicBool, r: &mut Reporter
             r.add(f.size);
             continue;
         }
-        let url = format!("{}/{}/resolve/{}/{}", c.hub.trim_end_matches('/'), m.repo, m.revision, f.path);
+        let url = c.file_url(source, m, &f.path);
         let partial = staging.join(format!("{}-{}.partial", m.id, f.path.replace('/', "_")));
         fetch(&client, &url, &partial, f.size, &f.sha256, cancel, r)?;
         if let Some(parent) = dest.parent() { let _ = std::fs::create_dir_all(parent); }
@@ -142,7 +146,7 @@ fn fetch(client: &reqwest::blocking::Client, url: &str, partial: &Path, size: u6
     if have < size {
         let mut request = client.get(url);
         if have > 0 { request = request.header("Range", format!("bytes={have}-")); }
-        let mut response = request.send().map_err(|_| "下载中断：网络连接失败，请重试".to_string())?;
+        let mut response = request.send().map_err(|_| "下载中断：网络连接失败，请重试；速度慢或连不上时可以换一个下载源".to_string())?;
         let status = response.status().as_u16();
         if status == 200 && have > 0 {
             // The server ignored the range: start over.

@@ -295,6 +295,9 @@ fn models_download_only_when_asked_and_every_file_is_checked() {
     let status = core.get("/local/speech", json!({"action":"status"}));
     let names: Vec<_> = status["models"].as_array().unwrap().iter().map(|m| m["id"].as_str().unwrap()).collect();
     assert_eq!(names, ["sensevoice", "qwen3-asr", "moss"]);
+    // The download source is a visible choice; a catalogue with only a hub offers that one.
+    assert_eq!(status["sources"][0]["id"], "huggingface");
+    assert_eq!(status["source"], "huggingface");
     assert_eq!(status["settings"]["model"], "moss", "a new library transcribes with speakers once MOSS is there");
     if status["runtime"]["ready"] == false {
         // The first download also brings the runtime; its size is part of what the button says.

@@ -24,13 +24,17 @@ final class SpeechSettingsModel {
         let use: String
         let model: String
         let external: External?
+        let source: String?
     }
     struct Status: Decodable, Equatable {
         let supported: Bool
         let models: [Model]
         let settings: Settings
+        struct Source: Decodable, Equatable, Identifiable { let id: String; let name: String }
         let voiceInputModel: String?
         let diskBytes: Int64
+        let sources: [Source]
+        let source: String
     }
 
     private(set) var status: Status?
@@ -40,10 +44,19 @@ final class SpeechSettingsModel {
 
     private var channel: LocalChannel? { TimelineService.shared.channel }
 
-    func refresh() async { await send(["action": "status"]) }
+    func refresh() async {
+        await send(["action": "status"])
+        // Nobody has chosen a source yet and the Mac is set to Chinese: ModelScope is much faster there than Hugging
+        // Face (measured), so start with it. The choice stays the user's to change.
+        if let status, (status.settings.source ?? "").isEmpty, Locale.current.language.languageCode?.identifier == "zh",
+           status.sources.contains(where: { $0.id == "modelscope" }) {
+            await chooseSource("modelscope")
+        }
+    }
     func download(_ id: String) async { await send(["action": "download", "model": id]) }
     func cancel(_ id: String) async { await send(["action": "cancel", "model": id]) }
     func delete(_ id: String) async { await send(["action": "delete", "model": id]) }
+    func chooseSource(_ id: String) async { await send(["action": "source", "source": id]) }
     func choose(_ id: String) async { await send(["action": "select", "use": "builtin", "model": id]) }
     func useExternal() async {
         await send(["action": "select", "use": "external", "model": status?.settings.model ?? "moss",
@@ -71,6 +84,8 @@ final class SpeechSettingsModel {
         switch id {
         case "sensevoice": L("快，认中文、英文、日文、韩文和粤语；只出文字")
         case "qwen3-asr": L("最快，悬浮球语音输入首选；只出文字")
+        case "qwen3-asr-1.7b-8bit": L("更准，口音、方言和人名更稳；占用更大；只出文字")
+        case "qwen3-asr-1.7b-6bit": L("比 8-bit 小一点，准确度接近；只出文字")
         case "moss": L("分得出谁在说话，适合会议和多人对话")
         default: ""
         }
@@ -94,6 +109,8 @@ struct SpeechSettingsView: View {
                     if index > 0 { HairlineDivider() }
                     row(item, status: status)
                 }
+                HairlineDivider()
+                sourceRow(status)
                 HairlineDivider()
                 externalRow(status)
                 Text(voiceInputLine(status)).typography(.caption).foregroundStyle(.secondary)
@@ -139,6 +156,19 @@ struct SpeechSettingsView: View {
             }
         }
         .padding(.bottom, Space.xs)
+    }
+
+    private func pickSource(_ id: String) {
+        guard id != model.status?.source else { return }
+        Task { await model.chooseSource(id) }
+    }
+
+    @ViewBuilder private func sourceRow(_ status: SpeechSettingsModel.Status) -> some View {
+        SettingRow(title: L("下载源"), detail: L("下载慢或连不上时换一个；文件内容一样，都会逐个校验。")) {
+            MenuChoice(options: status.sources.map { ($0.id, $0.name) },
+                       selection: Binding(get: { status.source }, set: { pickSource($0) }),
+                       placeholder: L("选择下载源"))
+        }
     }
 
     @ViewBuilder private func externalRow(_ status: SpeechSettingsModel.Status) -> some View {

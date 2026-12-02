@@ -24,7 +24,7 @@
 - `candid backup`、`restore`、`move-root`：整体备份、恢复和搬移资料库，App 运行中也能做一致性快照。（[数据位置与迁移](data-migration.md)）
 - `candid-lab` 实验工具：在真实数据的副本上复跑后台流程、缓存模型回复、对比不同读法与模型。（[数据层实验](plans/data-layer-lab.md)）
 - 可自行开启系统日历与提醒事项入库。日历会同步过去和未来各 90 天，已入库记录可以回看。（[连接器](specs/connectors.md#calendar-sync)）
-- 录音转写和悬浮球语音输入开箱能用：在 设置 → AI → 语音 里点一次下载，Candid 自己取得并校验语音模型（SenseVoice、Qwen3-ASR 或带说话人的 MOSS）并在本机运行，不再需要另装 Python 语音服务；也可以改用外部转写服务。没下载模型时录音照常保存，转写显示「等待语音模型」并给出下载按钮，不再报离线。（[语音](specs/speech.md)、[ADR-026](decisions/026-builtin-speech.md)）
+- 录音转写和悬浮球语音输入开箱能用：在 设置 → AI → 语音 里点一次下载，Candid 自己取得并校验语音模型（SenseVoice、Qwen3-ASR 或带说话人的 MOSS）并在本机运行，不再需要另装 Python 语音服务；也可以改用外部转写服务。没下载模型时录音照常保存，转写显示「等待语音模型」并给出下载按钮，不再报离线。下载源可选 Hugging Face 或 ModelScope（中文系统默认 ModelScope，实测快约十倍），Qwen3-ASR 有三个量化档可选；MOSS 偶尔把同一句话分给两个说话人，现在去重。（[语音](specs/speech.md)、[ADR-026](decisions/026-builtin-speech.md)）
 
 - 资料页按样张 C「先看结论」重做：一个录音一张卡，先写这场会定了什么、几件交给你，再是名字、时长、谁在说话和转写状态；转写没开时卡上一个「打开转写」，选模型、下载完自动转这一段。录音详情最上面是「定下的 / 交给谁 / 还没定」，每条点一下跳到原话，下面是按说话人着色的播放器和转写。卡上的话全部由核心整理好（`/local/media` 的 `library`）。会议录音的条目抽取多记两种结论：定下的、还没定的。（[资料库](specs/library.md)）
 

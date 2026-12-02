@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 const SETTINGS_KEY: &str = "speech.settings/1";
 const INSTALLED_KEY: &str = "speech.installed/1";
 /// The built-in models: id, whether it labels speakers. Names, sizes and files live in the service's catalogue.
-pub const SPEECH_MODELS: [(&str, bool); 3] = [("sensevoice", false), ("qwen3-asr", false), ("moss", true)];
+pub const SPEECH_MODELS: [(&str, bool); 5] = [("sensevoice", false), ("qwen3-asr", false), ("qwen3-asr-1.7b-8bit", false), ("qwen3-asr-1.7b-6bit", false), ("moss", true)];
 /// The provider id a built-in model is recorded under in the call ledger and in transcripts' producer.
 pub const BUILTIN_PROVIDER: &str = "candid-speech";
 
@@ -26,7 +26,19 @@ impl TimelineStore {
         let model = v["model"].as_str().filter(|m| speech_model_speakers(m).is_some()).unwrap_or("moss");
         let external = if v["external"]["provider_id"].is_string() && v["external"]["model_id"].is_string() { v["external"].clone() } else { Value::Null };
         let using = if v["use"] == "external" && !external.is_null() { "external" } else { "builtin" };
-        Ok(json!({"version":1,"use":using,"model":model,"external":external}))
+        // Where model files are downloaded from (an id from the service's catalogue); empty means its default.
+        let source = v["source"].as_str().filter(|s| !s.is_empty() && s.len() <= 32 && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')).unwrap_or("");
+        Ok(json!({"version":1,"use":using,"model":model,"external":external,"source":source}))
+    }
+
+    /// Only the download source changes; transcription is unaffected, so nothing is re-queued.
+    pub fn save_speech_source(&self, source: &str) -> Result<Value> {
+        if source.is_empty() || source.len() > 32 || !source.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') { return Err(bad("下载源无效")); }
+        let mut v = self.wf_get(SETTINGS_KEY)?;
+        if !v.is_object() { v = json!({"version":1}); }
+        v["source"] = json!(source);
+        self.wf_put(SETTINGS_KEY, &v)?;
+        self.speech_settings()
     }
 
     pub fn save_speech_settings(&self, v: &Value) -> Result<Value> {
@@ -42,7 +54,8 @@ impl TimelineStore {
                 return Err(bad("外部转写服务不存在或未启用"));
             }
         }
-        let saved = json!({"version":1,"use":using,"model":model,
+        let source = self.speech_settings()?["source"].clone();
+        let saved = json!({"version":1,"use":using,"model":model,"source":source,
             "external":if external["provider_id"].is_string() { json!({"provider_id":external["provider_id"],"model_id":external["model_id"]}) } else { Value::Null }});
         self.wf_put(SETTINGS_KEY, &saved)?;
         self.speech_changed()?;

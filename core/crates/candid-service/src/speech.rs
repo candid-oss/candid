@@ -45,6 +45,22 @@ pub struct Runtime {
     pub unpacked_size: u64,
 }
 
+/// Where model files can be fetched from. `url` has `{repo}`, `{revision}` and `{path}`; every file is checked
+/// against the catalogue's SHA-256 whichever source it came from.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Source {
+    pub id: String,
+    pub name: String,
+    pub url: String,
+}
+
+/// A model's repository on a source other than the first.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Mirror {
+    pub repo: String,
+    pub revision: String,
+}
+
 #[derive(Clone, Debug, Deserialize)]
 pub struct Model {
     pub id: String,
@@ -56,6 +72,8 @@ pub struct Model {
     pub repo: String,
     pub revision: String,
     pub files: Vec<CatalogFile>,
+    #[serde(default)]
+    pub mirrors: std::collections::HashMap<String, Mirror>,
 }
 
 impl Model {
@@ -66,10 +84,29 @@ impl Model {
 pub struct Catalog {
     pub runtime: Runtime,
     pub hub: String,
+    #[serde(default)]
+    pub sources: Vec<Source>,
     pub models: Vec<Model>,
 }
 
 impl Catalog {
+    /// The sources to offer: the catalogue's list, or just `hub` (Hugging Face layout) when it has none.
+    pub fn sources(&self) -> Vec<Source> {
+        if !self.sources.is_empty() { return self.sources.clone(); }
+        vec![Source { id: "huggingface".into(), name: "Hugging Face".into(), url: format!("{}/{{repo}}/resolve/{{revision}}/{{path}}", self.hub.trim_end_matches('/')) }]
+    }
+
+    /// The address of one file of `m` on `source` (the chosen id, or the first source when unknown or empty).
+    pub fn file_url(&self, source: &str, m: &Model, path: &str) -> String {
+        let sources = self.sources();
+        let s = sources.iter().find(|s| s.id == source).unwrap_or(&sources[0]);
+        let (repo, revision) = match m.mirrors.get(&s.id) {
+            Some(mirror) if s.id != sources[0].id => (mirror.repo.as_str(), mirror.revision.as_str()),
+            _ => (m.repo.as_str(), m.revision.as_str()),
+        };
+        s.url.replace("{repo}", repo).replace("{revision}", revision).replace("{path}", path)
+    }
+
     pub fn model(&self, id: &str) -> Option<&Model> { self.models.iter().find(|m| m.id == id) }
 }
 
@@ -181,6 +218,12 @@ pub fn command(store: &SharedStore, v: &Value) -> Result<Value, String> {
             }
             e.announce("progress");
         }
+        "source" => {
+            let id = v["source"].as_str().unwrap_or("");
+            if !c.sources().iter().any(|s| s.id == id) { return Err("没有这个下载源".into()); }
+            lock(store).save_speech_source(id).map_err(|e| e.message())?;
+            e.announce("progress");
+        }
         "select" => {
             lock(store).save_speech_settings(v).map_err(|e| e.message())?;
             e.announce("ready");
@@ -205,7 +248,9 @@ fn status(store: &SharedStore, e: &Engine, c: &Catalog) -> Result<Value, String>
             "selected":settings["use"]=="builtin" && settings["model"]==m.id.as_str()})
     }).collect();
     let disk = dir_size(&e.dir);
-    Ok(json!({"supported":supported(),"models":models,"settings":settings,"voice_input_model":voice_input_model(c, &installed).map(|m| m.id.clone()),
+    let sources: Vec<Value> = c.sources().iter().map(|s| json!({"id":s.id,"name":s.name})).collect();
+    let source = settings["source"].as_str().filter(|s| c.sources().iter().any(|x| x.id == *s)).map(String::from).unwrap_or_else(|| c.sources()[0].id.clone());
+    Ok(json!({"supported":supported(),"models":models,"settings":settings,"sources":sources,"source":source,"voice_input_model":voice_input_model(c, &installed).map(|m| m.id.clone()),
         "disk_bytes":disk,"runtime":{"ready":runtime_ready,"size_bytes":c.runtime.size,"version":c.runtime.version}}))
 }
 
@@ -220,7 +265,7 @@ fn dir_size(dir: &Path) -> u64 {
 
 /// Voice input uses the quickest downloaded model: Qwen3-ASR, then SenseVoice, then MOSS.
 fn voice_input_model<'a>(c: &'a Catalog, installed: &[String]) -> Option<&'a Model> {
-    ["qwen3-asr", "sensevoice", "moss"].iter().filter(|id| installed.iter().any(|i| i == *id)).find_map(|id| c.model(id))
+    ["qwen3-asr", "sensevoice", "qwen3-asr-1.7b-6bit", "qwen3-asr-1.7b-8bit", "moss"].iter().filter(|id| installed.iter().any(|i| i == *id)).find_map(|id| c.model(id))
 }
 
 /// Voice input: a short clip (16 kHz mono WAV) on the quickest downloaded model, at normal priority since the user
@@ -274,3 +319,48 @@ pub fn route(store: &SharedStore, request: &crate::http::HttpRequest) -> Option<
 
 /// A recording's one job (`speech.recording`), on the built-in engine or the external API the user chose.
 pub fn recording_job(store: &SharedStore, r: &Value) -> Result<Value, String> { recording::run(store, r) }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn shipped() -> Catalog { serde_json::from_str(include_str!("speech/catalog.json")).unwrap() }
+
+    #[test]
+    fn files_are_addressed_per_source_and_fall_back_to_the_first() {
+        let c = shipped();
+        let moss = c.model("moss").unwrap();
+        assert_eq!(c.file_url("huggingface", moss, "config.json"),
+            format!("https://huggingface.co/OpenMOSS-Team/MOSS-Transcribe-Diarize/resolve/{}/config.json", moss.revision));
+        // ModelScope keeps the same bytes under another name, at its own head revision.
+        assert_eq!(c.file_url("modelscope", moss, "config.json"),
+            "https://modelscope.cn/api/v1/models/openmoss/MOSS-Transcribe-Diarize/repo?Revision=master&FilePath=config.json");
+        // An unknown or empty source is the first one, never an error.
+        assert_eq!(c.file_url("", moss, "config.json"), c.file_url("huggingface", moss, "config.json"));
+        assert_eq!(c.file_url("nowhere", moss, "config.json"), c.file_url("huggingface", moss, "config.json"));
+    }
+
+    #[test]
+    fn a_catalogue_without_sources_is_hugging_face_layout_from_hub() {
+        let mut c = shipped();
+        c.sources.clear();
+        c.hub = "http://127.0.0.1:9/".into();
+        let m = c.model("sensevoice").unwrap();
+        assert_eq!(c.sources().len(), 1);
+        assert_eq!(c.file_url("modelscope", m, "x"), format!("http://127.0.0.1:9/mlx-community/SenseVoiceSmall/resolve/{}/x", m.revision));
+    }
+
+    #[test]
+    fn every_shipped_model_is_complete_and_has_a_mirror_on_every_source() {
+        let c = shipped();
+        let ids: Vec<_> = c.models.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(ids, ["sensevoice", "qwen3-asr", "qwen3-asr-1.7b-8bit", "qwen3-asr-1.7b-6bit", "moss"]);
+        // The store knows the same models, in the same order of speakers.
+        for m in &c.models { assert_eq!(candid_store::speech_settings::speech_model_speakers(&m.id), Some(m.speakers), "{}", m.id); }
+        for m in &c.models {
+            assert!(!m.files.is_empty() && m.files.iter().all(|f| f.sha256.len() == 64 && f.size > 0), "{}", m.id);
+            assert!(m.files.iter().any(|f| f.path.ends_with("safetensors")), "{}", m.id);
+            for s in c.sources().iter().skip(1) { assert!(m.mirrors.contains_key(&s.id), "{} on {}", m.id, s.id); }
+        }
+    }
+}

@@ -12,7 +12,7 @@ This spec says who transcribes recordings and floating-ball voice input, and how
 
 | Engine | What it is | Speakers |
 |---|---|---|
-| Built-in model | A speech model the core downloads and runs locally, one of three | MOSS yes; SenseVoice and Qwen3-ASR text only |
+| Built-in model | A speech model the core downloads and runs locally, one of three | MOSS yes; SenseVoice and Qwen3-ASR (three quantizations) text only |
 | External transcription service | The OpenAI-compatible `/audio/transcriptions` endpoint of a service connected in Settings → AI | Text only |
 
 - The choice is stored in the library as `speech.settings/1`: `{"use":"builtin"|"external","model":<built-in model>,"external":{"provider_id","model_id"}|null}`. A new library defaults to built-in MOSS; nothing runs before it is downloaded.
@@ -32,8 +32,12 @@ The catalogue is `core/crates/candid-service/src/speech/catalog.json`, updated w
 |---|---|---|
 | Runtime | sglang-omni native MLX servers from the upstream GitHub release `voxt-v2.1.4` (Apache-2.0); only the needed servers plus `libmlx.dylib` and `mlx.metallib` are extracted, by exact name | About 66 MB, fetched with the first model |
 | SenseVoice | `mlx-community/SenseVoiceSmall`, pinned revision | About 0.94 GB |
-| Qwen3-ASR | `mlx-community/Qwen3-ASR-0.6B-4bit`, pinned revision | About 0.71 GB |
+| Qwen3-ASR 0.6B · 4-bit | `mlx-community/Qwen3-ASR-0.6B-4bit`, pinned revision; smallest and fastest, preferred for floating-ball voice input | About 0.71 GB |
+| Qwen3-ASR 1.7B · 6-bit | `mlx-community/Qwen3-ASR-1.7B-6bit`, pinned revision | About 2.04 GB |
+| Qwen3-ASR 1.7B · 8-bit | `mlx-community/Qwen3-ASR-1.7B-8bit`, pinned revision; more accurate with accents and names | About 2.47 GB |
 | MOSS | `OpenMOSS-Team/MOSS-Transcribe-Diarize`, pinned revision | About 1.83 GB |
+
+The quantizations are the ones Voxt uses (the three Qwen3-ASR sizes). MOSS is offered only as the official build: the community 4-bit and 8-bit conversions were tried and the runtime does not accept them (the adapter's tensor names have an extra `layers.`; after fixing that, transcription still fails, cause not found), so they are not offered. SenseVoice has no smaller MLX build.
 
 Apple-silicon Macs only; elsewhere the download button is disabled and only external services are available.
 
@@ -41,6 +45,7 @@ Apple-silicon Macs only; elsewhere the download button is disabled and only exte
 
 ### 2.2 Download, verify, delete
 
+- **The download source is a choice**: Hugging Face or ModelScope, changed in the "Download source" row of settings; a choice the user made is never overwritten, and on a Chinese-language system the first visit picks ModelScope. Measured on one machine: ModelScope about 16 MB/s, hf-mirror about 1.7 MB/s, direct Hugging Face often unreachable; the 2.47 GB model downloaded in 275 seconds from ModelScope. Both sources serve identical files (every catalogue SHA-256 was checked), so a file is verified against the same catalogue whichever source it came from, and what was already downloaded can continue after switching. The catalogue gives each model's repository name on the mirror (MOSS is `openmoss/MOSS-Transcribe-Diarize` on ModelScope). Download requests carry a generic client name (`candid-core/<version>`); ModelScope's download CDN refuses requests without one.
 - **Network requests happen only when the user clicks Download.** Downloads are registered as job kind `speech.download` (light), run on a background thread and account CPU.
 - Resumable (HTTP Range); each file is checked for size, then SHA-256; a mismatch deletes the file and reports "the downloaded file failed verification and was deleted; please try again".
 - Once every file passes, a `.verified` marker is written; afterwards only the marker and file sizes are checked, hashes are not recomputed.
@@ -70,7 +75,7 @@ Apple-silicon Macs only; elsewhere the download button is disabled and only exte
   - Text only: back-to-back pieces of the model's chunk length (SenseVoice 30 s, Qwen3-ASR 60 s, external services 60 s); a tail of 5 seconds or less joins the previous piece.
   - A silent window (RMS below a threshold) makes no model call.
   - Each finished window is checkpointed (`speaker_windows`) and an interrupted job continues from the next one; the identity covers mode, content revision, config revision and model, and any change starts over.
-- **Stitching**: each stretch of speech comes from the window where it sits furthest from an edge; two labels in an overlap that cover the same speech for at least 1 second and at least 60 % of it become one speaker; with speakers, acknowledgements under 1 second and at most 3 characters are dropped. Names given to earlier speakers carry over by time interval.
+- **Stitching**: each stretch of speech comes from the window where it sits furthest from an edge; two labels in an overlap that cover the same speech for at least 1 second and at least 60 % of it become one speaker; with speakers, acknowledgements under 1 second and at most 3 characters are dropped. Names given to earlier speakers carry over by time interval. **Echo removal**: MOSS occasionally gives one sentence to two speakers at the same moment (seen within a single window, so not caused by stitching; the old Python path did it too). A line that overlaps an earlier line of another speaker for at least 60 % of the shorter one and reads at least 0.9 alike (Dice coefficient over character pairs without spaces and punctuation) is an echo: the line with more characters stays, the first on a tie; one person repeating themselves, different people saying different things, and the same words said one after another are untouched. Only with speakers.
 - Each window is one entry in the call ledger (`ai_calls`) and counts toward the daily limit. The result format is `recording-speakers/2` with producer `candid-speech/1`, validated against the source hash by the core before it is stored.
 - After transcription, the [workflow](workflows.en.md) names the recording automatically (`summary` role); a title the user edited is not overwritten.
 
@@ -92,6 +97,7 @@ Apple-silicon Macs only; elsewhere the download button is disabled and only exte
 |---|---|
 | `POST /local/speech {"action":"status"}` | Each model's size, download size, state (`not_downloaded`, `downloading`, `verifying`, `ready`, `failed`) and progress; the current choice; which model voice input uses; speech-directory usage |
 | `{"action":"download","model"}` / `cancel` / `delete` | Download, cancel or delete one model |
+| `{"action":"source","source"}` | Change the download source (`status` lists `sources` and the current `source`) |
 | `{"action":"select","use","model","external"}` | Save the speech choice (the core checks the external service exists and is enabled) |
 | `POST /local/speech/transcribe[?preview=1]` | Voice input: WAV in, `{"text"}` out |
 
@@ -101,7 +107,7 @@ Every response carries the full status. Change-feed event `speech`: download pro
 
 ## 6. Settings page
 
-Settings → AI has one "Speech" group: a row per model saying what it is good at, its download size, progress, disk usage and delete; a "used for recordings" tag; a row for an external transcription service (pick a service, type a model name); and a line saying which model floating-ball voice input uses now. The old "local voice service" check and the "transcription" and "speakers" task rows are gone, and the app no longer adds a `candid-local-voice` source. An old `asr` role pointing at it is removed once at launch; that source and its `diarization` role stay for now, for voiceprints only (see [Open items](#open)), and are not offered as an external transcription service.
+Settings → AI has one "Speech" group: a row per model (SenseVoice, three Qwen3-ASR quantizations, MOSS) saying what it is good at, its download size, progress, disk usage and delete; a "Download source" row; a "used for recordings" tag; a row for an external transcription service (pick a service, type a model name); and a line saying which model floating-ball voice input uses now. The old "local voice service" check and the "transcription" and "speakers" task rows are gone, and the app no longer adds a `candid-local-voice` source. An old `asr` role pointing at it is removed once at launch; that source and its `diarization` role stay for now, for voiceprints only (see [Open items](#open)), and are not offered as an external transcription service.
 
 <a id="code"></a>
 
@@ -124,7 +130,9 @@ Settings → AI has one "Speech" group: a row per model saying what it is good a
 |---|---|---|
 | Voiceprints in the core | Not implemented | Recognizing people still calls the external Python service through the `diarization` role; without it speaker transcripts are anonymous |
 | Window length, per-window time, peak memory | Unverified | Not measured on real models; 10-minute windows come from the Python service |
-| Download mirror | Not implemented | Downloads come only from GitHub and Hugging Face |
+| Source for the runtime | Not implemented | The runtime (66 MB) comes only from GitHub; model sources are selectable |
+| Switching source automatically mid-download | Not implemented | The user switches; a failed connection suggests it |
+| Quantized MOSS | Unverified | Community builds are not accepted by the runtime, cause not found |
 | Per-launch request token | Not implemented | Servers listen on loopback only, with no random per-launch token |
 | Cloud voice input calls providers from Swift | Not implemented | When the floating ball uses a cloud source it still bypasses the core; see [Architecture](../architecture.md#debts) |
 | Speakers from external services | Not implemented | External services are used as text-only engines |
