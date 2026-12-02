@@ -12,6 +12,15 @@ use crate::{
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
+/// `keep` items spread evenly over the list (first and last included); the list is in time order.
+pub(crate) fn sample_evenly(items: Vec<String>, keep: usize) -> Vec<String> {
+    if items.len() <= keep || keep < 2 {
+        return items;
+    }
+    let last = items.len() - 1;
+    (0..keep).map(|i| items[i * last / (keep - 1)].clone()).collect()
+}
+
 const JOB: &str = "memory.organize";
 const CONFIG: &str = "memory-organize/1";
 
@@ -38,7 +47,7 @@ impl TimelineStore {
              LEFT JOIN jobs j ON j.kind=? AND j.config_version=? AND j.input_ref=b.block_id||'@'||r.rev
              WHERE r.invalidated=0 AND r.reading_json IS NOT NULL AND b.end_ms<=?
                AND (j.job_id IS NULL OR j.state='queued' OR (j.state='running' AND j.lease_until_ms<=?))
-             ORDER BY COALESCE(j.manual,0) DESC,(j.error_code IS NULL) DESC,(b.end_ms>=?) DESC,b.end_ms DESC,b.block_id LIMIT 24",
+             ORDER BY COALESCE(j.manual,0) DESC,(j.error_code IS NULL) DESC,(b.end_ms>=?) DESC,b.end_ms DESC,b.block_id LIMIT 96",
             &[text(JOB), text(CONFIG), int(now), int(now), int(crate::memory_coldstart::recent_window(&self.clock).start)],
             |r| (r.text(0), r.int(1), r.int(2), r.opt_text(3), r.int(4) == 1),
         )?;
@@ -108,8 +117,12 @@ impl TimelineStore {
             }
             grouped.entry(source).or_default().push(event);
         }
-        if grouped.is_empty() || grouped.values().any(|events| events.len() > 256) {
+        if grouped.is_empty() {
             return Err(denied("memory_input_limit"));
+        }
+        // Progress names at most 256 events per source: a larger block is sampled evenly over time.
+        for events in grouped.values_mut() {
+            *events = sample_evenly(std::mem::take(events), 256);
         }
 
         let reader = if destination == MemoryDestination::OnDevice {
@@ -193,6 +206,7 @@ impl TimelineStore {
                 progress: None,
                 other_progress: progress,
                 dispatch_job: Some(job.id.clone()),
+                dispatch_more: Vec::new(),
             },
         })
     }
@@ -209,13 +223,18 @@ impl TimelineStore {
     ) -> Result<Option<Option<i64>>> {
         let (kind, id) = object_key(key);
         let head = self.db.first(
-            "SELECT revision,pinned OR denied FROM memory_heads WHERE kind=? AND id=?",
+            "SELECT h.revision,h.pinned OR h.denied,r.unavailable FROM memory_heads h
+             JOIN memory_revisions r ON r.kind=h.kind AND r.id=h.id AND r.revision=h.revision WHERE h.kind=? AND h.id=?",
             &[text(kind), text(id)],
-            |r| (r.int(0), r.int(1) != 0),
+            |r| (r.int(0), r.int(1) != 0, r.int(2) != 0),
         )?;
-        let Some((rev, protected)) = head else {
+        let Some((rev, protected, lost)) = head else {
             return Ok(Some(None));
         };
+        // A head whose evidence was lost (its blocks were recut) can be replaced; it is not shown as context.
+        if lost && !protected {
+            return Ok(Some(Some(rev)));
+        }
         if protected || self.memory_read(key, client, reader)?.is_none() {
             return Ok(None);
         }
@@ -245,6 +264,32 @@ impl TimelineStore {
             span: None,
         });
         Ok(Some(Some(rev)))
+    }
+
+    /// Fold another queued job into a run: its block, its progress and its sources.
+    pub fn merge_memory_job(&self, into: &mut MemoryJobInput, job: &MemoryJob, extra: MemoryJobInput) -> bool {
+        let plan = &mut into.plan;
+        if plan.blocks.len() >= 96 {
+            return false;
+        }
+        plan.blocks.extend(extra.plan.blocks);
+        for p in extra.plan.other_progress {
+            if let Some(q) = plan.other_progress.iter_mut().find(|q| q.source == p.source && q.phase == p.phase) {
+                let mut keys = std::mem::take(&mut q.input_keys);
+                keys.extend(p.input_keys);
+                keys.sort();
+                keys.dedup();
+                q.input_keys = sample_evenly(keys, 256);
+                q.cursor = q.cursor.max(p.cursor);
+            } else {
+                plan.other_progress.push(p);
+            }
+        }
+        plan.dispatch_more.push(job.id.clone());
+        into.sources.extend(extra.sources);
+        into.sources.sort();
+        into.sources.dedup();
+        true
     }
 
     pub fn begin_memory_job(&self, job: &MemoryJob, lease: &MemoryLease) -> Result<()> {
@@ -385,5 +430,20 @@ impl TimelineStore {
             "UPDATE memory_progress SET total=?, settled=?,reason=NULL,needs_user_action=0 WHERE source=? AND phase=?",
             &[int(total), int(i64::from(!pending && !dirty)), text(&progress.source), text(phase)],
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::sample_evenly;
+
+    #[test]
+    fn a_large_block_is_sampled_evenly_in_time_order_and_a_small_one_is_kept() {
+        let items: Vec<String> = (0..1000).map(|i| format!("e{i:04}")).collect();
+        let kept = sample_evenly(items.clone(), 256);
+        assert_eq!(kept.len(), 256);
+        assert_eq!((kept[0].as_str(), kept[255].as_str()), ("e0000", "e0999"));
+        assert!(kept.windows(2).all(|w| w[0] < w[1]), "time order and no repeats");
+        assert_eq!(sample_evenly(items[..10].to_vec(), 256), items[..10].to_vec());
     }
 }

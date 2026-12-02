@@ -518,6 +518,7 @@ fn publish_memory(
         }),
         other_progress: vec![],
         dispatch_job: None,
+        dispatch_more: vec![],
     }, 1_000).unwrap();
     let reference = store.memory_run_references(worker, &lease).unwrap().into_iter()
         .find(|r| r.id == event).unwrap();

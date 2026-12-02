@@ -298,6 +298,10 @@ pub(super) fn claim(core: &Core, body: &Value) -> HttpResponse {
 }
 
 fn claim_inner(core: &Core, manual: bool) -> Result<Value> {
+    // The core's fixed workflow writes understanding now; the per-block Pi run is no longer offered.
+    if !manual || std::env::var_os("CANDID_PI_MEMORY").is_none() {
+        return Ok(Value::Null);
+    }
     if crate::pi::occupied() || occupied(core) {
         return Ok(Value::Null);
     }

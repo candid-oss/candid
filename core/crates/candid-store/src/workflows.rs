@@ -561,6 +561,7 @@ impl TimelineStore {
         if job["kind"] == crate::screen_excerpt::JOB_KIND { return self.excerpt_prepare(job); }
         if job["kind"] == "people.judge" { return self.people_judge_prepare(job); }
         if job["kind"] == crate::item_extract::JOB_KIND { return self.items_prepare(job); }
+        if job["kind"] == "memory.organize" { return self.memory_flow_prepare(job); }
         let id = job["input_ref"].as_str().unwrap_or("");
         let item = self.workflow_source(id)?;
         let kind = job["kind"].as_str().unwrap_or("");
@@ -728,6 +729,7 @@ impl TimelineStore {
         if r["step"] == crate::screen_excerpt::FEATURE { return self.excerpt_reply_allowed(r); }
         if r["step"] == "people-judge" { return self.people_judge_reply_allowed(r); }
         if r["step"] == crate::item_extract::FEATURE { return self.items_reply_allowed(r); }
+        if r["step"] == crate::memory_store::flow::STEP { return self.memory_flow_reply_allowed(r); }
         let job = &r["job"];
         let item = self.workflow_source(job["input_ref"].as_str().unwrap_or(""))?;
         if sha256_hex(&serde_json::to_vec(&self.model_config()?)?) != r["config_revision"] {
@@ -819,6 +821,7 @@ impl TimelineStore {
         if r["step"] == crate::screen_excerpt::FEATURE { return self.excerpt_complete(r, output); }
         if r["step"] == "people-judge" { return self.people_judge_complete(r, output); }
         if r["step"] == crate::item_extract::FEATURE { return self.items_complete(r, output); }
+        if r["step"] == crate::memory_store::flow::STEP { return self.memory_flow_complete(r, output); }
         let job = &r["job"];
         let id = job["input_ref"].as_str().unwrap_or("");
         let item = self.workflow_source(id)?;

@@ -96,6 +96,7 @@ fn v17_publishes_a_block_batch_and_enforces_live_authority() {
         }),
         other_progress: vec![],
         dispatch_job: None,
+        dispatch_more: vec![],
     };
     let lease = store.start_memory_run(&worker, &plan, 1000).unwrap();
     assert_eq!(

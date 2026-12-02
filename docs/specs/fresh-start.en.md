@@ -61,7 +61,7 @@ It starts with one click on "Start organizing" from the user (or `candid fresh-s
 - **Parallelism**: jobs on a cloud model run up to `REMOTE_PARALLEL` at once (4 in the App; trial copies can set the environment variable `CANDID_REMOTE_PARALLEL` from 1 to 32), a model on this Mac one at a time.
 - **Pause and resume**: pausing hands these jobs back to the usual background rules and holds them queued; resuming admits them again, and paused time does not count as elapsed.
 - **End**: from three minutes after the start, once every input in the window is organized (no queued job, no block left to cut or read, every reading given to memory, every screenshot scanned), the run ends and later data follows ordinary background rules.
-- **Understanding**: readings are written into the understanding by Pi, which the App launches ([Pi memory runtime](memory-runtime.en.md)). Understanding jobs created during the run queue like Run Now and skip the automatic quality gate.
+- **Understanding**: readings are read many at a time and written into the understanding by the core's fixed workflow ([Pi memory runtime](memory-runtime.en.md#fixed-flow)). Understanding jobs created during the run queue like Run Now and skip the automatic quality gate.
 
 <a id="progress"></a>
 
@@ -102,6 +102,6 @@ It starts with one click on "Start organizing" from the user (or `candid fresh-s
 
 - **Backfilling the archive** (not implemented): the archive path is recorded; the command and rules to bring it back are not built.
 - **Screenshot volume**: with the new-content check and the per-window rate cap, three days on a real copy dropped from about 4,300 excerpt jobs to about 1,741; one AI chat window is still about 700, read in order, about 3.6 hours, and the estimate shows that time.
-- **Understanding step too slow** (unresolved): one Pi run per block, 3–8 turns of about 16 s each; on a copy, 41 jobs in 28 minutes and none succeeded, so no first About me; merging six blocks into one run with relaxed ceilings still did not finish. One model call reading many blocks and giving every write at once did 44 blocks in under 2 minutes (quality unverified). Whether a cold start should use a fixed workflow is up to the owner.
+- **Understanding step**: with the core's fixed workflow ([Pi memory runtime](memory-runtime.en.md#fixed-flow)) the first About me appeared about 2 minutes after the start on the three-day copy. It writes A1–A4 only; observations and threads are not written (not implemented).
 - **Understanding with LM Studio on this Mac** (open): understanding accepts only Ollama on this Mac or HTTPS cloud; with the summary role on a local LM Studio, the understanding step waits forever.
 - **Estimate error** (unverified): the estimate has not been checked against a whole run on a real copy.
