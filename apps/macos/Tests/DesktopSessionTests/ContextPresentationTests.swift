@@ -150,6 +150,18 @@ import Testing
         #expect(result.value == "second")
     }
 
+    /// A block without a reading names its end, sources, length and record count instead of "processing".
+    @Test func anUnorganizedBlockSaysWhatWasRecorded() throws {
+        let json = #"{"id":"block:s","start":1796140800000,"end":1796142180000,"main":null,"refs":[],"sources":["screen"],"ref_count":54}"#
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let block = try decoder.decode(ContextBlock.self, from: Data(json.utf8))
+        #expect(block.refCount == 54 && block.sources == ["screen"])
+        let line = ContextTodayView.rawLine(block)
+        #expect(line.contains("54") && line.contains(contextSourceTitle("screen")))
+        #expect(!line.contains("还在处理") && !line.contains("processing"))
+    }
+
     @Test func aFailedRefreshKeepsWhatIsOnScreen() async throws {
         let result = ContextLoad<String>()
         #expect(await result.load { "shown" })

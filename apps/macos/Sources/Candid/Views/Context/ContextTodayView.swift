@@ -202,7 +202,7 @@ struct ContextTodayView: View {
 
     private func activityBlocks(_ page: ContextPage<ContextBlock>) -> some View {
         VStack(alignment: .leading, spacing: Space.xs) {
-            SectionHeader(title: L("跨来源块"))
+            SectionHeader(title: L("这一天的活动"))
             ForEach(page.items) { block in blockRow(block) }
             if blockCursor != nil || page.nextCursor != nil {
                 HStack {
@@ -225,9 +225,27 @@ struct ContextTodayView: View {
             HStack(spacing: Space.xs) {
                 Text(ContextDates.timestamp(block.start), format: .dateTime.hour().minute())
                     .typography(.secondary, digits: true).foregroundStyle(.secondary)
-                Text(block.main ?? L("还在处理")).typography(.body)
+                if let main = block.main {
+                    Text(main).typography(.body)
+                } else {
+                    // Not organized yet: say what was recorded, not that something is happening.
+                    Text(Self.rawLine(block)).typography(.body).foregroundStyle(.secondary)
+                }
             }
         }
+    }
+
+    /// "至 00:16 · 屏幕、邮件 · 23 分钟 · 54 条记录" for a block without a reading.
+    static func rawLine(_ block: ContextBlock) -> String {
+        let end = ContextDates.timestamp(block.end).formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits))
+        let minutes = max(1, Int((block.end - block.start) / 60_000))
+        var parts = [L("至 %@", end)]
+        if let sources = block.sources, !sources.isEmpty {
+            parts.append(sources.map(contextSourceTitle).joined(separator: L("、")))
+        }
+        parts.append(TimeInterval(minutes * 60).spokenDuration)
+        if let count = block.refCount, count > 0 { parts.append(L("%@ 条记录", count)) }
+        return parts.joined(separator: " · ")
     }
 
     private func glance(_ day: ContextDaySections) -> some View {

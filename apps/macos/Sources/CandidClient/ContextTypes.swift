@@ -93,6 +93,9 @@ public struct ContextBlock: Decodable, Identifiable, Sendable {
     public let end: Int64
     public let main: String?
     public let refs: [ContextRef]
+    /// Source kinds in the block (`screen`, `mail`, …) and the total number of cited records; older cores omit them.
+    public let sources: [String]?
+    public let refCount: Int?
 }
 
 public enum ContextThreadState: String, Decodable, Sendable {

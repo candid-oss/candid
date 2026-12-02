@@ -2655,5 +2655,8 @@
  "中途切走": "Switched away",
  "本段截图": "Screenshots in this stretch",
  "本段截图；橙色是中途切走": "Screenshots in this stretch; orange marks time in other apps",
- "这一刻没有截图，也没有读到文字": "No screenshot or text was captured at this moment"
+ "这一刻没有截图，也没有读到文字": "No screenshot or text was captured at this moment",
+ "%@ 条记录": "%@ records",
+ "至 %@": "until %@",
+ "这一天的活动": "Activity this day"
 }
