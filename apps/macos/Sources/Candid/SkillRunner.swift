@@ -56,10 +56,9 @@ import CandidClient
             let next: AutomationRun? = try await automationPost(channel, ["action": "claim"])
             if let next {
                 await execute(next)
-            } else if let pi = agent as? PiAgent, pi.memoryReady {
-                try await pi.claimMemory(on: channel)
-                memoryStarted = pi.run?.memory != nil
             }
+            // Understanding is written by the core's fixed workflow (docs/specs/memory-runtime.md#fixed-flow); Pi only runs
+            // conversations and skills.
             let snapshot: AutomationSnapshot = try await automationPost(channel, ["action": "status", "notifications_only": true])
             for run in snapshot.runs where run.state == "done" && !run.notified && run.unavailable != true {
                 if await notifier.deliver(run, title: snapshot.catalog.first { $0.id == run.skill }?.title ?? L("AI 处理")) {

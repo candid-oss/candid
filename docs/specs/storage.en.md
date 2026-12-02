@@ -307,6 +307,12 @@ Rules:
 
 The existing old stores (the Mac desktop ledger and the Hub library) are read-only. Migration happens in the new library, and the old library is not deleted before verification passes. For migrations already completed, see [legacy-migration](../research/legacy-migration.md).
 
+<a id="fresh-start"></a>
+
+### 12.0 Fresh start: keep only the last few days
+
+`candid fresh-start` archives the library whole and read-only and starts a new one with only the raw records of the last few days; the archive, what the new library carries, the history floor and undo are in [Fresh start and the first processing run](fresh-start.en.md#archive).
+
 <a id="live-mirror"></a>
 
 ### 12.1 Incremental mirror and switching to direct write

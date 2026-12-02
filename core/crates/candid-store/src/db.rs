@@ -352,6 +352,11 @@ impl Db {
         Ok(self.first(sql, params, |r| r.opt_int(0).unwrap_or(0))?.unwrap_or(0))
     }
 
+    /// The underlying connection, for read-only helpers shared with tools that open a library directly.
+    pub(crate) fn raw(&self) -> &Connection {
+        &self.conn
+    }
+
     pub fn changes(&self) -> u64 {
         self.conn.changes()
     }

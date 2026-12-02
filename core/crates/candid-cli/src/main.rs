@@ -2,6 +2,7 @@
 //! service without a user interface (`serve`). Except for `serve`, it never opens the database: everything goes
 //! through the running service's loopback HTTP with a client token, following the App's 「网络代理」 setting.
 
+mod fresh_start;
 mod migrate;
 mod process_lifetime;
 
@@ -34,6 +35,9 @@ const USAGE: &str = "用法:
   candid backup <目标目录> [--no-media]       一致性快照 + 原件 + 清单，App 运行中也能做
   candid restore <备份目录> [--move-existing]  校验后恢复；已有数据默认拒绝，--move-existing 先移到 before-restore-<时间>
   candid move-root <新位置> [--remove-old]    把时间线库搬到新位置（如外置盘），原处留符号链接
+  candid fresh-start [--days 3] [--process]   原资料库整份归档（只读），新库只带最近几天；--process 同时开始首次整理
+  candid fresh-start --dry-run [--days 3]    只看会保留多少、整理大约要多少次模型调用和多久，不做改动
+  candid fresh-start --undo                  换回归档的原资料库（新库保留在 <名字>-fresh-<时间>）
   以上命令加 --json 时逐行输出进度和结果 JSON
 
 例子:
@@ -229,6 +233,7 @@ fn main() {
         "power" => power(&argv[1..]),
         "encode-webp" => encode_webp(&argv[1..]),
         "backup" | "restore" | "move-root" => std::process::exit(migrate::run(command, &argv[1..])),
+        "fresh-start" => std::process::exit(fresh_start::run(&argv[1..])),
         name => {
             // `candid energy summary` is the `energy_summary` tool.
             let (name, rest) = if name == "energy" && argv.get(1).map(String::as_str) == Some("summary") { ("energy_summary", &argv[2..]) } else { (name, &argv[1..]) };

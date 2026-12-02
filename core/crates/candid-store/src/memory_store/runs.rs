@@ -38,6 +38,9 @@ pub struct MemoryPlan {
     pub other_progress: Vec<MemoryBatchProgress>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dispatch_job: Option<String>,
+    /// Further queued jobs of the same run: one run reads a batch of blocks together.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dispatch_more: Vec<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -139,7 +142,7 @@ impl TimelineStore {
         lease_ms: i64,
     ) -> Result<MemoryLease> {
         if plan.runtime_config.trim().is_empty()
-            || plan.blocks.len() > 64
+            || plan.blocks.len() > 128
             || plan.inputs.len() > 256
             || plan.writes.len() > 128
             || !(1..=120_000).contains(&lease_ms)
@@ -358,6 +361,9 @@ impl TimelineStore {
             }
             if let Some(job) = &run.plan.dispatch_job {
                 self.complete_memory_job(job, &run.lease)?;
+                for job in &run.plan.dispatch_more {
+                    self.complete_memory_job(job, &run.lease)?;
+                }
                 for progress in &run.plan.other_progress {
                     self.refresh_memory_job_watermark(progress)?;
                 }

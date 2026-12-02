@@ -43,7 +43,11 @@ impl TimelineStore {
 
     /// Additional eligibility condition for queued core jobs. Running leases use their own conditions.
     pub(crate) fn organization_queue_filter(&self) -> Result<Option<String>> {
-        Ok((!self.organization_enabled()?).then(|| format!("NOT {}", crate::job_priority::paused_organization_jobs())))
+        let paused = (!self.organization_enabled()?).then(|| format!("NOT {}", crate::job_priority::paused_organization_jobs()));
+        Ok(match (paused, self.fresh_start_queue_filter()?) {
+            (Some(a), Some(b)) => Some(format!("({a} AND {b})")),
+            (a, b) => a.or(b),
+        })
     }
 
     pub(crate) fn organization_job_allows(&self, job: &Value) -> Result<()> {
@@ -237,7 +241,8 @@ impl TimelineStore {
             let cost = crate::power::resolve(crate::job_priority::job_cost(&kind), Some(local));
             self.power_allows(cost, manual)?;
             let (used, limit) = self.feature_budget(step)?;
-            if used >= limit {
+            // The first processing run was started by the user with its expected call count in front of them.
+            if used >= limit && !(crate::fresh_start::run::FEATURES.contains(&step) && self.fresh_start_running()?) {
                 return Err(denied("waiting_feature_budget"));
             }
         }

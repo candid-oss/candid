@@ -563,6 +563,25 @@ impl Core {
         if path == "/local/power" {
             return self.power(request);
         }
+        // The first processing run after a fresh start (docs/specs/fresh-start.md#first-run). App only.
+        if path == "/local/fresh_start" {
+            if method != "POST" { return HttpResponse::error(405, "method", "请用 POST。"); }
+            if !bearer(request).is_empty() { return HttpResponse::error(403, "internal_only", "此操作只供 App 使用。"); }
+            let v: Value = match decode(request, "首次整理") { Ok(v) => v, Err(e) => return e };
+            let action = v["action"].as_str().unwrap_or("status").to_string();
+            let result = lock(&self.store).fresh_start_command(&v);
+            return match result {
+                Ok(result) => {
+                    if action != "status" {
+                        self.feed.publish("data");
+                        self.wake_background();
+                        self.feed.announce("pi_memory");
+                    }
+                    ok_json(&result)
+                }
+                Err(e) => store_error(&e),
+            };
+        }
         if path == "/local/voiceprints" {
             if request.method != "POST" { return HttpResponse::error(405,"method","请使用 POST"); }
             if !bearer(request).is_empty() { return HttpResponse::error(403,"internal_only","此操作只供 App 使用。"); }

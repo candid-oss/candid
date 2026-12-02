@@ -441,6 +441,8 @@ fn order_key(s: &candid_store::TimelineStore, job: &Value, r: &Value) -> Option<
             Some(format!("excerpt\u{1}{}", s.excerpt_window(frame).ok().flatten()?))
         }
         "items.extract" => Some(format!("items\u{1}{}", job["input_ref"].as_str()?)),
+        // One understanding batch at a time: every batch rewrites the same four entries.
+        "memory.organize" => Some("memory\u{1}".into()),
         _ => None,
     }
 }

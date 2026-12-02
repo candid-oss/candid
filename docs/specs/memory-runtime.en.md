@@ -2,7 +2,21 @@
 
 [中文](memory-runtime.md)
 
-**Status**: The Mac app can claim cross-source memory jobs, run them through Pi, and publish through schema v17. The deliverables currently serve the app.
+**Status**. Understanding is written by the core's fixed workflow (below; implemented). The old per-block path through Pi in the app is switched off and its code awaits deletion. Publication still goes through v17. The deliverables currently serve the app.
+
+<a id="fixed-flow"></a>
+
+## Fixed workflow (current)
+
+`memory.organize` is registered as a core job (`JOB_CLASSES`, cost by model) and the app no longer claims it. The flow: prepare → one summary-role call → complete.
+
+- **Prepare**: the core renders the readings of the queued blocks (newest first, at most 48, one job per block) and of the blocks that carry the evidence of the current A1–A4 (at most 24, as context so old sentences keep their old citations) as text, each statement with an evidence number (`e12`), plus the current text of A1–A4. The model calls no tools and there is no multi-turn loop. The prompt lives in `memory_store/flow.rs`; it says what each of the four entries holds, that every sentence must cite a number, that contact cannot show what others think, that no evidence means leaving it out, and it fixes the JSON output.
+- **Complete**: the core maps numbers back to evidence references, drops sentences with no citation, assembles entry drafts for A1–A4 and publishes through the existing stage and finish calls (`stage_memory`, `finish_memory_run`); the checks on provenance, audience and protected entries are unchanged. A rejected entry is only counted. All block jobs of the batch finish together.
+- **One batch at a time**: every batch rewrites the same four entries, so one batch runs at once (also with a cloud model); parallelism inside a batch comes from reading many blocks in one call.
+- **Large blocks**: a block with more than 256 events from one source is no longer excluded; progress records an evenly sampled 256, the reading itself is unaffected.
+- **Scope**: this version writes A1–A4 only; observations and threads are not written (not implemented). Each batch's counts (blocks, entries accepted and rejected, sentences, sentences with a citation) are kept under `memory.flow/1:<run>`.
+- **Models on this Mac**: a loopback model no longer has to be Ollama; a non-loopback one must be HTTPS and source-approved.
+
 
 ## Claiming and authorization
 

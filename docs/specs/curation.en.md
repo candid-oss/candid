@@ -100,9 +100,13 @@ Mac frontmost-window and manual region capture exclude Candid windows by process
 
 | Case | Condition for "has new content" |
 |---|---|
-| Has OCR, non-chat app | Compared with the last one sent, at least 2 new meaningful lines and at least 6 characters in total |
+| Has OCR, non-chat app | At least 2 new meaningful lines and at least 6 characters in total (compared with the last frame read in that window plus the last 300 lines remembered, so scrolling back is not new), **and** the rate cap below allows it |
 | Has OCR, chat app (「微信」 WeChat, WeChat, QQ) | There are new lines, or the thumbnail changed by at least 4% |
 | No OCR | At least 1.5% of thumbnail cells changed |
+
+<a id="screen-excerpt-gate"></a>
+
+**Rate cap (non-chat windows)**: after a window's (source, app, title) last frame was sent, no further frame is sent for 3 minutes (`WINDOW_RATE_MS`, store key `excerpt.rate-ms/1`, 0 switches it off), unless the whole screen is new: at least 20 new lines and four fifths or more of the frame's meaningful lines (another conversation, a page scrolled to entirely new content). A held-back frame does not move the baseline, so later frames still compare with the last frame read; content that stays on screen is read in the next window. Chat apps (WeChat, QQ) are not capped and are read frame by frame when lines are new. No model is called; only the stored OCR is used. On a real library, three days with 5,360 screenshots used to queue 4,300 excerpt jobs; with the cap 1,741, of which about 700 are still one AI chat window (read one after another, about 3.6 hours), and the first run's estimate includes that time honestly.
 
 A "meaningful line" has at least 2 characters after extra whitespace is removed, and is not made up only of digits, colons, slashes, dashes and dots (a time or a bare number has no content). For WeChat, only the message area is compared (its left edge and the top of the input box are derived from the OCR coordinates). Apps already covered by accessibility excerpts (section 3) have their screenshots skipped. Unchanged UI text, a one-line scroll, and repeated identical screens do not trigger. Jobs over the daily call limit stay queued and resume when the allowance renews.
 

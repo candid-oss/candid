@@ -3,6 +3,7 @@
 mod archive;
 mod dedup;
 mod dispatch;
+pub(crate) mod flow;
 
 mod feedback;
 mod progress;

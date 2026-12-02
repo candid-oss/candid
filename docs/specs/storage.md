@@ -307,6 +307,12 @@ CREATE VIRTUAL TABLE meta_fts USING fts5(title, app_name, url, content='', token
 
 现有旧存储（Mac 桌面账本、Hub 资料库）只读，迁移在新库进行，核对通过前不删除旧库；已完成迁移的记录见 [legacy-migration](../research/legacy-migration.md)。
 
+<a id="fresh-start"></a>
+
+### 12.0 重新开始：只带最近几天
+
+`candid fresh-start` 把资料库整份归档、只读保留，新库只带最近几天的原始记录；归档、新库带什么、历史下限和撤回见[重新开始与首次整理](fresh-start.md#archive)。
+
 <a id="live-mirror"></a>
 
 ### 12.1 增量镜像与切换到直写

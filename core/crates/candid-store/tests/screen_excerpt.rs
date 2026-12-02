@@ -12,12 +12,16 @@ fn enable(store: &TimelineStore) {
 
 /// A screenshot and its OCR, `at` milliseconds after the store's clock.
 fn shot(fx: &Fx, key: &str, at: i64, ocr: &str) -> String {
+    shot_in(fx, "微信", key, at, ocr)
+}
+
+fn shot_in(fx: &Fx, app: &str, key: &str, at: i64, ocr: &str) -> String {
     let mut s = IngestEvent::new(key, "screen.shot", Some(at));
-    s.app_name = Some("微信".into());
-    s.title = Some("微信".into());
+    s.app_name = Some(app.into());
+    s.title = Some(app.into());
     let mut o = IngestEvent::new(&format!("{key}-ocr"), "image.text", Some(at));
     o.parent_key = Some(key.into());
-    o.app_name = Some("微信".into());
+    o.app_name = Some(app.into());
     o.payload = json!({"image_event_id": "pending", "method": "ocr"});
     o.text = vec![IngestText::new("ocr", ocr)];
     fx.store.ingest(&IngestBatch::events(&fx.source, vec![s, o])).unwrap();
@@ -268,4 +272,33 @@ fn compose_uses_the_on_screen_conversation_and_own_wording() {
     let labels: Vec<&str> = r["context"].as_array().unwrap().iter().map(|c| c["label"].as_str().unwrap()).collect();
     assert_eq!(labels, ["微信 · 张三（最近 2 条）", "你的 1 条历史发言"]);
     assert!(fx.store.compose_prepare(&json!({"instruction": " "})).is_err());
+}
+
+/// A window that is not a chat client is read at most once in three minutes, unless the whole screen is new;
+/// a chat client is read frame by frame. docs/specs/curation.md#screen-excerpt-gate
+#[test]
+fn a_scrolling_window_is_read_at_most_once_in_three_minutes() {
+    let fx = Fx::make("excerpt-rate");
+    enable(&fx.store);
+    fx.store.excerpt_scan().unwrap();
+    let now = fx.scalar("SELECT CAST(value AS INTEGER) FROM store_meta WHERE key='excerpt.automatic-since/1'");
+    let at = if now > 0 { now } else { 1_799_992_800_000 };
+    let page = |from: usize, n: usize| (from..from + n).map(|i| format!("合成对话第{i}行内容")).collect::<Vec<_>>().join("\n");
+    // A chat-like window that keeps streaming: four new lines every 30 seconds, for ten minutes.
+    for i in 0..20usize {
+        shot_in(&fx, "合成助手", &format!("a{i}"), at + 1 + i as i64 * 30_000, &page(i * 4, 30));
+    }
+    let r = fx.store.excerpt_scan().unwrap();
+    assert_eq!(r["queued"], 4, "one frame per three minutes (0, 3, 6, 9 min), not twenty: {r}");
+    // The same stream in a chat client is read frame by frame.
+    for i in 0..20usize {
+        shot_in(&fx, "微信", &format!("w{i}"), at + 700_000 + i as i64 * 30_000, &page(i * 4, 30));
+    }
+    assert!(fx.store.excerpt_scan().unwrap()["queued"].as_i64().unwrap() >= 10);
+    // A whole new screen (another conversation) inside the three minutes is read at once.
+    shot_in(&fx, "合成助手", "fresh", at + 600_000 + 5_000, &page(1000, 30));
+    assert_eq!(fx.store.excerpt_scan().unwrap()["queued"], 1);
+    // Scrolling back to text that was already read is not new.
+    shot_in(&fx, "合成助手", "back", at + 600_000 + 400_000, &page(0, 30));
+    assert_eq!(fx.store.excerpt_scan().unwrap()["queued"], 0);
 }

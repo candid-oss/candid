@@ -19,6 +19,6 @@
     "sha256": "<hex>"
   },
   "user": [
-    "{\"end\":1795590720001,\"evidence\":[{\"actor\":\"self\",\"id\":\"e1\",\"kind\":\"message\",\"occurrence\":{\"at_ms\":1795590720000,\"type\":\"point\",\"uncertainty_ms\":0},\"outcome\":null,\"role\":\"main\",\"source\":\"ai\",\"text\":\"再加一列：每项的负责人\",\"time\":{\"end_ms\":1795590720001,\"start_ms\":1795590720000}}],\"foreground\":[],\"new_candidates\":[],\"sources\":[\"ai\"],\"start\":1795590720000}"
+    "{\"end\":1795590000001,\"evidence\":[{\"actor\":\"self\",\"id\":\"e1\",\"kind\":\"message\",\"occurrence\":{\"at_ms\":1795590000000,\"type\":\"point\",\"uncertainty_ms\":0},\"outcome\":null,\"role\":\"main\",\"source\":\"ai\",\"text\":\"帮我把 Q4 报价单 v3 整理成对比表格，列出和 v2 的差异\",\"time\":{\"end_ms\":1795590000001,\"start_ms\":1795590000000}}],\"foreground\":[],\"new_candidates\":[],\"sources\":[\"ai\"],\"start\":1795590000000}"
   ]
 }

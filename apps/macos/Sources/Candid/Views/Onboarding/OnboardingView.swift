@@ -11,7 +11,20 @@ struct OnboardingGate: View {
     @AppStorage(OnboardingModel.doneKey) private var done = false
     @AppStorage(CapturePreset.preferenceKey) private var preset: CapturePreset = .standard
     @ViewState private var model: OnboardingModel?
+    @ViewState private var offeringFreshStart = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// A library with a long history that was never organized is offered a fresh start once (docs/data-migration.md#fresh-start).
+    private func considerFreshStart() async {
+        let args = ProcessInfo.processInfo.arguments
+        guard done, model == nil, !session.isDemo, !args.contains("--qa-snapshot-dir"),
+              !UserDefaults.standard.bool(forKey: FreshStartModel.offeredKey) else { return }
+        let fresh = FreshStartModel.shared
+        await fresh.refresh()
+        guard let status = fresh.status, status.state == .notStarted, status.freshStart == nil else { return }
+        await fresh.loadPlan()
+        if let plan = fresh.plan, plan.libraryDays > 7 { offeringFreshStart = true }
+    }
 
     private var shouldShow: Bool {
         let args = ProcessInfo.processInfo.arguments
@@ -21,6 +34,10 @@ struct OnboardingGate: View {
 
     var body: some View {
         ZStack {
+            if offeringFreshStart && model == nil {
+                Color.black.opacity(0.28).ignoresSafeArea().onTapGesture { }
+                FreshStartOffer(session: session) { offeringFreshStart = false }
+            }
             if let model {
                 Color.black.opacity(0.28).ignoresSafeArea().onTapGesture { }
                 OnboardingView(model: model, session: session, media: media) {
@@ -31,10 +48,16 @@ struct OnboardingGate: View {
             }
         }
         .animation(reduceMotion ? nil : Motion.spring, value: model == nil)
+        .animation(reduceMotion ? nil : Motion.spring, value: offeringFreshStart)
         .onAppear { if shouldShow, model == nil { model = OnboardingModel(preset: preset) } }
         .onReceive(NotificationCenter.default.publisher(for: .candidShowOnboarding)) { _ in model = OnboardingModel(preset: preset) }
+        .onReceive(NotificationCenter.default.publisher(for: .candidShowFreshStart)) { _ in offeringFreshStart = true }
+        .task(id: TimelineService.shared.channel?.socketPath) { await considerFreshStart() }
         .onReceive(NotificationCenter.default.publisher(for: QASnapshot.command)) { note in
-            guard let line = note.object as? String, line == "onboarding close" || line.hasPrefix("onboarding ") else { return }
+            guard let line = note.object as? String else { return }
+            if line == "freshstart open" { offeringFreshStart = true; return }
+            if line == "freshstart close" { offeringFreshStart = false; return }
+            guard line == "onboarding close" || line.hasPrefix("onboarding ") else { return }
             if line == "onboarding close" { model = nil; return }
             let route = String(line.dropFirst(11))
             guard let step = OnboardingModel.Step.qa(route) else { return }
@@ -220,8 +243,29 @@ struct OnboardingView: View {
         guard session.isRecording else { return }
         if session.isDemo { ContextPreview.shared.didStartRecording() }
         model.started = true
+        // With a model, Candid starts getting to know the user from what is already here (AI sessions, mail,
+        // calendar of the last days) and About me shows how far it got (docs/specs/fresh-start.md#first-run).
+        // A library with a long history is offered the fresh start first instead of organizing its old days.
+        var firstRun = false, offer = false
+        if !session.isDemo && modelsReady && !model.recordsOnly {
+            let fresh = FreshStartModel.shared
+            await fresh.refresh()
+            await fresh.loadPlan()
+            if fresh.status?.freshStart == nil, let plan = fresh.plan, plan.libraryDays > 7,
+               !UserDefaults.standard.bool(forKey: FreshStartModel.offeredKey) {
+                offer = true
+            } else {
+                firstRun = await fresh.startRun()
+            }
+        }
         close()
-        FloatingAssistant.shared(session: session, media: media).openToday()
+        if offer {
+            NotificationCenter.default.post(name: .candidShowFreshStart, object: nil)
+        } else if firstRun {
+            NotificationCenter.default.post(name: .candidQuickAction, object: "about-me")
+        } else {
+            FloatingAssistant.shared(session: session, media: media).openToday()
+        }
     }
 
 }

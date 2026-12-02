@@ -137,11 +137,15 @@ fn phase_label(phase: &str) -> &str {
 
 // MARK: Helpers
 
-fn stamp() -> String {
+pub(crate) fn default_support() -> Option<PathBuf> {
+    platform::default_support()
+}
+
+pub(crate) fn stamp() -> String {
     chrono::Local::now().format("%Y%m%d-%H%M%S").to_string()
 }
 
-fn mkdirs(dir: &Path) -> Res<()> {
+pub(crate) fn mkdirs(dir: &Path) -> Res<()> {
     fs::create_dir_all(dir).map_err(|e| format!("无法创建 {}：{e}", dir.display()))?;
     restrict_permissions(dir, true);
     Ok(())
@@ -210,7 +214,7 @@ fn write_backup_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 
 /// A read connection to a live WAL database, or to one whose writer is gone (no `-shm`, which a read-only
 /// connection cannot create).
-fn open_source(path: &Path) -> Res<Connection> {
+pub(crate) fn open_source(path: &Path) -> Res<Connection> {
     let probe = |c: &Connection| c.query_row("SELECT count(*) FROM sqlite_master", [], |_| Ok(())).is_ok();
     let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
     if let Ok(c) = Connection::open_with_flags(path, flags) {
@@ -241,7 +245,7 @@ fn snapshot(src: &Path, dst: &Path) -> Res<()> {
 }
 
 /// Takes the data root's writer lock, waiting a little for a core that is shutting down.
-fn lock_root(root: &Path) -> Res<RootLock> {
+pub(crate) fn lock_root(root: &Path) -> Res<RootLock> {
     RootLock::acquire(root, LOCK_WAIT).map_err(|error| match error {
         RootLockError::Open(error) => format!("无法打开 {}：{error}", root.join(".lock").display()),
         RootLockError::Acquire(error) => format!("无法锁定 {}：{error}", root.join(".lock").display()),
@@ -276,7 +280,7 @@ fn read_json(path: &Path) -> Res<Value> {
     serde_json::from_slice(&data).map_err(|e| format!("{} 不是有效的 JSON：{e}", path.display()))
 }
 
-fn created_by() -> String {
+pub(crate) fn created_by() -> String {
     format!("candid/{}", candid_service::VERSION)
 }
 

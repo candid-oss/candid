@@ -45,6 +45,7 @@ Candid 的数据只在本机。本文列出它写到磁盘上的每个位置，�
 candid backup <目标>       [--no-media] [--json] [--support <支持目录>]
 candid restore <备份目录>  [--move-existing] [--json] [--support <支持目录>]
 candid move-root <新位置>  [--remove-old] [--json] [--support <支持目录>]
+candid fresh-start          [--days 3] [--process] [--dry-run] [--undo] [--json] [--support <支持目录>]
 ```
 
 - **backup**：App 运行中也能做。目标不存在或是空目录时直接写进去，否则在里面新建 `candid-backup-<时间>`。先写到 `*.partial`，完成后才改名，所以没有 `.partial` 的目录就是完整备份。`manifest.json` 记录格式、Candid 版本、schema 版本、库 ID 和每个文件的字节数与 SHA-256。快照之后被删掉的原件记在 `missing` 里，不算失败。
@@ -52,6 +53,23 @@ candid move-root <新位置>  [--remove-old] [--json] [--support <支持目录>]
 - **move-root**：把时间线库（`<支持目录>/timeline`，占绝大部分空间）复制到新位置，逐个文件重新读回校验哈希，再把原位置改成指向新位置的符号链接，App 和核心不用改任何配置。原数据改名为 `timeline.moved-<时间>` 保留，`--remove-old` 才删除。移回原处：`candid move-root ~/Library/Application\ Support/Candid/timeline`。
 
 `--json` 时每行输出一个 JSON：`{"phase":…,"done":…,"total":…}` 表示进度（字节），最后一行 `{"ok":true,…}` 或 `{"ok":false,"error":…}`。App 的 设置 → 数据 用的就是这个。
+
+<a id="fresh-start"></a>
+
+## 重新开始：只带最近几天
+
+```bash
+candid fresh-start [--days 3] [--process] [--json] [--support <支持目录>]
+candid fresh-start --dry-run [--days 3]
+candid fresh-start --undo
+```
+
+- **做什么**：`<支持目录>/timeline`（或 `move-root` 指向的位置）在原处改名为 `timeline-archive-<时间>`，只读保留；原位置建新库，只带最近几天的原始记录，原件是指向归档的硬链接，不多占空间。规则见[重新开始与首次整理](specs/fresh-start.md)。`--process` 同时开始[首次整理](specs/fresh-start.md#first-run)。
+- **何时能做**：和 restore 一样要求核心没在运行；App 的「从最近几天开始」先暂停采集、停核心，跑完再起核心、继续采集，不用重开 App。`--dry-run` 不改任何东西，App 运行中也能做，报告资料库有几天、会带多少、整理预计多少次模型调用和多久。
+- **撤回**：`--undo` 把新库移到 `timeline-fresh-<时间>`，归档换回原位并恢复可写。新库里这几天的整理结果随新库保留在旁边。
+- **归档里有什么**：原资料库的全部内容，原样不动。以后把归档分批补回新库走已有的冷启动回填（未实现）。
+
+在主人的真实资料库上执行前，先在副本上演练一遍（`--support` 指向副本所在的支持目录）。
 
 ## 已知限制
 

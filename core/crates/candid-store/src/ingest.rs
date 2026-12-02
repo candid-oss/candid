@@ -71,6 +71,7 @@ pub(crate) struct PreparedEvent {
 }
 
 pub(crate) struct SourceRow {
+    pub kind: String,
     pub status: String,
     pub policy: SourcePolicy,
 }
@@ -156,10 +157,11 @@ impl TimelineStore {
             }
             events.push(event);
         }
+        let below_floor = self.below_history_floor(&source.kind, &batch.source_id, &events)?;
         let mut prepared = Vec::new();
         for event in &events {
             validate(event)?;
-            if is_excluded(event, &source.policy) {
+            if is_excluded(event, &source.policy) || below_floor.contains(&event.source_key) {
                 continue;
             }
             prepared.push(self.prepare(event, &source.policy)?);
@@ -201,6 +203,7 @@ impl TimelineStore {
 
     pub(crate) fn source_row(&self, id: &str) -> Result<Option<SourceRow>> {
         self.db.first("SELECT kind,status,policy_json FROM sources WHERE source_id=?", &[text(id)], |r| SourceRow {
+            kind: r.text(0),
             status: r.text(1),
             policy: serde_json::from_str(&r.text(2)).unwrap_or_default(),
         })
@@ -850,7 +853,9 @@ impl TimelineStore {
             let mut inserted=0;let mut revised=0;
             let threads=IngestBatch{source_id:batch.source_id.clone(),threads:batch.threads.clone(),..Default::default()};
             self.ingest_in_transaction(&threads,&[],&mut vec![],false)?;
+            let below_floor=self.below_history_floor(&source.kind,&batch.source_id,&batch.events)?;
             for event in &batch.events {
+                if below_floor.contains(&event.source_key) {continue;}
                 let mut event=event.clone();
                 if event.kind=="ai.work" {
                     let key=event.payload["prompt_event_id"].as_str().unwrap_or("");
@@ -905,5 +910,38 @@ impl TimelineStore {
             // A good fragment does not certify the entire connector. sync_agents finalizes health once.
             Ok((inserted,revised))
         })
+    }
+}
+
+impl TimelineStore {
+    /// After a fresh start the library holds only the days from its first kept day on
+    /// (docs/specs/fresh-start.md#history-floor). A connector that re-reads its whole history (an AI session file that
+    /// grew, a mailbox, a calendar range) must not bring the archived days back one by one: its new records that
+    /// ended before that day are left out, while records already here are still updated. Captures and imports the
+    /// user makes are never held back. Children of a record left out are left out with it.
+    pub(crate) fn below_history_floor(&self, source_kind: &str, source_id: &str, events: &[IngestEvent]) -> Result<HashSet<String>> {
+        const RESYNCING: &[&str] = &["agent.transcript", "ai.codex", "ai.claude_code", "mail.imap", "mail.gmail", "mail.apple",
+            "calendar.system", "reminders.system", "browser.history", "project.folder"];
+        let mut out = HashSet::new();
+        if !RESYNCING.contains(&source_kind) {
+            return Ok(out);
+        }
+        let Some(floor) = self.fresh_start_archive()?.and_then(|a| a["from_ms"].as_i64()) else { return Ok(out) };
+        for e in events {
+            if e.end_ms.or(e.start_ms).is_some_and(|t| t < floor) && self.event_id(source_id, &e.source_key)?.is_none() {
+                out.insert(e.source_key.clone());
+            }
+        }
+        loop {
+            let before = out.len();
+            for e in events {
+                if e.parent_key.as_ref().is_some_and(|p| out.contains(p)) && self.event_id(source_id, &e.source_key)?.is_none() {
+                    out.insert(e.source_key.clone());
+                }
+            }
+            if out.len() == before {
+                return Ok(out);
+            }
+        }
     }
 }

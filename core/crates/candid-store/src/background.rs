@@ -80,6 +80,10 @@ pub const SCANS: &[Scan] = &[
         run: TimelineStore::context_read_scan,
     },
     Scan {
+        trigger: Trigger { name: "memory_scan", reads: &[SETTINGS, "blocks", "block_revisions", "jobs"] },
+        run: |s| s.memory_jobs().map(|_| json!({})),
+    },
+    Scan {
         trigger: Trigger { name: "automation_scan", reads: &[SETTINGS, "jobs", "events", "episodes", "media_objects", "media_parts", "store_meta:automation."] },
         run: |s| {
             s.automation_scan()?;
