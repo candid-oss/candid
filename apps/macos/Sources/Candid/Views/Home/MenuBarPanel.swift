@@ -40,7 +40,8 @@ struct MenuBarPanel: View {
             if let problem = status.capture == .problem ? status.problem : nil {
                 Image(systemName: "exclamationmark.triangle.fill").typography(.secondary).foregroundStyle(Color(nsColor: CandidMark.amber))
                 Text(status.title).typography(.body, .semibold).foregroundStyle(Color(nsColor: CandidMark.amber))
-                Text("· " + problem.detail).typography(.body).foregroundStyle(.secondary).lineLimit(1)
+                Text("· " + problem.detail).typography(.secondary).foregroundStyle(.secondary).lineLimit(1)
+                    .minimumScaleFactor(0.85).help(problem.detail)
                 Spacer(minLength: Space.xxs)
                 if let action = problem.actionTitle, problem.fix != nil {
                     PrimaryButton(title: action) { status.fix(problem) }

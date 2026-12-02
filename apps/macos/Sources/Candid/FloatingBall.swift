@@ -169,11 +169,13 @@ struct CallCapsule: View {
         HStack(spacing: Space.xs) {
             AppIconView(name: offer.appName, bundle: offer.bundleID, size: 22)
             Text(offer.meeting.map { L("录%@？", $0) } ?? L("录这场会？")).typography(.body, .semibold).lineLimit(1)
+                .fixedSize()
                 .help(L("%@ 在用麦克风。录双方声音，会议结束自动停。", offer.appName))
             Button(action: accept) {
                 Text(L("录下来")).typography(.body, .semibold).foregroundStyle(Palette.onAccent)
                     .padding(.horizontal, Space.s).frame(height: 28)
                     .background(Capsule().fill(Palette.accent))
+                    .fixedSize()
             }
             .buttonStyle(.plain)
             .keyboardShortcut(.defaultAction)
