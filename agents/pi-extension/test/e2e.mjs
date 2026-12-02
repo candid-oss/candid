@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url));
 const extensionDir = join(here, "..");
 const repo = join(extensionDir, "..", "..");
-const core = process.argv[2] ?? join(repo, "core/target/debug/candid");
+const core = process.argv[2] ?? join(process.env.CARGO_TARGET_DIR ?? join(repo, "core/target"), "debug/candid");
 // PI_E2E_HOME=<folder>: run an installed Pi and extension (e.g. the App's managed component,
 // ~/Library/Application Support/Candid/components/pi) instead of this folder's; PI_E2E_NODE picks the Node.
 const piHome = process.env.PI_E2E_HOME || extensionDir;

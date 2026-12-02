@@ -51,7 +51,7 @@ CORE_DIR="$(cd "$ROOT_DIR/../../core" && pwd)"
 CORE_SLICES=()
 for CORE_TARGET in aarch64-apple-darwin x86_64-apple-darwin; do
   cargo build --release --locked -q --manifest-path "$CORE_DIR/Cargo.toml" -p candid-cli --target "$CORE_TARGET"
-  CORE_SLICES+=("$CORE_DIR/target/$CORE_TARGET/release/candid")
+  CORE_SLICES+=("${CARGO_TARGET_DIR:-$CORE_DIR/target}/$CORE_TARGET/release/candid")
 done
 mkdir -p "$STAGED_APP/Contents/Helpers"
 /usr/bin/lipo -create -output "$STAGED_APP/Contents/Helpers/candid" "${CORE_SLICES[@]}"
