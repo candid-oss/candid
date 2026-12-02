@@ -49,12 +49,13 @@ fn denied(code: &str) -> TimelineError {
 /// reports the actual counts as the run goes.
 pub fn estimate_on(db: &Connection, schema: &str, from_ms: i64, _clock: &Clock) -> rusqlite::Result<Value> {
     let one = |q: String| db.query_row(&q, [], |r| r.get::<_, i64>(0));
-    // Screenshot excerpts: about four in five screenshots show new text and are read once each (measured on a
-    // real-library copy). Frames of one window are read in order, so the busiest window bounds the time.
+    // Screenshot excerpts: after the novelty gate and the per-window rate cap about one screenshot in three is read
+    // (1,741 of 5,360 on a real-library copy), and about one in four of the busiest window's. Frames of one window
+    // are read in order, so the busiest window bounds the time.
     let shots = format!("FROM {schema}.events WHERE kind='screen.shot' AND sensitivity<>'protected' AND COALESCE(start_ms,ingested_ms)>={from_ms}
             AND COALESCE(app_bundle_id,'') NOT LIKE 'io.github.candid-oss.%'");
-    let screen = one(format!("SELECT COUNT(*) {shots}"))? * 4 / 5;
-    let serial = one(format!("SELECT COALESCE(MAX(n),0) FROM (SELECT COUNT(*) AS n {shots} GROUP BY app_name,title)"))? * 4 / 5;
+    let screen = one(format!("SELECT COUNT(*) {shots}"))? / 3;
+    let serial = one(format!("SELECT COALESCE(MAX(n),0) FROM (SELECT COUNT(*) AS n {shots} GROUP BY app_name,title)"))? / 4;
     // Blocks are at most an hour; activity changes split them further.
     let hours = one(format!(
         "SELECT COUNT(DISTINCT start_ms/3600000) FROM {schema}.events WHERE start_ms>={from_ms}
@@ -411,7 +412,7 @@ impl TimelineStore {
         } - state["paused_total_ms"].as_i64().unwrap_or(0);
         let waiting = if phase == "running" {
             self.db.first(&format!(
-                "SELECT error_code FROM jobs WHERE state='queued' AND error_code IS NOT NULL AND {} GROUP BY error_code ORDER BY COUNT(*) DESC LIMIT 1", kinds_sql()),
+                "SELECT error_code FROM jobs WHERE state='queued' AND error_code LIKE 'waiting%' AND {} GROUP BY error_code ORDER BY COUNT(*) DESC LIMIT 1", kinds_sql()),
                 &[], |r| r.text(0))?
         } else { None };
         Ok(json!({

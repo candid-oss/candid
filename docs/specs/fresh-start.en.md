@@ -65,7 +65,7 @@ It starts with one click on "Start organizing" from the user (or `candid fresh-s
 ## 6. Progress and estimate
 
 - **Status**: days read (days of the window with no pending input), the day being read, four stages (screenshots, blocks, items and people, understanding, each done/total), the estimate made before starting, the calls and CPU spent, the time used, the minutes left, and why it waits.
-- **Estimate** (before starting): from raw records only. About four of five screenshots are read; two blocks per active hour; one understanding pass per block; items by threads and chat windows, people once per eight conversations. Time is the larger of two: all calls spread over the provider's parallelism (one at a time on this Mac, four in the cloud), and the busiest window's screenshots read one after another. Call latency is the average of at least ten successful calls in the library, or 8 seconds when there are fewer.
+- **Estimate** (before starting): from raw records only. About one screenshot in three is read (after the new-content check and the [rate cap](curation.en.md#screen-excerpt-gate)), one in four for the busiest window; two blocks per active hour; one understanding pass per block; items by threads and chat windows, people once per eight conversations. Time is the larger of two: all calls spread over the provider's parallelism (one at a time on this Mac, four in the cloud), and the busiest window's screenshots read one after another. Call latency is the average of at least ten successful calls of each role's configured model in the library, or, with fewer, 18 seconds for vision and 8 for the rest.
 - **Time left** (while running): after twenty jobs and at least five minutes, from the measured pace; before that, from the estimate.
 - **App**: shows only days, stage and time as sentences, never raw counts.
 
@@ -98,6 +98,6 @@ It starts with one click on "Start organizing" from the user (or `candid fresh-s
 ## 9. Not implemented and open
 
 - **Backfilling the archive** (not implemented): the archive path is recorded; the command and rules to bring it back are not built.
-- **Screenshot volume** (open): on a real copy, three days hold over four thousand screenshots to read, more than half from one AI chat window, and one window is read in order, so the whole run takes over ten hours. Whether to skip windows of AI apps whose sessions are already recorded, or to limit reads per window in the first run, awaits the owner ([cold-start plan](../plans/experience-reset.md#cold-start)).
+- **Screenshot volume**: with the new-content check and the per-window rate cap, three days on a real copy dropped from about 4,300 excerpt jobs to about 1,741; one AI chat window is still about 700, read in order, about 3.6 hours, and the estimate shows that time.
 - **Understanding with LM Studio on this Mac** (open): understanding accepts only Ollama on this Mac or HTTPS cloud; with the summary role on a local LM Studio, the understanding step waits forever.
 - **Estimate error** (unverified): the estimate has not been checked against a whole run on a real copy.

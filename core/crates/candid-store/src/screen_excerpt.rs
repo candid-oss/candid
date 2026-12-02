@@ -35,6 +35,13 @@ const BATCH: i64 = 500;
 /// Without OCR: share of thumbnail cells that must change (a new chat bubble is a few percent of the screen).
 const MIN_THUMB_CHANGE: f64 = 0.015;
 const MIN_NEW_LINES: usize = 2;
+/// A window that is not a chat client is read at most once in this long, unless most of its text is new
+/// (`store_meta` `excerpt.rate-ms/1` overrides it; 0 switches the cap off). docs/specs/curation.md#screen-excerpt-gate
+const WINDOW_RATE_MS: i64 = 180_000;
+/// "The whole screen is new": at least this many new lines, and at least four fifths of the frame's lines.
+const LARGE_NOVELTY_LINES: usize = 20;
+/// Line hashes remembered per window, so scrolling back to text that was already read does not count as new.
+const SEEN_LINES: usize = 300;
 /// Chat lines whose top is below this (0–1000 of the screenshot height) sit in the input box.
 const INPUT_BAND_TOP: i64 = 830;
 const MIN_NEW_CHARS: usize = 6;
@@ -300,6 +307,7 @@ impl TimelineStore {
         let shots = self.db.query(&sql, &params, |r| (r.text(0), r.int(1), r.text(2), r.text(3), r.int(4), r.text(5), r.opt_text(6), r.opt_text(7)))?;
         let version = self.excerpt_version()?;
         let batching = self.automation_get("excerpt.chat-batch/1")? != json!(false);
+        let rate_ms = self.automation_get("excerpt.rate-ms/1")?.as_i64().unwrap_or(WINDOW_RATE_MS);
         let (mut last, mut queued) = (cursor, 0);
         for (shot, start, app, title, seq, source, activity, parent) in shots {
             last = seq;
@@ -342,7 +350,8 @@ impl TimelineStore {
                     } else {
                         line_hashes(&ocr)
                     };
-                    let previous: HashSet<&str> = state["lines"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+                    let previous: HashSet<&str> = state["lines"].as_array().into_iter().flatten().chain(state["seen"].as_array().into_iter().flatten())
+                        .filter_map(Value::as_str).collect();
                     let new: Vec<_> = current.iter().filter(|(h, _)| !previous.contains(h.as_str())).collect();
                     // Even a single short chat reply can be a real state change.
                     let image_changed = thumbnail.as_ref().is_some_and(|thumb| {
@@ -351,7 +360,12 @@ impl TimelineStore {
                                 && crate::webp::thumbnail_change(&previous_thumb, thumb) >= 0.04)
                     });
                     let fresh = if chat { !new.is_empty() || image_changed } else {
-                        new.len() >= MIN_NEW_LINES && new.iter().map(|(_, n)| n).sum::<usize>() >= MIN_NEW_CHARS
+                        // New text, and not read again too soon: an AI chat or a page that keeps scrolling shows a few
+                        // new lines every frame, but each reading of it mostly repeats the last one.
+                        let enough = new.len() >= MIN_NEW_LINES && new.iter().map(|(_, n)| n).sum::<usize>() >= MIN_NEW_CHARS;
+                        let since = state["start"].as_i64().map(|old| start - old);
+                        let large = new.len() >= LARGE_NOVELTY_LINES && new.len() * 5 >= current.len() * 4;
+                        enough && (rate_ms <= 0 || since.is_none_or(|gap| gap < 0 || gap >= rate_ms) || large)
                     };
                     (fresh, json!(current.iter().map(|(h, _)| h.as_str()).take(600).collect::<Vec<_>>()), json!(thumbnail.map(|thumb| encoder.encode(thumb))))
                 }
@@ -395,7 +409,14 @@ impl TimelineStore {
                 if chat && has_image {
                     self.automation_put(&format!("excerpt.batch/2:{job}"), &json!([shot]))?;
                 }
-                self.automation_put(&window, &json!({"lines":lines,"thumb":thumb,"job":job,"start":start,"version":version}))?;
+                let mut seen: Vec<&str> = if chat { Vec::new() } else {
+                    state["seen"].as_array().into_iter().flatten().chain(state["lines"].as_array().into_iter().flatten()).filter_map(Value::as_str).collect()
+                };
+                seen.extend(lines.as_array().into_iter().flatten().filter_map(Value::as_str));
+                let mut once = HashSet::new();
+                seen.retain(|h| once.insert(*h));
+                let seen = &seen[seen.len().saturating_sub(SEEN_LINES)..];
+                self.automation_put(&window, &json!({"lines":lines,"seen":seen,"thumb":thumb,"job":job,"start":start,"version":version}))?;
                 self.automation_put(CURSOR, &json!(seq))?;
                 Ok(true)
             })?;
