@@ -118,7 +118,7 @@ Pi 的模型网关 `POST /local/pi/model` 不占这两条通道：按「运行�
 |---|---|---|
 | `title` | 录音标题、标签草稿；其他文字功能的借用回退 | 核心使用；应并入 `summary` |
 | `episode` | 活动块概括（目录里 `screen-episodes`） | 核心使用；应并入 `summary` |
-| `asr`、`diarization` | 录音转写（`quick` 用 `asr`，`conversation` 用 `diarization`），请求发给语音服务的 `/voice`，结果由核心校验 | 核心使用；语音服务是外部服务，不是「模型角色」，应改为独立的语音服务设置（设计中） |
+| `asr`、`diarization` | 只剩 App 角色目录里的两项 | 录音转写已改为独立的语音设置，不再取角色（见[语音](speech.md)）；App 启动时清掉旧配置里指向本地语音服务的 `asr`；`diarization` 暂时只给声纹找本地语音服务用，声纹搬进核心后删除 |
 | `ocr`、`relevance`、`embedding` | 只出现在 App 的角色目录里 | 核心无调用（`ocr` 的 App 侧调用见 7.3）；应删除 |
 
 <a id="dispatch"></a>
@@ -135,7 +135,7 @@ Pi 的模型网关 `POST /local/pi/model` 不占这两条通道：按「运行�
 | Pi 对话、手动技能 | `agent_chat` | 用户、日回顾钩子 | 对话与工具结果 | 对话回答 | 每次运行冻结，见 7.2 | 交互 |
 | 截图摘录（`screen-excerpt`，`screen.excerpt`） | `vision` | 截图出现新内容 | 截图（缩放为 WebP）加窗口、网址、OCR 参考；聊天类截图最多 3 帧合并 | JSON：类型、标题、消息、摘录；上限 4096 token | 300 | P1 后台 |
 | 条目抽取（`item-extract`，`items.extract`） | `summary` | 聊天对话空闲 10 分钟；录音结束；重点邮件（未验证） | 新消息（每次最多 40 条，上文 20 条，未结条目最多 15 条，每条截 500 字符） | JSON，上限 2048 token，坏 JSON 重试一次 | 150 | P1 后台 |
-| 录音转写（`transcribe`，`speech.recording`） | `asr` / `diarization`（语音服务） | 录音结束后 | 整条录音按 10 分钟窗口（重叠 1 分钟），每窗一次调用并存检查点 | 带时间戳的转写与说话人，由核心校验来源哈希与生产者 | 100 | P2 后台 |
+| 录音转写（`transcribe`，`speech.recording`） | 语音设置：内置模型或外部转写服务（见[语音](speech.md)） | 录音结束后 | 带说话人按 10 分钟窗口（重叠 1 分钟），只出文字按模型分块；每窗一次调用并存检查点 | 带时间戳的转写与说话人，由核心校验来源哈希与生产者 | 100 | P2 后台 |
 | 录音标题、摘要、决定与待办、标签、日回顾（`title`、`summary`、`decisions`、`tags`、`daily`，`workflow.*`） | 见第 3 节 | 标题：转写完成后自动；摘要：录音结束后（设置里开）；其余手动 | 转写文字（超过 32000 字节拒绝） | 一段草稿，进派生层 | 各 100 | P2 后台 |
 | 截图文字整理（`screenshot`，`workflow.screenshot`） | `vision` | 手动 | 一张图片（超过 16 MiB 拒绝） | Markdown 草稿 | 100 | P2 后台 |
 | 人物判断（`people-judge`，`people.judge`） | `summary` | 出现有候选对的新别名 | 每批最多 10 对，同时最多排 5 批；每边最多 4 条消息、每条 80 字符 | JSON，上限 2048 token，坏 JSON 重试一次 | 50 | P3 后台 |
@@ -195,7 +195,7 @@ OCR → 关键帧 → 截图摘录
 - **一处决定**：每个后台作业种类在 `job_priority.rs` 的 `JOB_CLASSES` 登记成本：重（`Heavy`，本机模型）、轻（`Light`，远端模型或不调模型）、按模型（`ByModel`，由角色的提供方决定）。`feature_check` 以 `power_allows` 作为第五个条件；闸门关着时队列直接不取被拦的重作业。App 自己的后台工作（`app.ocr`、`app.vision`、`app.calendar_sync`）也登记在同一张表，每次自动运行前问核心。代码里出现未登记的种类，`every_job_kind_is_registered` 测试失败。
 - **等待原因**：`waiting_power`（等待接入电源）、`waiting_thermal`（等待 Mac 降温）、`waiting_manual`（等待手动处理），沿用 6.4 的等待展示。
 - **「现在处理」**：给等待中的作业打手动标记后排队，只放行电源条件，不跳过授权、来源和每日上限。用户主动要的转写也算手动。
-- **记账**：作业记 CPU 毫秒（核心线程时间加语音服务自报的 `cpu_seconds`）、墙钟毫秒和运行时的电源状态（`jobs.cpu_ms`、`wall_ms`、`power_state`）；工具 `energy_summary` 按天和作业种类给出次数、CPU 秒、墙钟秒、电池上的 CPU 秒和等待中的数量与原因。设置页一行「今天后台计算 X 分钟，等待 N 项」与 `core.log` 每小时一行摘要都从它来，只写计数。
+- **记账**：作业记 CPU 毫秒（核心线程时间加内置语音推理进程的 CPU 时间）、墙钟毫秒和运行时的电源状态（`jobs.cpu_ms`、`wall_ms`、`power_state`）；工具 `energy_summary` 按天和作业种类给出次数、CPU 秒、墙钟秒、电池上的 CPU 秒和等待中的数量与原因。设置页一行「今天后台计算 X 分钟，等待 N 项」与 `core.log` 每小时一行摘要都从它来，只写计数。
 - **不轮询**：`candid-service/tests/no_polling.rs` 扫描核心与 App 源码里的循环睡眠和重复定时器，不在 `core/fixtures/polling/allowlist.txt`（每行带理由）里的即失败。
 
 后台通道在交互调用进行时让路：未实现；两条通道目前互不感知。
@@ -248,7 +248,7 @@ App 在本地通道发 `POST /local/models`，以 `{"action":"budget"}` 读取�
 
 | 位置 | 管什么 |
 |---|---|
-| 设置 → AI | 唯一的模型设置页：服务卡片分「本机」「在线」两组，原地连接、填密钥、测试；「用在哪」给读截图、整理与认识、对话与写作、转写、说话人各选一个模型；让 Candid 整理、每日花费上限、后台处理；页底「高级」里是网络代理、提示词与回退、整理细节（按功能调整来源、远程许可和调用上限）、声纹库和技能 |
+| 设置 → AI | 唯一的模型设置页：服务卡片分「本机」「在线」两组，原地连接、填密钥、测试；「用在哪」给读截图、整理与认识、对话与写作各选一个模型；「语音」一组下载和选择转写用的语音模型（见[语音](speech.md#settings)）；让 Candid 整理、每日花费上限、后台处理；页底「高级」里是网络代理、提示词与回退、整理细节（按功能调整来源、远程许可和调用上限）、声纹库和技能 |
 | 设置 → 连接 | 外部 AI 工具接入（MCP、命令行、一键写入） |
 | 设置 → 隐私与访问 | 远程模型的内容授权 |
 | 设置 → 诊断 | 模型用量与能耗、手动处理、屏幕片段和技能运行记录 |
@@ -312,7 +312,7 @@ App 通过 `POST /local/pi/start` 开始一次运行：核心解析角色对应�
 
 | 项 | 状态 | 说明 |
 |---|---|---|
-| 角色收敛为三个 | 未实现 | 核心与 App 仍用 `title`、`episode`、`asr`、`diarization`，App 目录另有 `ocr`、`relevance`、`embedding`；见 3.1 |
+| 角色收敛为三个 | 未实现 | 核心与 App 仍用 `title`、`episode`，App 目录另有 `asr`、`diarization`、 `ocr`、`relevance`、`embedding`；见 3.1 |
 | Mac App 云端语音转写由 Swift 直连服务商 | 未实现 | 不经核心，不进 `ai_calls`；与「模型只由核心调用」不符，见[架构](../architecture.md#debts) |
 | Swift 端另存模型配置和用量日志再同步进核心 | 未实现 | 应只在核心保存一份；见[架构](../architecture.md#debts) |
 | 后台让路于交互 | 未实现 | 两条通道互不感知；电源闸门见 6.2 |

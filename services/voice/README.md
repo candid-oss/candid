@@ -2,7 +2,9 @@
 
 **English** · [中文](#中文)
 
-An optional local speech service for Apple Silicon: transcription, speaker separation and a local voiceprint library. It runs as its own process on `127.0.0.1:8767`; the Candid core calls it over HTTP and never starts Python itself. Without it, Candid still records, stores and plays audio.
+**A development and evaluation tool, not a product dependency.** Since [ADR-026](../../docs/decisions/026-builtin-speech.en.md) the Candid core downloads and runs its own speech models for transcription and voice input ([Speech](../../docs/specs/speech.en.md)); users do not install this service. It stays as a reference to compare against, and for voiceprints (recognizing people), which have not moved into the core yet: without it, speaker transcripts are anonymous.
+
+A local speech service for Apple Silicon: transcription, speaker separation and a local voiceprint library. It runs as its own process on `127.0.0.1:8767`; the core calls only its voiceprint endpoints over HTTP and never starts Python itself.
 
 ## Models
 
@@ -69,7 +71,9 @@ Tests that need audio dependencies skip when they are not installed; a skip is n
 
 ## 中文
 
-可选的本地语音服务（Apple Silicon）：转写、说话人分离和本机声纹库。它作为独立进程监听 `127.0.0.1:8767`，Candid 核心通过 HTTP 调用，自己不启动 Python。不装这个服务，Candid 照样能录音、保存和回放。
+**开发和评测工具，不是产品依赖。** 自 [ADR-026](../../docs/decisions/026-builtin-speech.md) 起，转写和语音输入由 Candid 核心自己下载和运行语音模型（[语音](../../docs/specs/speech.md)），用户不需要装这个服务。它留作对照基准，并暂时承担声纹（认人）：声纹还没搬进核心，没有它时带说话人的转写只有匿名说话人。
+
+本地语音服务（Apple Silicon）：转写、说话人分离和本机声纹库。它作为独立进程监听 `127.0.0.1:8767`，核心只经 HTTP 调用它的声纹接口，自己不启动 Python。
 
 **模型**：按固定版本从 Hugging Face 按需下载并校验 hash，不包含在本仓库中；各模型有各自的许可证，使用前请查看模型卡。转写用 `mlx-community/Qwen3-ASR-0.6B-8bit`，带说话人的对话转写用 `vanch007/mlx-MOSS-Transcribe-Diarize-8bit`，声纹用 `Wespeaker/wespeaker-voxceleb-campplus-LM`（CAM++）。
 

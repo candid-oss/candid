@@ -61,9 +61,9 @@ pub const JOB_CLASSES: &[JobClass] = &[
     core_organization("screen.excerpt", 1, None, Cost::ByModel),
     // Entry extraction is never dropped for age: over the daily limit it waits, and a later job covers more messages.
     core_organization("items.extract", 1, None, Cost::ByModel),
-    // P2: recordings. One job per stopped recording: transcript, speakers and voiceprints in one windowed pass.
-    // Heavy: the voice service is always the one on this Mac (`local_voice_provider`), so the queue can hold these
-    // jobs without preparing them. Make it ByModel if a remote voice provider is ever allowed.
+    // P2: recordings. One job per stopped recording: the whole recording in windows, stitched into one transcript.
+    // Heavy: the built-in speech engine runs on this Mac (ADR-026). An external transcription API is the exception;
+    // the queue still counts it as heavy rather than prepare every job to find out.
     core_organization("speech.recording", 2, None, Cost::Heavy),
     // Titles, summaries and the other fixed steps use the role's model.
     core_organization("workflow.", 2, None, Cost::ByModel),
@@ -84,6 +84,11 @@ pub const JOB_CLASSES: &[JobClass] = &[
     // Screenshot analysis or OCR through the 「图像理解」/「文字识别」 role's model.
     app("app.vision", Cost::ByModel, true),
     app("app.calendar_sync", Cost::Light, false),
+    // The built-in speech engine's other work, accounted when done (ADR-026). A download runs only when the user
+    // clicks 「下载」 (network and hashing, no model). Voice input is the user waiting at the ball: never gated, only
+    // its model CPU is written to the ledger.
+    JobClass { kind: "speech.download", priority: 1, max_age_ms: None, cost: Cost::Light, runner: Runner::Maintenance, organization: false },
+    JobClass { kind: "speech.dictate", priority: 1, max_age_ms: None, cost: Cost::Heavy, runner: Runner::Maintenance, organization: false },
     JobClass { kind: "ai_chat.retention", priority: 3, max_age_ms: None, cost: Cost::Light, runner: Runner::Maintenance, organization: false },
     JobClass { kind: "connector.project_scan", priority: 3, max_age_ms: None, cost: Cost::Light, runner: Runner::Connector, organization: false },
 ];

@@ -108,7 +108,7 @@ Candid 同时是两样东西：
 
 | id | 方式 | 触发 | 角色（目录值） | 作业种类 | 默认 |
 |---|---|---|---|---|---|
-| `transcribe` | 核心 | 录音结束后 | diarization | `speech.recording` | 开，每日 100 |
+| `transcribe` | 核心 | 录音结束后 | diarization（目录值已不用：引擎取语音设置，见[语音](speech.md)） | `speech.recording` | 开，每日 100 |
 | `title` | 核心 | 转写完成后 | title | `workflow.title` | 开，每日 100 |
 | `summary` | 核心 | 整段录音结束后 | summary | `workflow.summary` | 目录开；扫描实际要求设置 `summary == true` |
 | `decisions` | 核心 | 手动 | summary | `workflow.decisions` | 开 |

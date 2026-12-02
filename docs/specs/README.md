@@ -9,8 +9,10 @@
 |---|---|
 | 加一个数据来源，或做另一个平台的采集 | [连接器与入库协议](connectors.md)，然后[存储](storage.md) |
 | 让 AI 读到更多、更准的内容 | [整理层](curation.md)、[人物与条目](people-items.md) |
-| 加或改一个给 agent 用的工具 | [查询接口](query.md) |
+| 加或改一个给 agent 用的工具 | [语音](speech.md) | [en](speech.en.md) | 内置语音模型的下载与运行、外部转写服务、录音分窗与拼接、悬浮球语音输入 | 部分实现 |
+| [查询接口](query.md) |
 | 加一次模型调用，调预算或调度 | [模型调用](models.md) |
+| 改录音转写或语音输入 | [语音](speech.md) |
 | 加一个 AI 功能或技能 | [固定流程与 agent](workflows.md) |
 | 改表结构、存储占用、保留策略 | [存储](storage.md)、[数据模型](data-model.md) |
 | 做页面 | [界面规范](design-system.md) |

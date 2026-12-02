@@ -108,7 +108,7 @@ The loop: pick saved inputs → follow the versioned fixed steps → rules or a 
 
 | id | Way | Trigger | Role (catalog value) | Job kind | Default |
 |---|---|---|---|---|---|
-| `transcribe` | Core | After a recording ends | diarization | `speech.recording` | On, 100 per day |
+| `transcribe` | Core | After a recording ends | diarization (catalogue value unused: the engine comes from the speech setting, see [Speech](speech.en.md)) | `speech.recording` | On, 100 per day |
 | `title` | Core | After transcription is done | title | `workflow.title` | On, 100 per day |
 | `summary` | Core | After the whole recording ends | summary | `workflow.summary` | On in the catalog; the scan actually requires setting `summary == true` |
 | `decisions` | Core | Manual | summary | `workflow.decisions` | On |

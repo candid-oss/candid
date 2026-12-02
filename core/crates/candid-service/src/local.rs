@@ -26,7 +26,7 @@
 //! | `/local/pi/*`, agent tools | the attached Pi agent: run start/stop, model gateway, in-store writes ([`crate::pi`]) |
 
 use crate::catalog;
-use crate::http::{read_request, write_response, Conn, HttpRequest, HttpResponse, MAX_BODY};
+use crate::http::{read_request, write_response, Conn, HttpRequest, HttpResponse};
 use crate::router::{bearer, lock, run_tool, store_error, SharedStore};
 use candid_store::{IngestBatch, SourcePolicy, TimelineStore, APP_TOOL_NAMES};
 use serde::{Deserialize, Serialize};
@@ -512,8 +512,11 @@ impl Core {
     pub fn handle(&self, request: &HttpRequest) -> HttpResponse {
         let path = request.path.split('?').next().unwrap_or("").to_string();
         let method = request.method.as_str();
-        if request.body.len() > MAX_BODY {
-            return HttpResponse::error(413, "too_large", "请求体超过 1 MiB。");
+        if request.body.len() > crate::http::body_limit(&path) {
+            return HttpResponse::error(413, "too_large", "请求体过大。");
+        }
+        if let Some(response) = crate::speech::route(&self.store, request) {
+            return response;
         }
         if let Some(response) = crate::pi_memory::route(self, request) {
             return response;

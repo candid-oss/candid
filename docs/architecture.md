@@ -28,7 +28,7 @@ flowchart TB
     Store[("时间线库<br/>SQLite + 原件目录")]
     Pi["挂接的 agent（Pi）"]
     Ext["外部 agent<br/>Claude Code · Codex · …"]
-    Voice["语音服务 · 可选 · 本机"]
+    Voice["内置语音推理程序<br/>用户下载 · 核心按需启动"]
     Providers["模型服务商 · 用户配置"]
 
     Capture -- "入库协议" --> Ingest
@@ -40,7 +40,7 @@ flowchart TB
     Query --> Store
     Curate --> Models
     Models --> Providers
-    Core <-- "HTTP 127.0.0.1" --> Voice
+    Core -- "子进程 · HTTP 127.0.0.1" --> Voice
     Pi -- "扩展工具 → 核心" --> Query
     Ext -- "MCP / 命令行" --> Query
 ```
@@ -52,7 +52,7 @@ flowchart TB
 | 核心 | `core/` | 存储、入库、整理、查询、权限与审计、模型调用与记账、固定流程、文件与网络类连接器、MCP、命令行 | 界面、系统接口 |
 | 平台端 | `apps/macos/` | 界面、系统采集、系统权限、平台能力 | 业务逻辑、数据库、模型调用 |
 | Agent | `agents/` | 挂接的 Pi 的扩展、系统提示和技能正文 | 自己的工具实现：工具调用全部转发给核心 |
-| 语音服务 | `services/voice/` | 转写与说话人分离，可选的外部进程 | 存储：结果交回核心校验后入库 |
+| 内置语音推理程序 | 用户点下载时由核心取得，放在资料库外的语音目录 | 音频进、文字和说话人分段出（[语音](specs/speech.md)） | 分窗、拼接、记账、存储：都在核心 |
 | 模型服务商 | 用户配置的地址 | 推理 | 只有核心和它通话 |
 
 <a id="processes"></a>
@@ -68,7 +68,7 @@ flowchart TB
 | Pi | App（`PiAgent`），按需 | AI 页的对话和技能运行。只带 Candid 扩展提供的工具和模型，关闭自带工具 |
 | `candid mcp` | 外部 agent | MCP 的 stdio 外壳，本身不打开数据库，转调运行中的核心 |
 | `candid <命令>` | 用户或脚本 | 命令行，同样只是核心的客户端 |
-| 语音服务 | 用户自行部署 | 可选。核心通过本机 HTTP 调用 |
+| 语音推理程序 | 核心，按需（[ADR-026](decisions/026-builtin-speech.md)） | 第一次用到某个已下载模型时启动，闲置 10 分钟停掉，最多两个；核心经回环 HTTP 调用 |
 
 进程之间的通道：
 
@@ -119,7 +119,8 @@ flowchart TB
 
 - `agents/pi-extension/`：Pi 的扩展（把工具调用转发给核心）、系统提示、锁定的 Pi 版本。
 - `agents/skills/`：五份技能正文，Pi 和外部 agent 共用。
-- `services/voice/`：Python 语音服务。产品本体不依赖 Python：没有它，采集、保存、搜索、MCP 都照常，只是没有转写。
+- 语音：核心自带（`candid-service/src/speech/`），下载上游发布的原生推理程序和模型，见[语音](specs/speech.md)。产品本体不依赖 Python。
+- `services/voice/`：Python 语音服务，只作开发和评测工具；声纹（认人）暂时还调它，没有它时说话人是匿名的。
 
 <a id="flows"></a>
 
@@ -219,7 +220,7 @@ flowchart TB
 |---|---|---|---|---|
 | 1 | 截图识别的提示词拼装、证据裁切与结果回填在 Swift 里 | `DesktopPlatform/DesktopImageRecognition.swift`、`DesktopMarkdownEvidence.swift` | 约 320 行 | 规则 6 |
 | 2 | 识别的批次、重试、引擎轮换调度在 Swift 里 | `Candid/DesktopRecognitionSession.swift` | 约 120 行 | 规则 6 |
-| 3 | 云端语音转写由 Swift 直连服务商，不经核心，也不进调用记账 | `Candid/VoiceInput.swift` | 约 90 行 | 规则 4 |
+| 3 | 悬浮球选云端来源时，语音转写由 Swift 直连服务商，不经核心，也不进调用记账（内置模型已经经核心） | `Candid/VoiceInput.swift` | 约 90 行 | 规则 4 |
 | 4 | AI 对话提示词、历史截断与技能提示词拼装仍在 Swift | `Candid/AIConversation.swift`、`AIPageModel.swift`、`AISkills.swift`、`PromptCatalog.swift` | 约 250 行（迁移存储前的估计） | 规则 1、6 |
 | 5 | 模型配置和用量在 Swift 端另存一份，再同步进核心 | `AIProviders/TemporaryStores.swift`、`Candid/AIRuntime.swift` | 约 150 行 | 规则 6 |
 | 6 | Swift 里留着一整套直连模型的实现（回退链、日预算、记账、协议转换），只在测试时启用，与核心重复 | `AIProviders/AIClient.swift`、`Cost.swift`、`Wire.swift` | 约 600 行 | 重复实现 |

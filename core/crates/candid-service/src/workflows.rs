@@ -473,7 +473,7 @@ fn run_job(store: &SharedStore, r: Value, on_start: &dyn Fn(), release_slot: imp
         on_start();
         counts
     } else if recording {
-        crate::voiceprints::recording_job(store, &r)
+        crate::speech::recording_job(store, &r)
     } else {
         execute_workflow(store, &r)
     };
@@ -505,13 +505,9 @@ fn run_job(store: &SharedStore, r: Value, on_start: &dyn Fn(), release_slot: imp
     if let Some(code) = error {
         if recording {if let Some(refs)=unused_refs {let _=s.discard_recording_speaker_refs(&refs);}}
         let _ = s.screen_request_rejected(&r, &code);
-        // Speaker reconciliation reports the service's state in words.
         let code_value = code.split('：').next_back().unwrap_or(&code);
-        let transport = if recording && (code.contains("离线") || code.contains("正在处理") || code.contains("声纹服务未完成")) {
-            "offline"
-        } else {
-            code_value
-        };
+        // A built-in server that stopped answering is retried later like any model offline.
+        let transport = if recording && code_value == "speech_offline" { "offline" } else { code_value };
         let route_wait = crate::retry::waiting_reason(transport);
         if let Some(reason) = route_wait {
             let _ = s.workflow_route_failed(&r["provider"], reason, r["retry_probe"] == true);
