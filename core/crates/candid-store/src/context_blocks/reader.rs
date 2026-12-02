@@ -34,9 +34,9 @@ impl TimelineStore {
             return Ok(json!({}));
         }
         let now = self.clock.now_ms();
-        // Every sealed block is read once. Desktop-only blocks joined when window segments stopped being
-        // summarised one by one; like the screen pipeline, their automatic reading starts where the user opted in,
-        // and older ones stay rule drafts. Cross-source blocks are read as before.
+        // Every sealed block is read once. Like the screen pipeline, automatic model reading starts where the user
+        // opted in: switching organization on must not send the whole history through the model. An older block
+        // can still take an existing segment summary (no model call); otherwise it stays a rule draft.
         let since = self.automation_get("screen.automatic-since/1")?.as_i64().unwrap_or(now);
         // A block whose screenshots are still being read will gain messages and be cut again: reading it now
         // would spend a second model call on the same time.
@@ -46,32 +46,36 @@ impl TimelineStore {
             WHERE j.kind='screen.excerpt' AND j.state IN ('queued','running')
               AND e.start_ms>=b.start_ms AND e.start_ms<b.end_ms)
           AND (b.end_ms>={since}
-            OR NOT EXISTS(SELECT 1 FROM block_evidence be JOIN events e USING(event_id) JOIN sources s USING(source_id)
-              WHERE be.block_id=b.block_id AND be.rev=b.current_rev AND s.kind='mac.desktop')
-            OR (SELECT COUNT(DISTINCT e.source_id) FROM block_evidence be JOIN events e USING(event_id)
-              WHERE be.block_id=b.block_id AND be.rev=b.current_rev)>1)");
+            OR EXISTS(SELECT 1 FROM episodes ep WHERE ep.producer='screen-summary/1' AND ep.status IN ('draft','confirmed')
+              AND ep.summary IS NOT NULL AND ep.start_ms>=b.start_ms AND ep.end_ms<=b.end_ms))");
         let version = self.block_read_config_key()?;
         let rows=self.db.query(&format!(
-          "SELECT b.block_id, r.input_key FROM blocks b JOIN block_revisions r ON r.block_id=b.block_id AND r.rev=b.current_rev
+          "SELECT b.block_id, r.input_key, b.end_ms FROM blocks b JOIN block_revisions r ON r.block_id=b.block_id AND r.rev=b.current_rev
             WHERE {unowned} AND b.end_ms<=? AND NOT EXISTS(SELECT 1 FROM jobs j WHERE j.kind=? AND j.input_ref=b.block_id AND j.config_version=r.input_key||':'||? AND NOT (j.state='cancelled' AND COALESCE(j.error_code,'')='feature_disabled'))
             ORDER BY b.day_ms DESC,b.start_ms LIMIT 64"),
-          &[int(now-QUIET_MS),text(JOB_KIND),text(&version)],|r|(r.text(0),r.text(1)))?;
-        for (id, key) in &rows {
+          &[int(now-QUIET_MS),text(JOB_KIND),text(&version)],|r|(r.text(0),r.text(1),r.int(2)))?;
+        let mut changed = false;
+        for (id, key, end) in &rows {
             if let Some(block) = self.context_current(id)? {
                 if self.project_legacy_reading(&block)? {
+                    changed = true;
                     continue;
                 }
+            }
+            if *end < since {
+                continue;
             }
             let job=self.job_command(&json!({"action":"enqueue","kind":JOB_KIND,"feature":FEATURE,"input_ref":id,"config_version":format!("{key}:{version}")}))?;
             if job["state"] == "cancelled" && job["error_code"] == "feature_disabled" {
                 self.job_command(&json!({"action":"restart","id":job["id"]}))?;
             }
+            changed = true;
         }
         let next_due=self.db.first(&format!(
           "SELECT MIN(b.end_ms)+{QUIET_MS} FROM blocks b JOIN block_revisions r ON r.block_id=b.block_id AND r.rev=b.current_rev
             WHERE {unowned} AND b.end_ms>?"),
           &[int(now-QUIET_MS)],|r|r.opt_int(0))?.flatten();
-        Ok(json!({"changed":!rows.is_empty(),"next_due_ms":next_due}))
+        Ok(json!({"changed":changed,"next_due_ms":next_due}))
     }
 
     fn block_read_config_key(&self) -> Result<String> {
@@ -386,8 +390,9 @@ impl TimelineStore {
             let job=&request["job"];
             let block=self.context_job_block(job)?;
             let slots=serde_json::from_value::<BTreeMap<String,usize>>(request["slots"].clone())?;
-            let raw:Value=serde_json::from_str(output.as_str().ok_or_else(||denied("invalid_output"))?)
-                .map_err(|_|denied("invalid_output"))?;
+            // Same reading as the other steps: a fenced or wrapped JSON object is accepted (local models add them).
+            let raw:Value=crate::screen_excerpt::parse_json_output(output.as_str().ok_or_else(||denied("invalid_output"))?)
+                .ok_or_else(||denied("invalid_output"))?;
             let reading=resolve_reading(raw,&block.draft,&slots)?;
             let day=block.draft.time.start_ms-block.draft.time.start_ms.rem_euclid(DAY_MS);
             let rev=self.append_context_revision(day,&block.draft,Some(&reading),job["config_version"].as_str())?;
