@@ -58,6 +58,14 @@ struct MediaWorkspaceView: View {
         .task(id: store.records.first?.id) {
             if store.selectedID == nil, store.selectedRecordingID == nil, store.draft == nil, let newest = store.records.max(by: { $0.displayedDate < $1.displayedDate }) { store.selectedID = newest.id }
         }
+        // QA only: `media audio` / `media image` selects the newest record of that kind for a detail screenshot.
+        .onReceive(NotificationCenter.default.publisher(for: QASnapshot.command)) { note in
+            guard QASnapshot.isActive, let line = note.object as? String, line == "media audio" || line == "media image" else { return }
+            let kind: MediaLibraryRecord.Kind = line == "media audio" ? .audio : .image
+            if let newest = store.records.filter({ $0.kind == kind }).max(by: { $0.displayedDate < $1.displayedDate }) {
+                store.selectedRecordingID = nil; store.selectedID = newest.id
+            }
+        }
         .mediaFileImporter(isPresented: $importing, store: store)
         .dropDestination(for: URL.self) { urls, _ in
             guard store.canCapture, urls.count == 1, let file = urls.first, file.isFileURL else { return false }
