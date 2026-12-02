@@ -20,6 +20,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+mod day_shots;
+pub use day_shots::{AppDayShotsRequest, AppDayShotsResponse};
+
 /// Event kinds the desktop timeline is drawn from (the ledger's record kinds).
 const DESKTOP_KINDS: &[&str] = &["app.focus", "window.focus", "screen.text", "screen.shot", "marker", "system.state", "coverage.gap"];
 /// Rows read before the requested window so an activity that began a little earlier keeps its start.
@@ -455,7 +458,7 @@ impl TimelineStore {
     }
 
     /// Text per event: `body` and `selection`, paragraphs joined by a blank line.
-    fn texts_for(&self, ids: &[&str]) -> Result<HashMap<String, (String, String)>> {
+    pub(crate) fn texts_for(&self, ids: &[&str]) -> Result<HashMap<String, (String, String)>> {
         let mut out: HashMap<String, (String, String)> = HashMap::new();
         for chunk in ids.chunks(400) {
             let rows = self.db.query(
@@ -877,7 +880,7 @@ impl TimelineStore {
         })
     }
 
-    fn recognition_rows(&self, extra: &str, params: Vec<P>) -> Result<Vec<AppRecognition>> {
+    pub(crate) fn recognition_rows(&self, extra: &str, params: Vec<P>) -> Result<Vec<AppRecognition>> {
         let rows = self.db.query(
             &format!(
                 "SELECT e.event_id,e.source_key,e.payload_json,
@@ -906,7 +909,7 @@ impl TimelineStore {
             .collect())
     }
 
-    fn screenshot_event(&self, record_id: &str) -> Result<Option<(String, Option<String>)>> {
+    pub(crate) fn screenshot_event(&self, record_id: &str) -> Result<Option<(String, Option<String>)>> {
         let sources = self.desktop_sources()?;
         if sources.is_empty() {
             return Ok(None);

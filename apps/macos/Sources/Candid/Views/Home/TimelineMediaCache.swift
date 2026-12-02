@@ -70,6 +70,12 @@ final class TimelineMediaCache {
 
     private let resolve: @MainActor ([String]) async -> [String: URL]
     private let listShots: @MainActor (String) async -> [DesktopRecord]
+    /// A whole day's screenshot lists in one read (activity ID → screenshots); nil when not available.
+    private let dayShots: (@MainActor (Date) async -> [String: [DesktopRecord]]?)?
+    /// Day start → that day's lists, for activities that no longer grow. At most a few days are kept.
+    private var dayLists: [Date: [String: [DesktopRecord]]] = [:]
+    /// Spans waiting for their day's read, by day start.
+    private var dayWaiting: [Date: [(key: String, span: TimelineSpan)]] = [:]
     private let media: MediaWorkspaceStore?
     private let previewDirectory = FileManager.default.temporaryDirectory
         .appendingPathComponent("candid-timeline-preview-" + UUID().uuidString, isDirectory: true)
@@ -77,14 +83,16 @@ final class TimelineMediaCache {
     convenience init(session: DesktopSession, media: MediaWorkspaceStore? = nil) {
         self.init(resolve: { [weak session] hashes in await session?.store?.imageURLs(hashes: hashes) ?? [:] },
                   screenshots: { [weak session] id in await session?.screenshotRecords(forEventID: id) ?? [] },
+                  dayShots: { [weak session] day in await session?.dayScreenshots(day) },
                   media: media)
     }
 
     /// `resolve` maps screenshot hashes to files in one call; `screenshots` lists an activity's screenshots.
     init(resolve: @escaping @MainActor ([String]) async -> [String: URL],
          screenshots: @escaping @MainActor (String) async -> [DesktopRecord] = { _ in [] },
+         dayShots: (@MainActor (Date) async -> [String: [DesktopRecord]]?)? = nil,
          media: MediaWorkspaceStore? = nil) {
-        self.resolve = resolve; self.listShots = screenshots; self.media = media
+        self.resolve = resolve; self.listShots = screenshots; self.dayShots = dayShots; self.media = media
     }
 
     // MARK: Media library
@@ -122,19 +130,51 @@ final class TimelineMediaCache {
         guard span.hasScreenshot else { return }
         let key = Self.key(span), slot = list(key)
         guard slot.records == nil, inflight.insert("s:" + key).inserted else { return }
-        Task {
-            let records = await listShots(span.id).filter { $0.imageHash != nil }
-            inflight.remove("s:" + key)
-            prefetchPaths(records)
-            slot.records = records
-            listOrder.removeAll { $0 == key }; listOrder.append(key)
-            while listOrder.count > 160 {
-                let dropped = listOrder.removeFirst()
-                lists[dropped]?.records = nil; lists[dropped] = nil
+        // An activity that stopped growing reads its list from the day's single read (one call fills every film cell
+        // of the day); a live one, still taking screenshots, reads its own.
+        if dayShots != nil, span.end < Date().addingTimeInterval(-Self.settledAfter) {
+            let day = Calendar.current.startOfDay(for: span.start)
+            if let lists = dayLists[day], let records = lists[span.id] { finish(key, records); return }
+            if dayLists[day] == nil {
+                let first = dayWaiting[day] == nil
+                dayWaiting[day, default: []].append((key, span))
+                if first { Task { await readDay(day) } }
+                return
             }
-            // Empty lists nobody waits for (spans without screenshots, superseded live keys) are dropped in bulk.
-            if lists.count > 2000 { lists = lists.filter { $0.value.records != nil || inflight.contains("s:" + $0.key) } }
         }
+        Task { finish(key, await listShots(span.id)) }
+    }
+
+    /// After this long without new screenshots an activity counts as finished, so the day's read covers it.
+    static let settledAfter: TimeInterval = 180
+
+    private func readDay(_ day: Date) async {
+        let read = await dayShots?(day)
+        let waiting = dayWaiting.removeValue(forKey: day) ?? []
+        guard let read else {
+            for item in waiting { let span = item.span; Task { finish(item.key, await listShots(span.id)) } }
+            return
+        }
+        dayLists[day] = read
+        if dayLists.count > 3, let oldest = dayLists.keys.min() { dayLists[oldest] = nil }
+        for item in waiting {
+            if let records = read[item.span.id] { finish(item.key, records) }
+            else { let span = item.span; Task { finish(item.key, await listShots(span.id)) } }
+        }
+    }
+
+    private func finish(_ key: String, _ all: [DesktopRecord]) {
+        let records = all.filter { $0.imageHash != nil }
+        inflight.remove("s:" + key)
+        prefetchPaths(records)
+        list(key).records = records
+        listOrder.removeAll { $0 == key }; listOrder.append(key)
+        while listOrder.count > 160 {
+            let dropped = listOrder.removeFirst()
+            lists[dropped]?.records = nil; lists[dropped] = nil
+        }
+        // Empty lists nobody waits for (spans without screenshots, superseded live keys) are dropped in bulk.
+        if lists.count > 2000 { lists = lists.filter { $0.value.records != nil || inflight.contains("s:" + $0.key) } }
     }
 
     /// Resolves the files of a whole list in one call, so the images that follow skip the lookup.
@@ -316,6 +356,6 @@ final class TimelineMediaCache {
         for slot in slots.values { slot.thumb = nil; slot.full = nil }
         for list in lists.values { list.records = nil }
         listOrder.removeAll(); lastBySpan.removeAll(); thumbOrder.removeAll(); fullOrder.removeAll()
-        thumbPixels.removeAll(); fullPixels.removeAll(); fullWanted.removeAll(); paths.removeAll()
+        thumbPixels.removeAll(); fullPixels.removeAll(); fullWanted.removeAll(); paths.removeAll(); dayLists.removeAll()
     }
 }

@@ -4,7 +4,7 @@
 
 **目标**：Windows 版能装、能用：托盘常驻，管住核心进程，采集前台应用、截图、窗口文字和录音，界面能看时间线、回看和设置。核心与 Mac 版共用，平台端只做界面和系统接入。
 **不做**：Windows 上的本机语音推理（见 [Windows 本机语音 v1](windows-voice-v1.md)）；手机；不带界面的服务器版；系统「邮件」App、MailKit、小组件在 Windows 上的对应物；微软应用商店上架。
-**完成后**：结论并入[架构总图](../architecture.md#platforms)、[查询接口](../specs/query.md#local-channel)、[连接器与入库协议](../specs/connectors.md)、[数据位置与迁移](../data-migration.md)和[契约清单](../contracts/README.md)；新增 `apps/windows/README.md`；本文件删除。
+**完成后**：结论并入[架构总图](../architecture.md#platforms)、[查询接口](../specs/local-channel.md#local-channel)、[连接器与入库协议](../specs/connectors.md)、[数据位置与迁移](../data-migration.md)和[契约清单](../contracts/README.md)；新增 `apps/windows/README.md`；本文件删除。
 
 依据：[ADR-024](../decisions/024-rust-core.md)（Rust 核心加各平台原生壳）、[架构总图的欠账](../architecture.md#debts)、[Voxt、VoxtMini 与 opencode 调研](../research/voice-and-platform-survey.md)；2026-12-02 主人定 Windows 界面优先考虑 Flutter，Avalonia 作为对照（[决定流水](../decisions/log.md)）。
 
@@ -109,7 +109,7 @@ App 的 `preferences.json`（`DesktopCore/DesktopModels.swift` 的 `DesktopPrefe
 
 ### A6. 本地通道与入库协议的契约
 
-- 本地通道的接口清单现在是手写的，在[查询接口的附录](../specs/query.md#local-channel)里，增减接口不会让任何测试失败。
+- 本地通道的接口清单现在是手写的，在[查询接口的附录](../specs/local-channel.md#local-channel)里，增减接口不会让任何测试失败。
 - 做法照 Voxt 的协议样例：每个接口一组 JSON 样例文件（请求、正常回复、错误），放在 `core/fixtures/` 下。核心的测试检查这些样例和实际行为一致，Swift 和 Windows 端客户端的测试解码同一批样例。
 - 入库协议（`IngestBatch`）的字段同样补上快照。
 - 补齐后更新[契约清单](../contracts/README.md)的缺口。

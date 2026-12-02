@@ -60,22 +60,6 @@ enum EpisodeMoments {
         return read.isEmpty ? moments : read
     }
 
-    /// What each moment added over the one before it, by moment ID; moments where nothing could be found are absent.
-    /// Each moment's text is split once; run it off the main actor, since window texts can be long.
-    static func changes(_ moments: [EpisodeMoment]) -> [String: String] {
-        var out: [String: String] = [:]
-        var previous: EpisodeChange.Lines?
-        for moment in moments {
-            let current = moment.text.map(EpisodeChange.Lines.init)
-            if let previous, let current {
-                let ignore = Set([moment.record?.windowTitle, moment.record?.appName].compactMap { $0 })
-                if let change = EpisodeChange.added(previous: previous, current: current, ignoring: ignore) { out[moment.id] = change }
-            }
-            previous = current
-        }
-        return out
-    }
-
     /// Consecutive moments in the same app and window, as the list shows them.
     static func groups(_ moments: [EpisodeMoment]) -> [EpisodeMomentGroup] {
         var groups: [EpisodeMomentGroup] = []
@@ -115,64 +99,6 @@ struct EpisodeMomentGroup: Identifiable, Equatable {
     var id: String { moments[0].id }
     var first: EpisodeMoment { moments[0] }
     var last: EpisodeMoment { moments[moments.count - 1] }
-}
-
-/// "What this screenshot added over the last one", from the text both read (accessibility text, or OCR when that is
-/// what the record carries). No model: the first new line that means something, with ever-changing noise (clocks,
-/// timers, counters, dates) left out, cut to about 12 characters. Nothing found means nothing is written.
-enum EpisodeChange {
-    static let limit = 12
-
-    /// One text split into lines, with the sets a comparison needs, built once.
-    struct Lines: Sendable {
-        let lines: [String]
-        let seen: Set<String>
-        let shapes: Set<String>
-        init(_ text: String) {
-            lines = EpisodeChange.lines(text); seen = Set(lines); shapes = Set(lines.map(EpisodeChange.shape))
-        }
-    }
-
-    static func added(previous: String?, current: String?, ignoring: Set<String> = []) -> String? {
-        guard let previous, let current else { return nil }
-        return added(previous: Lines(previous), current: Lines(current), ignoring: ignoring)
-    }
-
-    static func added(previous: Lines, current: Lines, ignoring: Set<String> = []) -> String? {
-        let ignored = Set(ignoring.map(normalized))
-        for line in current.lines where !previous.seen.contains(line) && !previous.shapes.contains(shape(line)) && !ignored.contains(line) && meaningful(line) {
-            return clip(line)
-        }
-        return nil
-    }
-
-    static func lines(_ text: String) -> [String] {
-        text.split(whereSeparator: \.isNewline).map { normalized(String($0)) }.filter { !$0.isEmpty }
-    }
-
-    private static func normalized(_ line: String) -> String {
-        line.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-    }
-
-    /// Digits folded, so a ticking clock or counter reads as the line it was.
-    static func shape(_ line: String) -> String { String(line.map { $0.isNumber ? "#" : $0 }) }
-
-    /// Enough words to say something, not mostly digits, and not a time, date or duration on its own.
-    static func meaningful(_ line: String) -> Bool {
-        let letters = line.filter(\.isLetter)
-        let weight = letters.reduce(0) { $0 + ($1.unicodeScalars.first.map { $0.value >= 0x2E80 } == true ? 2 : 1) }
-        guard weight >= 4 else { return false }
-        let digits = line.filter(\.isNumber).count
-        guard digits * 2 < line.count else { return false }
-        let short = line.count <= 20
-        if short, line.range(of: #"\d{1,2}[:：]\d{2}"#, options: .regularExpression) != nil { return false }
-        if short, line.range(of: #"\d+\s*(年|月|日|号|时|分|秒|小时|分钟|周|天)"#, options: .regularExpression) != nil { return false }
-        if short, line.range(of: #"(?i)\b\d+\s*(am|pm|sec|min|mins|hr|hrs|h|m|s)\b"#, options: .regularExpression) != nil { return false }
-        if short, line.range(of: #"^(星期|周|礼拜)[一二三四五六日天]"#, options: .regularExpression) != nil { return false }
-        return true
-    }
-
-    static func clip(_ line: String) -> String { line.count <= limit ? line : String(line.prefix(limit)) + "…" }
 }
 
 /// Opened episode. Left: what it looked like, and the moments it went
@@ -237,7 +163,7 @@ struct EpisodeDetailView: View {
                 .padding(.horizontal, 14).padding(.vertical, 12)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Surface.wash.color)
-                TimelineSegmentSidebar(segment: segment, screenshots: moments.filter { $0.screenshot != nil }.count,
+                TimelineSegmentSidebar(segment: segment,
                                        prompts: prompts, recordings: recordings, onOpen: onOpen)
                     .frame(width: 300)
                     .overlay(alignment: .leading) { HairlineDivider().frame(width: Surface.hairlineWidth).frame(maxHeight: .infinity) }
@@ -264,7 +190,6 @@ struct EpisodeDetailView: View {
         let apps = segment.apps
         var facts = [apps.prefix(3).map(\.name).joined(separator: L("、")),
                      "\(segment.start.clockText) – \(segment.end.clockText)", segment.duration.spokenDuration]
-        if !episode.interruptions.isEmpty { facts.append(L("中途切走 %@ 次", episode.interruptions.count)) }
         return HStack(spacing: 10) {
             HStack(spacing: 3) {
                 ForEach(apps.prefix(3).map(\.bundleID), id: \.self) { bundle in
@@ -570,10 +495,16 @@ struct EpisodeDetailView: View {
         let visible = EpisodeMoments.visible(all)
         moments = visible
         follow(playhead); prefetchNeighbours()
-        // The change lines fill in a moment later; the screenshot does not wait for them.
+        // The change lines fill in a moment later; the screenshot does not wait for them. The core compares the
+        // screenshots' OCR text (`app_frame_changes`); the window titles and app names are not news on their own.
         let ids = visible.map(\.id)
+        let shots = visible.compactMap { moment in moment.screenshot.map { (moment: moment.id, shot: $0.id) } }
+        let ignore = Array(Set(visible.compactMap(\.record).flatMap { [$0.windowTitle, $0.appName] }.filter { !$0.isEmpty }))
+        let session = self.session
         Task {
-            let computed = await Task.detached(priority: .utility) { EpisodeMoments.changes(visible) }.value
+            let byShot = await session.frameChanges(screenshotIDs: shots.map(\.shot), ignore: ignore)
+            var computed: [String: String] = [:]
+            for pair in shots { if let line = byShot[pair.shot] { computed[pair.moment] = line } }
             if moments.map(\.id) == ids { changes = computed }
         }
     }

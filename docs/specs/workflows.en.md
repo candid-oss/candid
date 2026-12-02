@@ -136,7 +136,7 @@ The switch is stored as `workflows.organization/1` in `store_meta`. Libraries wi
 
 Explicitly requested workflows and skills keep their existing power, source, model authorization and budget checks. A regular manual enqueue still follows the selected background pace. Run Now keeps its existing user-requested power behavior. A fixed-workflow call already sent can settle, and the core rechecks the switch before the next call. Existing skill runs already claimed can finish.
 
-The app reads and writes the setting through the [local channel](query.en.md#local-organization). New core organization entry points use `TimelineStore::organization_allows(user_requested)` to check it.
+The app reads and writes the setting through the [local channel](local-channel.en.md#local-organization). New core organization entry points use `TimelineStore::organization_allows(user_requested)` to check it.
 
 <a id="tasks-provenance"></a>
 

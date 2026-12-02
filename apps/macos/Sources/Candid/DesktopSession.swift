@@ -1248,6 +1248,15 @@ final class DesktopSession {
     func screenshotRecords(forEventID id: String) async -> [DesktopRecord] {
         (try? await store?.activity(id: id, limit: 120))??.screenshots ?? []
     }
+    /// Every activity's screenshots on the day starting at `day`, by activity ID; nil when the read failed.
+    func dayScreenshots(_ day: Date) async -> [String: [DesktopRecord]]? {
+        guard let end = Calendar.current.date(byAdding: .day, value: 1, to: day) else { return nil }
+        return try? await store?.dayShots(from: day, to: end)
+    }
+    /// What each screenshot added over the previous one (the core compares their OCR text), by screenshot record ID.
+    func frameChanges(screenshotIDs: [String], ignore: [String]) async -> [String: String] {
+        (try? await store?.frameChanges(screenshotIDs: screenshotIDs, ignore: ignore)) ?? [:]
+    }
     func eventDetail(id: String) async -> DesktopTimelineEvent? {
         (try? await store?.activity(id: id, limit: 120)) ?? nil
     }

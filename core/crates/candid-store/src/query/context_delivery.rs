@@ -244,7 +244,7 @@ impl TimelineStore {
         Ok(out)
     }
 
-    /// The day's blocks for the timeline (docs/specs/query.md#local-channel): every block of the local date in
+    /// The day's blocks for the timeline (docs/specs/local-channel.md#local-channel): every block of the local date in
     /// one compact page when it fits (names, main lines and sentences, no references), each with the window it
     /// spent most time in and its top apps when the caller may read window text, and how far organizing has read.
     fn delivery_day_timeline(&self, client: &str, args: &Map<String, Value>, max_bytes: i64, text: bool) -> Result<Value> {

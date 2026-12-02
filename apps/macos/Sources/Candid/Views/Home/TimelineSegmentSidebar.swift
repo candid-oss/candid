@@ -3,12 +3,11 @@ import CandidLocalization
 import SwiftUI
 
 /// The right column of the detail (300 pt, docs/plans/release-recovery.md#timeline-sizes). Organized: what the
-/// segment was about (main line, three lines), what it left (outputs, what is still open, how much was recorded),
+/// segment was about (main line, three lines), what it left (outputs, what is still open),
 /// the facts (length, where it went in between) and the first AI prompts sent meanwhile. Not organized: the windows
 /// it spent time in, in place of the main line, so the column is never empty.
 struct TimelineSegmentSidebar: View {
     let segment: TimelineSegment
-    let screenshots: Int
     let prompts: [TimelinePromptMark]
     let recordings: [TimelineEpisode]
     let onOpen: (TimelineTarget) -> Void
@@ -25,7 +24,9 @@ struct TimelineSegmentSidebar: View {
                         Text(block.main ?? "").typography(.body).lineSpacing(2).lineLimit(3)
                             .textSelection(.enabled).help(block.main ?? "")
                     }
-                    section(L("留下了什么")) { left(block) }
+                    if !block.outputs.isEmpty || !block.pending.isEmpty || !block.steps.isEmpty {
+                        section(L("留下了什么")) { left(block) }
+                    }
                 } else {
                     section(L("这段的窗口")) {
                         VStack(spacing: 0) {
@@ -70,7 +71,8 @@ struct TimelineSegmentSidebar: View {
         .scrollIndicators(.never)
     }
 
-    /// Outputs and open ends in the block's own words, then how much the segment recorded.
+    /// Outputs and open ends in the block's own words; without either, its first steps. Counts of screenshots or
+    /// prompts are not outputs and are not listed.
     @ViewBuilder private func left(_ block: ContextTimelineBlock) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             ForEach(Array(block.outputs.prefix(3).enumerated()), id: \.offset) { _, output in
@@ -82,22 +84,13 @@ struct TimelineSegmentSidebar: View {
             if block.outputs.isEmpty && block.pending.isEmpty {
                 ForEach(Array(block.steps.prefix(2).enumerated()), id: \.offset) { _, step in bullet(step) }
             }
-            if !recorded.isEmpty { bullet(recorded, quiet: true) }
         }
     }
 
-    private var recorded: String {
-        // Screenshots still loading count as none, not 「0 张截图」.
-        var parts = screenshots == 0 ? [] : [screenshots == 1 ? L("1 张截图") : L("%@ 张截图", screenshots)]
-        if !alongside.isEmpty { parts.append(L("%@ 条 AI 对话", alongside.count)) }
-        if !recordings.isEmpty { parts.append(recordings.count == 1 ? L("1 段录音") : L("%@ 段录音", recordings.count)) }
-        return parts.joined(separator: L("、"))
-    }
-
-    private func bullet(_ text: String, quiet: Bool = false) -> some View {
+    private func bullet(_ text: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Text("•").foregroundStyle(.tertiary)
-            Text(text).foregroundStyle(quiet ? .secondary : .primary).lineLimit(2).help(text)
+            Text(text).lineLimit(2).help(text)
         }
         .typography(.secondary)
     }

@@ -238,6 +238,26 @@ import CandidClient
         try await channel().freeScreenshotSpace(targetBytes: max(0, targetBytes))
     }
 
+    /// Every activity's screenshots in `[start, end)` in one read (`app_day_shots`), keyed by the activity's anchor ID as
+    /// `activities` returns it, without what was read on screen. The film cells of a day fill from this.
+    func dayShots(from start: Date, to end: Date) async throws -> [String: [DesktopRecord]] {
+        struct Answer: Decodable { var activities: [String: [AppRecord]] }
+        let answer: Answer = try await channel().app("app_day_shots", ["start_ms": .int(DesktopEventMapping.milliseconds(start)),
+                                                                        "end_ms": .int(DesktopEventMapping.milliseconds(end))])
+        answer.activities.values.forEach { $0.forEach(remember) }
+        return answer.activities.mapValues { $0.map(DesktopEventMapping.record) }
+    }
+
+    /// What each screenshot added over the one before it, from their OCR text (`app_frame_changes`; no model), by
+    /// screenshot record ID. Screenshots with nothing found are absent.
+    func frameChanges(screenshotIDs: [String], ignore: [String]) async throws -> [String: String] {
+        struct Answer: Decodable { var changes: [String: String] }
+        guard !screenshotIDs.isEmpty else { return [:] }
+        let answer: Answer = try await channel().app("app_frame_changes", ["screenshot_ids": .array(screenshotIDs.prefix(400).map { .string($0) }),
+                                                                            "ignore": .array(ignore.map { .string($0) })])
+        return answer.changes
+    }
+
     /// One activity with a page of observations (`before`/`after`/`around` an observation, or the newest page).
     func activity(id: String, before: String? = nil, after: String? = nil, around: String? = nil, limit: Int = 120) async throws -> DesktopTimelineEvent? {
         var arguments: [String: CoreJSON] = ["id": .string(id), "limit": .int(Int64(limit))]

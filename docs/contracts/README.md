@@ -27,7 +27,7 @@
 | 2 | MCP 查询的输出字段 | 外部 agent、技能 | [查询接口](../specs/query.md) | 全流程测试的 `core/fixtures/lifecycle/snapshots/mcp/` | 已守护，全流程抽样 8 个查询；跨来源块、v17 记忆读写及确切出处由 `candid-service/tests/day_blocks_contract.rs` 验证 |
 | 3 | `candid` 命令行 | 脚本、外部 agent | [查询接口](../specs/query.md#access)、[core/README](../../core/README.md) | `core/crates/candid-cli/tests/contract.rs`；快照 `core/fixtures/contract/candid-tools.txt` | 已守护 |
 | 4 | 入库协议（`IngestBatch`） | Mac 采集、各连接器；以后的 Windows 与手机端 | [连接器与入库协议](../specs/connectors.md#ingest-connectors) | `core/crates/candid-store/tests/ingest.rs`、`merge.rs` | 部分：行为有测试，协议的字段没有快照 |
-| 5 | 本地通道（`/local/…`，约 35 条路径） | Mac App；以后的其他平台端 | [查询接口的本地通道附录](../specs/query.md#local-channel) | `core/crates/candid-service/tests/local.rs`；Swift 的 `CandidClientTests`；项目文件夹由 `candid-service/tests/lifecycle.rs` 覆盖，AI 对话另有共用响应样例与 `candid-service/tests/ai_conversations.rs` | 缺口：没有接口清单快照；测试已核对 `/local/context` 的链路账、跨来源块、v17 记忆读写和授权；Rust 与 Swift 共用请求和响应夹具 |
+| 5 | 本地通道（`/local/…`，约 35 条路径） | Mac App；以后的其他平台端 | [查询接口的本地通道附录](../specs/local-channel.md#local-channel) | `core/crates/candid-service/tests/local.rs`；Swift 的 `CandidClientTests`；项目文件夹由 `candid-service/tests/lifecycle.rs` 覆盖，AI 对话另有共用响应样例与 `candid-service/tests/ai_conversations.rs` | 缺口：没有接口清单快照；测试已核对 `/local/context` 的链路账、跨来源块、v17 记忆读写和授权；Rust 与 Swift 共用请求和响应夹具 |
 | 6 | 表结构与升级（当前版本 17） | 用户已有的库 | [存储](../specs/storage.md)、[数据模型](../specs/data-model.md#migration) | `candid-store/tests/schema_upgrade.rs`、`migration.rs`；`core/fixtures/schema-v*.sql` | 已守护 |
 | 7 | 模型调用的输入 | 质量、成本 | [模型调用](../specs/models.md#call-list)；提示词在 `core/prompts/` | 全流程测试的 `snapshots/model-calls/` | 已守护 |
 | 8 | 备份与恢复 | 用户换机器 | [数据位置与迁移](../data-migration.md) | `core/crates/candid-cli/tests/migrate.rs`：往返一致、不带走密钥、恢复前先全部校验，记忆文件与 SQLite 同代 | 已守护 |
@@ -87,7 +87,7 @@ UPDATE_SNAPSHOTS=1 cargo test -p candid-cli --test contract
 
 ### 5.2 本地通道没有接口清单快照
 
-App 和核心之间的全部往来走本地通道，这也是 Windows 端要照着对接的东西。接口清单已经整理进[查询接口的附录](../specs/query.md#local-channel)，但它是手写的：增减一个接口不会让任何测试失败。
+App 和核心之间的全部往来走本地通道，这也是 Windows 端要照着对接的东西。接口清单已经整理进[查询接口的附录](../specs/local-channel.md#local-channel)，但它是手写的：增减一个接口不会让任何测试失败。
 
 做第二个平台之前必须补上：让核心导出接口清单，存成快照，由测试比对。
 
