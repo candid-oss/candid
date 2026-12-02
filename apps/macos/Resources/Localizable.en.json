@@ -1669,6 +1669,7 @@
  "背景持续重绘，会多耗一些电。": "The background keeps redrawing and uses a bit more power.",
  "背景换色": "Background color changes",
  "腾讯会议 - ": "Tencent Meeting - ",
+ "腾讯会议": "Tencent Meeting",
  "自动": "Automatic",
  "自动与固定流程": "Automatic and fixed pipelines",
  "自动分析会把符合范围的截图交给配置的模型。": "Automatic analysis sends screenshots within scope to the configured model.",

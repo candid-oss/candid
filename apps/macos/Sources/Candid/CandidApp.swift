@@ -242,6 +242,17 @@ private struct DesktopRootView: View {
         QASnapshot.write(view: host.view, to: url)
     }
 
+    /// QA only: the call-recording prompt, rendered off screen like `snapshot(to:)`.
+    func callPromptSnapshot(to url: URL) {
+        let host = NSHostingController(rootView: CallRecordingPrompt(appName: L("腾讯会议"), media: media, start: {}, dismiss: {}))
+        let size = host.view.fittingSize
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentViewController = host
+        QASnapshot.write(view: host.view, to: url)
+    }
+
     private func updateLabel() {
         withObservationTracking {
             let alerting = !StatusAlerts.current(session: session, media: media).isEmpty || !HealthMonitor.shared.problems.isEmpty
