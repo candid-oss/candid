@@ -134,7 +134,7 @@ Pi 的模型网关 `POST /local/pi/model` 不占这两条通道：按「运行�
 | 帮我写（`/local/compose`） | `agent_chat` | 快捷键 | 当前应用、选中文字、近期对话文字；无图像（计划中的「当前帧摘录」未实现） | 一段草稿文字 | 不计功能上限 | 交互 |
 | Pi 对话、手动技能 | `agent_chat` | 用户、日回顾钩子 | 对话与工具结果 | 对话回答 | 每次运行冻结，见 7.2 | 交互 |
 | 截图摘录（`screen-excerpt`，`screen.excerpt`） | `vision` | 截图出现新内容 | 截图（缩放为 WebP）加窗口、网址、OCR 参考；聊天类截图最多 3 帧合并 | JSON：类型、标题、消息、摘录；上限 4096 token | 300 | P1 后台 |
-| 条目抽取（`item-extract`，`items.extract`） | `summary` | 聊天对话空闲 10 分钟；录音结束；重点邮件（未验证） | 新消息（每次最多 40 条，上文 20 条，未结条目最多 15 条，每条截 500 字符） | JSON，上限 2048 token，坏 JSON 重试一次 | 150 | P1 后台 |
+| 条目抽取（`item-extract`，`items.extract`） | `summary` | 聊天对话空闲 10 分钟；录音结束；非群发且存有正文的邮件 | 新消息（每次最多 40 条，上文 20 条，未结条目最多 15 条，每条截 500 字符） | JSON，上限 2048 token，坏 JSON 重试一次 | 150 | P1 后台 |
 | 录音转写（`transcribe`，`speech.recording`） | 语音设置：内置模型或外部转写服务（见[语音](speech.md)） | 录音结束后 | 带说话人按 10 分钟窗口（重叠 1 分钟），只出文字按模型分块；每窗一次调用并存检查点 | 带时间戳的转写与说话人，由核心校验来源哈希与生产者 | 100 | P2 后台 |
 | 录音标题、摘要、决定与待办、标签、日回顾（`title`、`summary`、`decisions`、`tags`、`daily`，`workflow.*`） | 见第 3 节 | 标题：转写完成后自动；摘要：录音结束后（设置里开）；其余手动 | 转写文字（超过 32000 字节拒绝） | 一段草稿，进派生层 | 各 100 | P2 后台 |
 | 截图文字整理（`screenshot`，`workflow.screenshot`） | `vision` | 手动 | 一张图片（超过 16 MiB 拒绝） | Markdown 草稿 | 100 | P2 后台 |
@@ -188,7 +188,7 @@ OCR → 关键帧 → 截图摘录
 
 ### 6.2 何时花电
 
-用户没在等的计算都是后台工作：只在允许花电时跑、同一份输入只跑一遍、没有事件不醒、每一笔记账（设计与实测见[功耗 v1](../plans/power-v1.md)）。
+用户没在等的计算都是后台工作：只在允许花电时跑、同一份输入只跑一遍、没有事件不醒、每一笔记账（设计与实测见[功耗 v1](../records/power-v1.md)）。
 
 - **一个开关「后台处理」**（设置的 AI 页，`store_meta` 的 `power.pace/1`）：随时（`anytime`，过热时仍等待，低电量模式下按省电）、省电（`saver`，默认：用电池时不跑本机模型，接电源后自动继续）、手动（`manual`：自动作业照常登记但一律等待，点「现在处理」才跑）。没有电量百分比、插电时长、批次，也没有每个功能各自的电源选项。
 - **电源状态平台层报、核心存**：App 在启动、每次变化（电源、热状态、低电量模式、唤醒）和重新连上核心时经 `POST /local/power` 报一次；一次报告一直有效到下一次，不靠时钟过期。从未收到报告时视为未知，未知按电池处理。时间线里的电源事件仍是证据，闸门不读。
@@ -301,7 +301,7 @@ App 通过 `POST /local/pi/start` 开始一次运行：核心解析角色对应�
 | 本地通道 `/local/models…`、`/local/compose` | `core/crates/candid-service/src/local.rs` | `candid-service/tests/workflows.rs` |
 | Pi 运行与模型网关 | `core/crates/candid-service/src/pi.rs` | `agents/pi-extension/test/e2e.mjs` |
 | 网络代理设置（系统或直连，不是模型代理） | `core/crates/candid-service/src/proxy.rs` | `candid-service/tests/proxy.rs` |
-| 技能自动运行的预算与来源 | `core/crates/candid-store/src/automation/` | 未验证 |
+| 技能自动运行的预算与来源 | `core/crates/candid-store/src/automation/` | `candid-store/tests/automation.rs` |
 | 各调用的准备与回复校验 | `candid-store` 的 `screen_excerpt.rs`、`item_extract.rs`、`people/judge.rs`、`screen_pipeline.rs`、`compose.rs` | `lifecycle.rs`（模型为回环桩，输入输出存快照） |
 | 功能目录、提示词、输出结构 | `core/workflows/catalog.json`、`prompts.json`、`outputs.schema.json`；`core/prompts/` | 快照 `core/fixtures/` |
 | 表结构 | `candid-store/src/schema.rs`、`schema_upgrade.rs` | `cargo test --workspace` |
@@ -321,18 +321,16 @@ App 通过 `POST /local/pi/start` 开始一次运行：核心解析角色对应�
 | `ai_models` 能力探测列、`fallback_json` | 未实现 | 表里有列，核心不写不读；设计约束：`fallback_json` 只能回退到同一 `destination` 或更本地的来源，`limits_json` 含每次输入输出 token 上限与每日预算（旧文，未验证） |
 | 后台调用的缓存 token 回写 | 未实现 | 列已存在 |
 | 模型统计卡片、小图与额外的能力推理测试 | 未实现 | 旧文档写明未加入 |
-| 重点邮件触发条目抽取 | 未验证 | 触发条件写在目录里，未逐项核对 |
 | 活动块概括等待该时段摘录处理完 | 未验证 | |
-| 每类调用的样例对比 | 部分实现 | `candid-lab` 与 `lifecycle` 快照可对比提示词或模型变化；旧文档设想的 `excerpt_replay` 子命令是否保留未验证 |
+| 每类调用的样例对比 | 已实现 | `candid-lab` 与 `lifecycle` 快照可对比提示词或模型变化；截图摘录与条目抽取可用示例程序 `core/crates/candid-store/examples/excerpt_replay.rs` 在副本上重放 |
 | 估算与上限以一周实测修正 | 设计中 | 按 `ai_calls` 的实际数调整 |
 | 取消与并发的旧设计：取消先持久化、再取消外部模型请求；提供方无法取消时记录仍可能计费、迟到输出不发布；网络失败不假定未计费、先核对提供方请求状态；资源并发有统一上限、采集保存优先；同内容的两次录音不合并幂等键 | 未验证 | 来自旧智能平台 v1 §4；核心已有 `interrupted_unknown_charge` 与迟到结果丢弃（第 5、6 节），其余未逐项核对 |
-| 上下文评估门槛达标前自动技能默认关闭 | 未验证 | 来自旧功能目录说明 |
 
 <a id="sources"></a>
 
 ## 10. 来源
 
-- [时间线 v1 §4.9「模型来源、角色与用量」](timeline-v1.md#ai-usage)：第 2 节、3.1（表与记账部分）。
-- [数据层 v1 计划 §4「模型调用规划」](../plans/data-layer-v1.md)：第 4 节（调用清单）、第 5 节（依赖顺序）、第 1.2 节与 6.1（调度）、6.3（预算）、6.4（失败与重试）；§4.6 验证并入第 9 节。
-- [智能平台 v1 §4「调度、成本与恢复」](agent-platform-v1.md)：第 6 节与 2.3（幂等、租约、预留与结算、取消）。
-- [智能平台 v1 §4.2「设置与管理」](agent-platform-v1.md#ai-settings)：第 7.1 节。
+- [时间线 v1 §4.9「模型来源、角色与用量」](../legacy/timeline-v1.md#ai-usage)：第 2 节、3.1（表与记账部分）。
+- [数据层 v1 计划 §4「模型调用规划」](../legacy/data-layer-v1.md)：第 4 节（调用清单）、第 5 节（依赖顺序）、第 1.2 节与 6.1（调度）、6.3（预算）、6.4（失败与重试）；§4.6 验证并入第 9 节。
+- [智能平台 v1 §4「调度、成本与恢复」](../legacy/agent-platform-v1.md)：第 6 节与 2.3（幂等、租约、预留与结算、取消）。
+- [智能平台 v1 §4.2「设置与管理」](../legacy/agent-platform-v1.md#ai-settings)：第 7.1 节。

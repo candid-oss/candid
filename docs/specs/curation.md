@@ -218,7 +218,7 @@ Mac 前台窗口采集和手动框选按进程 ID 或 bundle ID 排除 Candid �
 
 模型请求在记账事务里登记每条输入修订的调用归属。同一修订只由旧活动块或跨来源读块中的一路调用。旧产物的全部依据在新块内时，可带原引用复用旧概括；其余情况保留规则草稿，旧 `day` 继续读原有活动块。模型输出的短编号由核心换回原引用，产出须匹配已确认的动作。因果判断和新出现对象仍待接专门的校验信号。
 
-核心提供按本地日期分页的 `day_blocks` 和按块修订重验的反向出处。外部工具及界面绑定由查询入口负责（未实现）。 [块与出处交接](../plans/context-blocks-handoff.md#interfaces)
+核心提供按本地日期分页的 `day_blocks` 和按块修订重验的反向出处。外部工具及界面绑定由查询入口负责（未实现）。 [活动块查询](query.md#day-blocks)
 
 <a id="extraction"></a>
 
@@ -337,13 +337,13 @@ Mac 前台窗口采集和手动框选按进程 ID 或 bundle ID 排除 Candid �
 | 截图摘录的后续优化 | 设计中 | 只送变化区域、OCR 坐标与版面规则替代模型、无障碍优先、按窗口缓存版面 |
 | 活动块与功能目录的角色名 | 未验证 | 代码按 `episode`、`summary`、`title` 顺序找已配置的角色，功能目录里 `screen-episodes` 的角色写 `episode`；仓库规则只允许 `vision`、`summary`、`agent_chat`，见 [models.md](models.md) |
 | 评估指标（recall@10、抽取准确率、token 用量） | 未实现 | 第 12 节 |
-| 跨来源块对外入口和语义校验 | 部分实现 | 核心可取块及出处。界面与公开工具绑定、因果与新对象校验待接。见[块与出处交接](../plans/context-blocks-handoff.md#interfaces) |
+| 跨来源块对外入口和语义校验 | 部分实现 | 核心可取块及出处。界面与公开工具绑定、因果与新对象校验待接。见[活动块查询](query.md#day-blocks) |
 
 <a id="sources"></a>
 
 ## 15. 来源
 
-- [timeline-v1.md](timeline-v1.md) 的「派生层：片段、记忆与纠正」与「派生层 v5」小节（表结构、修订规则、`digests`、迁移）。
-- [agent-platform-v1.md](agent-platform-v1.md) 的「数据整理流程」开头流程表与入口打码、近似去重、降噪、分段、抽取、召回、汇总、评估集各小节。
-- [ai-v1-plan.md](../plans/ai-v1-plan.md) 的「AI 可读层」与「M2 内容抽取」两节里仍成立的规则（分三层、存储、关键帧、合并）。
-- [data-layer-v1.md](../plans/data-layer-v1.md) 的「整理层补齐的来源」一节。
+- [timeline-v1.md](../legacy/timeline-v1.md) 的「派生层：片段、记忆与纠正」与「派生层 v5」小节（表结构、修订规则、`digests`、迁移）。
+- [agent-platform-v1.md](../legacy/agent-platform-v1.md) 的「数据整理流程」开头流程表与入口打码、近似去重、降噪、分段、抽取、召回、汇总、评估集各小节。
+- [ai-v1-plan.md](../legacy/ai-v1-plan.md) 的「AI 可读层」与「M2 内容抽取」两节里仍成立的规则（分三层、存储、关键帧、合并）。
+- [data-layer-v1.md](../legacy/data-layer-v1.md) 的「整理层补齐的来源」一节。

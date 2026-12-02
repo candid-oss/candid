@@ -2,7 +2,7 @@ import CandidClient
 import CandidLocalization
 import SwiftUI
 
-/// The right column of the detail (300 pt, docs/plans/release-recovery.md#timeline-sizes). Organized: what the
+/// The right column of the detail (300 pt, docs/design/timeline.md#timeline-sizes). Organized: what the
 /// segment was about (main line, three lines), what it left (outputs, what is still open),
 /// the facts (length, where it went in between) and the first AI prompts sent meanwhile. Not organized: the windows
 /// it spent time in, in place of the main line, so the column is never empty.

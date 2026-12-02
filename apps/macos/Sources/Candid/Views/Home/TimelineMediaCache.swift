@@ -22,7 +22,7 @@ final class TimelineShotList {
 /// Bounded, on-demand screenshots for the home timeline.
 ///
 /// - Each screenshot file is decoded once, at full size, off the main actor; the thumbnail is scaled down from that
-///   in memory. Every display size draws from one of these two copies (`docs/plans/release-recovery.md#review`).
+///   in memory. Every display size draws from one of these two copies (`docs/records/release-recovery.md#review`).
 /// - File paths are asked of the core in batches: requests made in the same turn share one `app_media` call, and an
 ///   activity's whole list is resolved when the list arrives.
 /// - Nothing observable lives on the cache itself; views observe the slot of the image or list they show.

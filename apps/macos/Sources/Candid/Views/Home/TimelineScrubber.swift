@@ -914,7 +914,7 @@ enum AIGradient {
 }
 
 /// The organizing lane: each block as a rounded card on the time axis, with its name from 56 pt and one line of its
-/// main line from 110 pt (docs/plans/release-recovery.md#timeline-sizes). The block under the playhead is raised. Its
+/// main line from 110 pt (docs/design/timeline.md#timeline-sizes). The block under the playhead is raised. Its
 /// own layer, so a playhead move redraws only this lane.
 private struct BlockLaneLayer: View {
     let marks: [TimelineBlockMark]

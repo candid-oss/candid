@@ -319,4 +319,4 @@ CI 上每次推送跑：Rust 核心、语音服务（Linux，不含 MLX）、依
 
 - 原则与禁止事项：原 `AGENTS.md`、[CONTRIBUTING.md](../CONTRIBUTING.md)、[ADR-024](decisions/024-rust-core.md) 的边界规则。
 - 测试分层与快照规则：原 `AGENTS.md` 的「全流程测试与快照」。
-- 功耗原则：[功耗 v1](plans/power-v1.md)。
+- 功耗原则：[模型调用：何时花电](specs/models.md#power)。

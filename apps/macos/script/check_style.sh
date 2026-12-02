@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Pages compose DesignSystem components and tokens; raw sizes, radii and tints belong in DesignSystem/ only.
-# See docs/specs/design-system-v1.md §10. A line drawing content (not a control) may opt out with
+# See docs/legacy/design-system-v1.md §10. A line drawing content (not a control) may opt out with
 # `// style-exempt: <reason>`.
 set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

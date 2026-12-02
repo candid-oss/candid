@@ -1,4 +1,4 @@
-//! Items (docs/plans/data-layer-v1.md §2.3–2.5): what the extraction model's operations do to `items`, the rules
+//! Items (docs/legacy/data-layer-v1.md §2.3–2.5): what the extraction model's operations do to `items`, the rules
 //! around them, and how items are read. No model is called here.
 //!
 //! * **Time** is resolved against the sending time of the message an operation rests on. A time more than a day

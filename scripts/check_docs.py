@@ -3,8 +3,8 @@
 
 1. Every relative link in a Markdown file points at a file that exists, and its #anchor exists there.
 2. Specs and decision records exist in both languages (X.md and X.en.md).
-3. Every spec, decision and research note is listed in the README.md of its directory.
-4. Every spec has a status line and stays under the length limit.
+3. Every document in an indexed directory is listed in the README.md of its directory.
+4. Specs, plans, designs, research notes, records and the feedback list open with a status line; specs stay under the length limit.
 
 Standard library only. Run from anywhere: python3 scripts/check_docs.py
 """
@@ -22,7 +22,10 @@ BILINGUAL_DIRS = ["docs/specs", "docs/decisions"]
 # Chinese only, never paired.
 SINGLE_LANGUAGE = {"README.md", "log.md"}
 # Every document must be listed in the README.md of its own directory.
-INDEXED_DIRS = ["docs/specs", "docs/decisions", "docs/research"]
+INDEXED_DIRS = ["docs/specs", "docs/decisions", "docs/research", "docs/design", "docs/records", "docs/legacy"]
+# docs/standard.md 4: these documents open with a one-line status ("**状态**：" or "**Status**:").
+STATUS_DIRS = ["docs/specs", "docs/plans", "docs/design", "docs/research", "docs/records", "docs/legacy"]
+STATUS_FILES = ["docs/feedback.md"]
 # docs/standard.md 5.3: a spec covers one topic and stays readable in one sitting.
 SPEC_LIMIT = {"zh": 20000, "en": 48000}
 LINK = re.compile(r"\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
@@ -128,12 +131,26 @@ def spec_shape() -> list[str]:
             continue
         text = path.read_text(encoding="utf-8")
         english = path.name.endswith(".en.md")
-        marker = "**Status**" if english else "**状态**"
-        if not any(line.startswith(marker) for line in text.splitlines()[:12]):
-            problems.append(f"{path.relative_to(ROOT)}: no {marker} line in the first 12 lines")
         limit = SPEC_LIMIT["en" if english else "zh"]
         if len(text) > limit:
             problems.append(f"{path.relative_to(ROOT)}: {len(text)} characters, over the limit of {limit}; split it by sub-topic")
+    return problems
+
+
+def status_lines() -> list[str]:
+    """The status line uses the standard form, so a reader finds it in the same place everywhere."""
+    paths = [ROOT / f for f in STATUS_FILES]
+    for directory in STATUS_DIRS:
+        paths += sorted((ROOT / directory).glob("*.md"))
+    problems = []
+    for path in paths:
+        if path.name == "README.md" or not path.exists():
+            continue
+        english = path.name.endswith(".en.md")
+        marker = "**Status**:" if english else "**状态**："
+        lines = path.read_text(encoding="utf-8").splitlines()[:12]
+        if not any(line.startswith(marker) for line in lines):
+            problems.append(f"{path.relative_to(ROOT)}: no '{marker}' line in the first 12 lines")
     return problems
 
 
@@ -144,6 +161,7 @@ def main() -> int:
     problems += missing_pairs()
     problems += unlisted()
     problems += spec_shape()
+    problems += status_lines()
     if problems:
         print("\n".join(problems))
         print(f"\n{len(problems)} documentation problem(s).", file=sys.stderr)

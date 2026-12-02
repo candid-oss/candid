@@ -1,4 +1,4 @@
-//! Shared request and authorization for the v2 context operations (docs/plans/respec-seams.md).
+//! Shared request and authorization for the v2 context operations (docs/design/seams.md).
 //! The service authenticates the caller. The projection must check the current object, its framework
 //! ceiling, the task, and every required reference before ranking, counting, returning, or writing it.
 

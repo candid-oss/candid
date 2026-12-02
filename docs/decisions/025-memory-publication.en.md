@@ -26,5 +26,5 @@ Implement orphan cleanup, manifest validation, and restore compatibility. Test i
 
 ## Affected documentation
 
-- [Memory runs](../plans/respec-seams.md#agent-runs)
-- [Design review](../plans/design-review.md#run)
+- [Memory runs](../design/seams.md#agent-runs)
+- [Design review](../records/design-review.md#run)

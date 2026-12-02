@@ -320,7 +320,7 @@ The existing old stores (the Mac desktop ledger and the Hub library) are read-on
 Mac desktop capture writes directly into this library, and the original desktop ledger is read once at the switch. Neither side rewrites the other:
 
 - **Desktop ledger (before the switch)**: each time, it rereads from 10 minutes before the last position. Records already ingested are skipped before the file is read. Records deleted in the ledger are deleted here too. Recognition results are told apart by completion time: after a rerun, the new result is ingested and the old result is deleted with `superseded`.
-- **Hub library**: new entries are ingested. Entries deleted in the library are deleted together with their transcript chunks. When a transcription or image text changes, the whole group is replaced (`sync_hub_media`). The service's periodic loop now calls `migrate_media` (migration verification, old library kept). `sync_hub_media` is called only by tests (unverified whether a production path still exists).
+- **Hub library**: new entries are ingested. Entries deleted in the library are deleted together with their transcript chunks. When a transcription or image text changes, the whole group is replaced (`sync_hub_media`). Only the one-off mirroring pass `candid serve --once --hub <dir>` now calls `migrate_media` (migration verification; the old library is kept); the running service does not. `sync_hub_media` is called only by tests and has no production path.
 - **Blobs**: on the same volume they are put into `blobs/` by hard link, and across volumes they are copied. The original files are not changed.
 - **Verification**: every record in the ledger is either in this library with the same kind, or already deleted in this library (with a tombstone). Screenshots in the library refer to the blob with the same hash, and they are checked one by one at the first import, at the switch, and at a manual "re-verify". Extra records written directly after the switch are not counted.
 
@@ -388,6 +388,6 @@ Before the switch, the core refuses the app's desktop batches (409 `cutover_pend
 
 Content moved from the old documents (all in `docs/specs/`):
 
-- [timeline-v1.en.md](timeline-v1.en.md): Section 1 "Engineering design", 2.1, 2.2, Section 3, the start of Section 4, 4.1–4.7, 4.11, Section 8 (export mapping), and the rules in Section 9 that still hold (9.1).
-- [data-model-v1.en.md](data-model-v1.en.md): the implemented v9 and v10 upgrades in Section 12; the rest belongs to [Data model](data-model.en.md).
+- [timeline-v1.en.md](../legacy/timeline-v1.en.md): Section 1 "Engineering design", 2.1, 2.2, Section 3, the start of Section 4, 4.1–4.7, 4.11, Section 8 (export mapping), and the rules in Section 9 that still hold (9.1).
+- [data-model-v1.en.md](../legacy/data-model-v1.en.md): the implemented v9 and v10 upgrades in Section 12; the rest belongs to [Data model](data-model.en.md).
 - Decisions: [ADR-024](../decisions/024-rust-core.en.md), [decision log](../decisions/log.md).

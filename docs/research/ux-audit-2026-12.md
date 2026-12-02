@@ -102,7 +102,7 @@
 截图：`smoke/today.png`、`smoke/today-minimum.png`
 
 - **第一眼**：日期和前后箭头；一行「尚未配置模型　设置模型」；一句大字「在电脑前 X 小时 Y 分，大半在 A 和 B。」；两个数字（在电脑前、次问 AI）；一张「今天的几段」卡片，13 行；右栏「日程：今天没有日程 · 接入日历」「等你处理：没有等你处理的事」；底部一个对话输入框。
-- **用户想要**（[3.4](../plans/experience-reset.md#today)、[release-recovery 3.7](../plans/release-recovery.md#layout-candidates)）：主人选定的**横向时间线**，整理后的段名与主线；机制行不上屏。
+- **用户想要**（[3.4](../plans/experience-reset.md#today)、[release-recovery 3.7](../design/timeline.md#layout-candidates)）：主人选定的**横向时间线**，整理后的段名与主线；机制行不上屏。
 - **问题**：
   - 不是选定的横向时间线，是两栏「今天」加对话。`Views/Home/AIHomeView.swift` 嵌 `Views/Context/ContextTodayView.swift`（注释写的是 direction B，today-home 样张）。时间线在「回看」里。设计已定，未落地（今天时间线会话在做）。
   - 13 行里 4 行的标题是来源种类「屏幕」「AI 会话」，下面没有任何说明；有两对行起始时刻相同（同一分钟一行应用名、一行「屏幕」）。原因：`ContextTodayView.blockRows` 在 Swift 里拼标题——`block.main ?? block.label ?? 来源种类`；核心 `day_blocks` 在同一时段按来源各出一个块，没有整理名时界面只能写来源种类，相邻同名才合并，异名同时刻不合并。违反[第 1 节](../plans/experience-reset.md#standard)「前后端一致」：段名应由核心整理好。缺陷。
@@ -133,7 +133,7 @@
 - **问题**：
   - 加载中显示空状态「还没有记录」+「开始记录」。`Views/Home/TimelineHomeView.swift` 的标题行在 `scene.isEmpty` 时写「还没有记录」，`scene` 在第一次构建前就是空的。缺陷。
   - 同一天的在电脑前时长，回看和今天两页差 28 分钟（各自算：回看用 `scene.recordedSeconds`，今天用核心 `glance.screenSeconds`）。缺陷（同一个数两处算）。
-  - 中间大截图上下各留出约三分之一屏空白，详情区占比小。设计（时间线会话按 [3.7 尺寸规则](../plans/release-recovery.md#timeline-sizes)重做）。
+  - 中间大截图上下各留出约三分之一屏空白，详情区占比小。设计（时间线会话按 [3.7 尺寸规则](../design/timeline.md#timeline-sizes)重做）。
   - 资料库入口只有右上一个「资料」小按钮。设计（[3.5](../plans/experience-reset.md#library)）。
 
 ### 8. 资料库与一段录音的详情
@@ -175,7 +175,7 @@
 | 记录 | 状态 + 开始记录；档位轻量 / 标准 / 全面；来源（屏幕开关、录音）；排除的应用；高级 | 档位「标准」写「并自动截图」，同一页的屏幕开关却是「截图已关闭」，两处说法矛盾 | 档位说明是固定文案，不跟随截图开关（`RecordSettingsPage`） | 缺陷 |
 | 连接 | 数据来源 5 行；外部 AI 工具（本机地址加端口、命令行示例带参数）；一键接入；已授权；已撤销；令牌说明；高级 | 「http://127.0.0.1:端口」「candid search --q … --start -3d」是控制台文字；「已撤销 (2)」对普通用户无用 | `ConnectionsSettingsPage` | 设计（放高级） |
 | AI | 本机 4 个服务（地址:端口、模型数、连不上 / 需要时启动）、在线 4 个；「用在哪」5 行下拉；整理与花费；后台处理 | 本机服务卡片显示 IP 和端口；「本机语音服务 127.0.0.1:8767」就是那个没在跑的外挂服务，「转写」行仍写「在这台电脑上运行」、不提示服务不在；子路由（模型、识别、人物、技能）都停在页顶，目标在折叠区或屏外 | `AIFunctionSettingsView`；路由只选页不滚动 | 缺陷 + 语音会话 |
-| 隐私与访问 | 资料处理（按服务商「已授权 N 项」）；时间线与技能（8 个来源开关，全关）「各功能仍需单独允许」 | 两层授权并列在首屏，release-recovery [3.2](../plans/release-recovery.md) 已定「选了云端模型就等于允许」、逐来源批准挪进高级，未落地；本机服务也出现在「授权」列表里 | `PrivacySettingsPage`、`AIDataPermissionsView` | 设计已定未落地 |
+| 隐私与访问 | 资料处理（按服务商「已授权 N 项」）；时间线与技能（8 个来源开关，全关）「各功能仍需单独允许」 | 两层授权并列在首屏，release-recovery [3.2](../records/release-recovery.md) 已定「选了云端模型就等于允许」、逐来源批准挪进高级，未落地；本机服务也出现在「授权」列表里 | `PrivacySettingsPage`、`AIDataPermissionsView` | 设计已定未落地 |
 | 数据 | 时间线库状态（两条黄色警告）、事件 179,820、核对「1521 张截图的文件 hash 一致」、位置；备份与迁移；保存位置（临时目录长路径）；清理 | 「资料：数据根目录已被另一个服务占用」（即 B2 的锁冲突）和「AI 会话：部分文件格式不可读」只报不给出路；「AI +0 修订 1」「文件 hash」「采集设置与待写队列」是工程字段 | `StorageSettings` | 缺陷（警告无动作）+ 设计（工程字段进诊断） |
 | 诊断 | 7 个折叠区 + 日志 | 健康检查列芯片型号、内存、逻辑核心数、显示器分辨率；计数「原始记录 143,336 / 截图 34,240」与数据页「事件 179,820 / 1521 张截图」对不上；链路账「缺口 100 处」，库里今天是 194 条；「组件与语音服务」里嵌着旧设备控制台的「设备」一节（服务地址 127.0.0.1:8766、合成样例开关、应用连接） | `DiagnosticsSettingsPage`；设备一节是 `ConsoleConnectionSettings`（旧 Hub 设备服务） | 旧路径 + 缺陷（数字不一致） |
 | 关于 | 版本、许可证、源代码、首次使用引导、隐私说明、第三方许可 | 无明显问题 | — | — |

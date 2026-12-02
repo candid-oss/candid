@@ -4,7 +4,7 @@ import CandidClient
 import CandidLocalization
 import SwiftUI
 
-/// 「帮我写」 (docs/plans/ai-v1-plan.md §4, M3): a shortcut opens a small panel over the app you are in; you say
+/// 「帮我写」 (docs/legacy/ai-v1-plan.md §4, M3): a shortcut opens a small panel over the app you are in; you say
 /// what to write, the core drafts it from that conversation and your own past wording (`/local/compose`), and
 /// 「插入」 pastes the draft where your cursor was. Nothing is sent: you read, edit and send it yourself.
 ///

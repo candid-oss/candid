@@ -233,7 +233,7 @@ flowchart TB
 | 问题 | 说明 |
 |---|---|
 | `candid-store` 过大 | 一个 crate 约 2.6 万行，占核心的七成，模块边界靠约定。不急着拆；单个文件接近一千行时按职责拆子模块，见[工程规范](engineering.md#rust) |
-| 旧媒体 Hub 的痕迹 | 磁盘上仍有 `MediaWorkspace/Hub/` 下的旧库，内容已镜像进时间线。它是否还有运行时职责（未验证） |
+| 旧媒体 Hub 的痕迹 | 磁盘上仍有 `MediaWorkspace/Hub/` 下的旧库，内容已镜像进时间线。现在只有一次性镜像 `candid serve --once --hub` 会读它，服务运行时不读；旧库与迁移代码何时删除待定 |
 | 连接器没有统一接口 | 规格写的是每个连接器实现五个能力，代码里是一组按来源分发的函数。对第三方连接器是障碍，见[连接器](specs/connectors.md) |
 | 没有开放格式导出 | 只有整库备份。见[契约清单](contracts/README.md) |
 
@@ -252,5 +252,5 @@ flowchart TB
 ## 11. 来源
 
 - 进程边界和三个部分的划分：[ADR-024](decisions/024-rust-core.md)。
-- 组件与通道：旧时间线库规格第 2 节，见[搬迁对照](specs/timeline-v1.md)。
+- 组件与通道：旧时间线库规格第 2 节，见[搬迁对照](legacy/timeline-v1.md)。
 - 第 9 节：2026-11-26 的 Swift 端只读审计。

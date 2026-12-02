@@ -2,7 +2,7 @@ import CandidClient
 import CandidLocalization
 import SwiftUI
 
-/// The day row of the timeline page (docs/plans/release-recovery.md#timeline-sizes): the date with ‹ › and the
+/// The day row of the timeline page (docs/design/timeline.md#timeline-sizes): the date with ‹ › and the
 /// calendar, one line of facts, then 片段 / 节律 and 资料 on the right. Its own view, so it is evaluated when the day
 /// or its facts change, not with the playhead or the lanes.
 struct TimelineDayHeader: View {

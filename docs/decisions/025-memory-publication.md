@@ -26,5 +26,5 @@
 
 ## 影响到的文档
 
-- [一次记忆运行](../plans/respec-seams.md#agent-runs)
-- [交叉核对](../plans/design-review.md#run)
+- [一次记忆运行](../design/seams.md#agent-runs)
+- [交叉核对](../records/design-review.md#run)

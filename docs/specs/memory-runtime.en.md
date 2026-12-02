@@ -1,8 +1,8 @@
-# Pi memory runs and deliverables
+# Memory organization and deliverables
 
 [中文](memory-runtime.md)
 
-**Status**. Understanding is written only by the core's fixed workflow (below; implemented). The old per-block path through Pi is deleted entirely; this is the only path. Publication still goes through v17. The deliverables currently serve the app.
+**Status**: Partially implemented. Understanding is written only by the core's fixed workflow (below; implemented). The old per-block path through Pi is deleted entirely; this is the only path. Publication still goes through v17. The deliverables currently serve the app.
 
 <a id="fixed-flow"></a>
 

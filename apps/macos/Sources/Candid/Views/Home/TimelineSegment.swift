@@ -125,7 +125,7 @@ struct TimelineBlockMark: Identifiable, Equatable {
         return String(text[..<cut]).trimmingCharacters(in: .whitespaces)
     }
 
-    /// Level of detail at a width (docs/plans/release-recovery.md#timeline-sizes): a plain colour under 56 pt, the
+    /// Level of detail at a width (docs/design/timeline.md#timeline-sizes): a plain colour under 56 pt, the
     /// name from 56 pt, the name and one line of the main line from 110 pt.
     enum Detail: Equatable { case block, title, titleAndLine }
     static func detail(width: CGFloat) -> Detail { width < 56 ? .block : width < 110 ? .title : .titleAndLine }

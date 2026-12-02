@@ -1,4 +1,4 @@
-//! Screenshots into the AI-readable layer (docs/plans/ai-v1-plan.md §3): pick the screenshots that show new text,
+//! Screenshots into the AI-readable layer (docs/legacy/ai-v1-plan.md §3): pick the screenshots that show new text,
 //! let the `vision` model copy out the main content, and write chat bubbles as messages and reading as excerpts.
 //!
 //! 1. **Keyframes** (`excerpt_scan`, rules only): per window, a screenshot is sent only when its OCR lines differ

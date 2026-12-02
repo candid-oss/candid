@@ -86,7 +86,7 @@ The source file format is controlled by the other tool, with no version promise.
 
 | Item | Status | Notes |
 |---|---|---|
-| The 「AI 交互」 (AI interaction) row on the timeline | Unverified | Swift has `AIInteractionTimeline.swift`; scope not checked |
+| The 「AI 交互」 (AI interaction) row on the timeline | Unverified | The UI is in `apps/macos/Sources/Candid/Views/Home/AIInteractionTimeline.swift`; what it shows is not checked |
 | The `prompt_max_chars` limit; a "pin" session action | Design | No limit now; 4000 characters is still a proposal |
 | Adapters for WorkBuddy, dsh and others | Not implemented | Added once samples exist |
 
@@ -95,4 +95,4 @@ The source file format is controlled by the other tool, with no version promise.
 ## 4. Sources
 
 - Section 5 of [Connectors and the ingest protocol](connectors.en.md), split out on 2026-11-26.
-- Earlier origin: section 6.2 of [Timeline library, query interface and connectors v1](timeline-v1.en.md) (`agent-connectors`).
+- Earlier origin: section 6.2 of [Timeline library, query interface and connectors v1](../legacy/timeline-v1.en.md) (`agent-connectors`).

@@ -151,7 +151,7 @@ CREATE TABLE entity_mentions (
      The thresholds follow the voice service. The interface does not set its own.
    - The match score is stored together with the decision in the speaker label, so it can be recomputed after changing the model or the thresholds. Your assignments are not affected by recompute.
 2. Click a speaker and choose "who this is": an existing person, a new person, or stay anonymous (`label_speaker`).
-3. Each of your assignments becomes a sample for that person: the 3 clearest segments of that speaker (the voice service's `sample_limit` takes 1–3, default 3); at most 20 per person, keeping only the latest beyond that (unverified, no cap of 20 found in the code); only confirmed ones enter the samples. Asking you to identify yourself at the first recording is (unverified).
+3. Each of your assignments becomes a sample for that person: the 3 clearest segments of that speaker (the voice service's `sample_limit` takes 1–3, default 3); at most 20 per person, keeping only the latest beyond that (not implemented: neither the core nor the voice service has this cap); only confirmed ones enter the samples. Asking you to identify yourself at the first recording is (unverified).
 4. The voiceprint library is now just one person list (`speaker_people`: name, voiceprint id, time of latest assignment; sample counts and the "easily confused" counterparts are provided by the voice service, unverified). You can rename, merge, and delete people, delete samples one by one, or clean up by condition (keep only the latest N, delete samples that came from a given recording).
 5. Voiceprint vectors and sample audio stay in the voice service. Rename, merge, and delete are initiated from the core and synchronized (`voice_library_changed`). Deleting a person deletes their samples too, and speakers in existing transcripts return to anonymous.
 6. **Whole-recording cleanup**: physical segments and model chunks are used only internally. A recording first unifies its anonymous speakers, then matches against the existing voiceprint library; it also works with no registered people. When short utterances lack evidence, the attribution is left undecided, and no new person is created from file labels. The optional merge strength (`conservative | balanced | merge_more`) and speaker cap (0–20) are advanced settings, default `balanced` and 0. Original text, positions, raw recognition, and manual naming are kept. Source withdrawal, deletion, and configuration changes apply equally to the projection and to voiceprint references.
@@ -293,9 +293,10 @@ For table definitions see `schema.rs` and `schema_upgrade.rs` (`SCHEMA_VERSION =
 | Corroboration: co-occurrence in the same meeting | Not implemented | The code looks only at shared email threads and approximate direct chats |
 | Corroboration: the same matter mentioned from different sources in the same period | Not implemented | |
 | Pinyin and fuzzy matching as a source of candidate pairs | Not implemented | Pinyin is currently used only for email-prefix corroboration; other fuzzy algorithms are not in this version |
-| At most 20 voiceprint samples per person; asking you to identify yourself at the first recording | Unverified | No cap of 20 found in the core; samples are in the voice service |
+| At most 20 voiceprint samples per person | Not implemented | Neither the core nor the voice service has this cap |
+| Asking you to identify yourself at the first recording | Unverified | |
 | Sample count and "easily confused" in the voiceprint library people list | Unverified | The core returns only name, id, and latest assignment time |
-| Resolution of non-person entities (projects, organizations, places, sites, apps) | Unverified | The table has `kind`, but no corresponding merge code was found |
+| Resolution of non-person entities (projects, organizations, places, sites, apps) | Not implemented | The table has `kind`, but there is no corresponding merge code |
 | Automatic approval of items | Not implemented | Not planned for now |
 | Inferring person attributes (relationship, job title) | Not implemented | Not in this version |
 | Full modeling of group-chat member tables | Not implemented | Not in this version |
@@ -308,6 +309,6 @@ Each item should have a matching entry in [roadmap.md](../roadmap.md).
 
 ## 8. Sources
 
-- §0 (decisions already made on people and items), §1 people layer, and §2 item layer of the [Data layer plan v1](../plans/data-layer-v1.md). The decisions themselves are recorded in the [decision log](../decisions/log.md).
-- §2.6 entity layer and speaker labeling of [agent-platform-v1](agent-platform-v1.md) (the anchors `entities` and `speaker-labeling` are kept as they are).
-- The rules still in force in §5 (M4) of the [AI features v1 plan](../plans/ai-v1-plan.md). Its items 2 and 4 are superseded by decisions in the data layer plan and are no longer kept.
+- §0 (decisions already made on people and items), §1 people layer, and §2 item layer of the [Data layer plan v1](../legacy/data-layer-v1.md). The decisions themselves are recorded in the [decision log](../decisions/log.md).
+- §2.6 entity layer and speaker labeling of [agent-platform-v1](../legacy/agent-platform-v1.md) (the anchors `entities` and `speaker-labeling` are kept as they are).
+- The rules still in force in §5 (M4) of the [AI features v1 plan](../legacy/ai-v1-plan.md). Its items 2 and 4 are superseded by decisions in the data layer plan and are no longer kept.

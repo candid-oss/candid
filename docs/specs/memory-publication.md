@@ -2,9 +2,9 @@
 
 **中文** · [English](memory-publication.en.md)
 
-**状态**：部分实现。核心已接入 v17 记忆存储与备份恢复，运行时、公用查询和调度仍待接入。
+**状态**：部分实现。v17 记忆存储、发布、备份恢复、冷启动和批次校验已实现；自动整理由核心固定流程运行（见[记忆整理与交付](memory-runtime.md)），对外经查询工具读取；字段级撤销、受控历史读和真实的情境选择题触发未实现。
 
-本文规定记忆版本文件如何随 SQLite 提交发布、怎样按清单恢复和取备份，并规定冷启动、候选与批次校验的核心规则。产品入口见[接缝约定](../plans/respec-seams.md#objects)。
+本文规定记忆版本文件如何随 SQLite 提交发布、怎样按清单恢复和取备份，并规定冷启动、候选与批次校验的核心规则。产品入口见[接缝约定](../design/seams.md#objects)。
 
 <a id="overview"></a>
 
@@ -60,14 +60,14 @@
 
 | 项 | 状态 | 说明 |
 |---|---|---|
-| 自动记忆运行与公开入口 | 未实现 | I2 接作业、运行时、功耗与使用账。I4 接本机及公开查询的身份、配方、分页和审计。 [交接](../plans/memory-rules-handoff.md#interfaces) |
+| 自动记忆运行与公开入口 | 部分实现 | 自动整理是核心作业 `memory.organize`，走电源闸门和记账（见[记忆整理与交付](memory-runtime.md#fixed-flow)）；对外经 `about_me`、`work_threads`、`work_thread` 等工具读取，权限与审计同其他工具（见[查询](query.md#published-memory)）。固定流程只写认识 A1–A4，事和观察不由它产生（未实现） |
 | 完整反馈与检索 | 部分实现 | 核心支持自述、纠正、否认、读者范围和按对象修订撤销。字段级部分撤销、受控历史读、配置分层的条目晋升与保留任务的文件回收仍待接入。 [待办](../roadmap.md#memory-publication) |
-| 生产情境选择题 | 未实现 | 待接真实触发规则和交付入口。 [交接](../plans/context-tools-integration.md#context-questions) |
+| 生产情境选择题 | 未实现 | 待接真实触发规则和交付入口。 |
 
 <a id="sources"></a>
 
 ## 7. 来源
 
 - [ADR-025](../decisions/025-memory-publication.md)
-- [接缝约定](../plans/respec-seams.md#agent-runs)
-- [交叉核对](../plans/design-review.md#implementation)
+- [接缝约定](../design/seams.md#agent-runs)
+- [交叉核对](../records/design-review.md#implementation)

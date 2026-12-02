@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 @testable import Candid
 
 /// The review page's screenshot cache on synthetic images: one decode per screenshot, a decode redraws only the
-/// views of that screenshot, and file paths are asked of the core in batches (docs/plans/release-recovery.md#review).
+/// views of that screenshot, and file paths are asked of the core in batches (docs/records/release-recovery.md#review).
 @MainActor struct TimelineMediaCacheTests {
     /// Synthetic 1920 × 1200 PNGs (the size of a real screenshot) in a throwaway directory, keyed by fake hash.
     final class Fixture {

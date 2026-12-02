@@ -6,8 +6,8 @@ import SwiftUI
 
 enum TimelineMode: Hashable { case episodes, rhythm }
 
-/// Today: the day as a horizontal timeline (docs/assets/mockups/timeline-home.html, sizes in
-/// docs/plans/release-recovery.md#timeline-sizes). Top to bottom: the day row, at most three things worth a glance,
+/// Today: the day as a horizontal timeline (docs/design/mockups/timeline-home.html, sizes in
+/// docs/design/timeline.md#timeline-sizes). Top to bottom: the day row, at most three things worth a glance,
 /// the organized segment under the playhead (its screenshots, the current one, what it was about), and the lanes.
 /// Any past day opens here too. The playhead is the single source of "where am I".
 struct TimelineHomeView: View {

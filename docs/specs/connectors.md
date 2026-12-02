@@ -310,6 +310,6 @@ AI agent 会话（引用型）见 [AI 会话连接器](agent-transcripts.md)，�
 
 ## 12. 来源
 
-- [时间线库、查询接口与连接器 v1](timeline-v1.md) 第 6 节全部（含 `ingest-connectors`、`text-merge`、`agent-connectors`、`connector-table`）。
-- [个人 Agent 基座 v1](agent-platform-v1.md) 第 2.0 节全部（含 `sources`、`mail`、`source-filter`）。
+- [时间线库、查询接口与连接器 v1](../legacy/timeline-v1.md) 第 6 节全部（含 `ingest-connectors`、`text-merge`、`agent-connectors`、`connector-table`）。
+- [个人 Agent 基座 v1](../legacy/agent-platform-v1.md) 第 2.0 节全部（含 `sources`、`mail`、`source-filter`）。
 - 旧决定（邮件自己实现、主路线读本机邮件 App 并加 IMAP、浏览器历史先不导入）记入[决定流水](../decisions/log.md)；邮件选型调研在[研究记录](../research/references.md)。

@@ -1,6 +1,8 @@
 # 功耗 v1：把「何时花电」做成核心的一条规则
 
-> 设计稿，2026-11-26。起因：录音转写完成后功耗仍然很高，排查见本文 §1。目标是把功耗管理做成核心功能，而不是散落各处的开关：一处决定、三档可选、不重复算、不空转、每一笔有账。接在 [数据层规划 v1](data-layer-v1.md) 与 [数据层对照实验 v1](data-layer-lab.md) 之后，不改变它们的结论。
+**状态**：已结束（2026-12-03 移入记录）。代码已合并，规则写在[模型调用：何时花电](../specs/models.md#power)；真实使用中的核对列在[待办](../roadmap.md)。只作历史。
+
+> 设计稿，2026-11-26。起因：录音转写完成后功耗仍然很高，排查见本文 §1。目标是把功耗管理做成核心功能，而不是散落各处的开关：一处决定、三档可选、不重复算、不空转、每一笔有账。接在 [数据层规划 v1](../legacy/data-layer-v1.md) 与 [数据层对照实验 v1](../research/data-layer-lab.md) 之后，不改变它们的结论。
 
 ## 0. 一句话原则
 
@@ -132,7 +134,7 @@ quick 模式（只要文字）仍用小模型按分段，成本仍算「重」�
 | `apps/macos/.../AIFunctionSettingsView.swift` | 三档开关、一行账；删截图识别的电源选项 |
 | `apps/macos/.../RecordingProcessing.swift` | `waiting_power` 文案、「现在处理」 |
 | `apps/macos/Sources/Candid/Views/` | 去掉固定周期刷新，只用 feed |
-| `docs/specs/agent-platform-v1*.md`、`AGENTS.md` | 写入原则与「新增后台作业三问」 |
+| `docs/legacy/agent-platform-v1*.md`、`AGENTS.md` | 写入原则与「新增后台作业三问」 |
 
 ## 5. 删除清单
 

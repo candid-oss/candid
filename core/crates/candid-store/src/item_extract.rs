@@ -1,4 +1,4 @@
-//! Item extraction (docs/plans/data-layer-v1.md §2.2, model call #5): when a conversation has gone quiet, the
+//! Item extraction (docs/legacy/data-layer-v1.md §2.2, model call #5): when a conversation has gone quiet, the
 //! `summary` model reads its new messages (with 20 messages of context, the open items with this person and the
 //! recently ignored ones) and answers with operations — `create | update | done | cancel | memo` — which
 //! [`crate::items`] checks and applies.

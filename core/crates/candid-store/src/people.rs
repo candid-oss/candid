@@ -1,4 +1,4 @@
-//! People (docs/plans/data-layer-v1.md §1): who a message is from, without a model.
+//! People (docs/legacy/data-layer-v1.md §1): who a message is from, without a model.
 //!
 //! **Alias keys are the stable identity.** A key is `kind:alias` (`handle:wechat/张三`, `email:<address or hash>`,
 //! `name:张三`, `voice:<id>`, or `self`). Entity ids change when people are recomputed; keys do not, so your

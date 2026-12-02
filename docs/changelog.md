@@ -26,7 +26,7 @@
 - 今天显示跨来源活动块、日程、回顾和开放承诺，关于我显示有出处的认识。展开出处时复验修订和授权，修订失效或撤权后隐藏已打开的内容。（[界面规范](specs/design-system.md#design-logic)）
 - 与 macOS 打通：快捷指令、专注模式过滤、`candid://` 链接、登录时启动。（未验证）
 - `candid backup`、`restore`、`move-root`：整体备份、恢复和搬移资料库，App 运行中也能做一致性快照。（[数据位置与迁移](data-migration.md)）
-- `candid-lab` 实验工具：在真实数据的副本上复跑后台流程、缓存模型回复、对比不同读法与模型。（[数据层实验](plans/data-layer-lab.md)）
+- `candid-lab` 实验工具：在真实数据的副本上复跑后台流程、缓存模型回复、对比不同读法与模型。（[数据层实验](research/data-layer-lab.md)）
 - 可自行开启系统日历与提醒事项入库。日历会同步过去和未来各 90 天，已入库记录可以回看。（[连接器](specs/connectors.md#calendar-sync)）
 - 录音转写和悬浮球语音输入开箱能用：在 设置 → AI → 语音 里点一次下载，Candid 自己取得并校验语音模型（SenseVoice、Qwen3-ASR 或带说话人的 MOSS）并在本机运行，不再需要另装 Python 语音服务；也可以改用外部转写服务。没下载模型时录音照常保存，转写显示「等待语音模型」并给出下载按钮，不再报离线。下载源可选 Hugging Face 或 ModelScope（中文系统默认 ModelScope，实测快约十倍），Qwen3-ASR 有三个量化档可选；MOSS 偶尔把同一句话分给两个说话人，现在去重。（[语音](specs/speech.md)、[ADR-026](decisions/026-builtin-speech.md)）
 
@@ -77,6 +77,7 @@
 - 备份跳过被锁的数据库；若干在 macOS CI 上偶发失败的测试已稳定。
 
 ### 内部
+- 文档按五类重排：产品说明（现在为真）、设计（设计稿与样张，`docs/design/`）、规划、细节反馈（`docs/feedback.md`）、记录（决定、研究、过程记录 `docs/records/`、旧文档对照 `docs/legacy/`）；已完成的交接计划删除；文档检查增加状态行检查；各规格里能对着代码查清的「未验证」改成确定状态，过时的说法（录音格式、Hub 镜像、记忆运行、关于我）按现状改写；「挂接的 agent 与技能」从工作流规格拆出。（[文档规范](standard.md#map)）
 - 实机冒烟命令 `scripts/smoke_real_copy.sh`：把真实资料库拷成副本，在副本上起独立核心和 App，截今天、回看、关于我、设置四页，出主链计数报告；真实资料库只被读。QA 实例的 `size minimum` 不再限于演示模式。（[工程规范](engineering.md#real-data)）
 - Mac App 按事件领取已就绪的跨来源块，经私有 Pi 执行并用 v17 发布。今天页接入有出处的日回顾与会前要点，协作说明由用户预览后手动发布。升级后的 App 可复用兼容的 Pi 依赖加载随应用发布的扩展。（[Pi 记忆运行](specs/memory-runtime.md)）
 - 核心提供「让 Candid 整理」本地设置。暂停保留自动作业和细项设置，重新开启后续跑，手动入口继续沿用现有护栏。（[工作流](specs/workflows.md#organization-setting)）

@@ -2,7 +2,7 @@
 
 **中文** · [English](library.en.md)
 
-**状态**：已实现。卡片字段、转写状态和会议结论由核心给出，Mac App 的资料页按[样张 C](../assets/mockups/library.html)展示；「加到提醒」和导出音频未实现。
+**状态**：已实现。卡片字段、转写状态和会议结论由核心给出，Mac App 的资料页按[样张 C](../design/mockups/library.html)展示；「加到提醒」和导出音频未实现。
 
 本文规定资料页（回看里的录音和文件）每张卡和一条录音的详情给用户看什么、这些话由谁整理。不规定录音怎样转写（见[语音](speech.md)），不规定条目怎样抽取（见[人物与条目](people-items.md#item-extract)）。
 

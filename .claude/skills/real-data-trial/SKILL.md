@@ -9,7 +9,7 @@ description: 需要在用户的真实资料库上验证改动效果时使用。�
 
 ## 做法一：对照实验（改了整理层、提示词、模型配置时）
 
-`candid-lab` 直接驱动生产代码，从样本包克隆干净副本运行，真实库只被读。方法说明见 `docs/plans/data-layer-lab.md` 第 1 节。
+`candid-lab` 直接驱动生产代码，从样本包克隆干净副本运行，真实库只被读。方法说明见 `docs/research/data-layer-lab.md` 第 1 节。
 
 ```bash
 cargo run --manifest-path core/Cargo.toml -p candid-lab -- pack "$HOME/Library/Application Support/Candid/timeline" <样本名>

@@ -133,19 +133,19 @@ OCR 和转写属于派生，不属于记录：它们由原件经模型生成，�
 
 1. **截图存为 WebP（质量约 60）**（已实现）。12 张真实截图上，WebP 质量 60 平均约 122 KB，约为 JPEG 的三分之一，OCR 字符召回与 JPEG 质量 40、HEIC、AVIF 在同一波动范围内。选 WebP 的原因：编码快；Windows 和浏览器都能直接显示；HEIC 在 Windows 上要装扩展；AVIF 编码慢。
    - OCR 在压缩前对原始画面做；存下来的图主要给人看，以及以后需要时再识别。App 把原始像素交给 `candid encode-webp`，核心静态链接 libwebp 编码。
-   - 副屏、非焦点窗口再降分辨率（未验证）。
+   - 副屏、非焦点窗口再降分辨率（未实现）。
 2. **截图去重**：采集时的感知哈希去重，加上事后的相邻近似合并（未实现，见第 7 节）。
 3. **截图保留 90 天**。桌面采集切到直写后，核心按截图时间将满 90 天的 WebP、JPEG 和 PNG 原件换成最长边 512 像素的 WebP 缩略图，保留已识别的文字和事件引用。回看可显示缩略图。若解码或写入失败，保留原件，24 小时后重试。空间不足时仍按[截图预算](#budget)提前处理。
 4. **录音**：
-   - 目前的实现：新的 Mac 录音先写 PCM WAV 并分片，转写和说话人分析读 WAV，处理完后核心把原件换成 AAC（`audio/mp4`，单声道，48 kbps，采样率为分片自身采样率且不低于 16 kHz）并删除 WAV；编码用系统 `afconvert`，在存储锁之外运行，换原件是一次原子替换。只处理导入时带 `compact_to` 的新分片（已实现）。
-   - 设计目标：Mac 边录边写成 AAC（分片 MP4，每秒定稿一次），不再先写 WAV；意外退出时最后一个未定稿的片段之前都能恢复；磁盘上按 10 分钟一个分段，用户看不到分段。（部分实现：App 已有逐步写入的分片 AAC 迹象，边录边写和 10 分钟分段未验证）
+   - Mac 录音边录边写成 AAC（分片 MP4，单声道；16 kHz 及以下 48 kbps，更高采样率最多 64 kbps），每秒定稿一个片段：意外退出最多丢最后一秒，下次启动时恢复。一个录音一个文件，只有超过一天才切开（`apps/macos/Sources/Candid/Recording/SegmentedRecordingWriter.swift`、`RecordingJournal.swift`）。
+   - 旧的先写 WAV、处理完由核心换成 AAC 的路径只用于导入时带 `compact_to` 的旧分片：编码用系统 `afconvert`，在存储锁之外运行，换原件是一次原子替换。
    - 选 AAC（`.m4a`）：Mac 和 Windows 都有系统自带编码器；转写模型识别前重采样到 16 kHz 单声道，更高采样率用不上；48 kbps 约为 WAV 的十五分之一。不选 MP3（低码率最差）；Opus 更小但 Mac 上要带编码库。
    - **放行条件**：同一段录音压缩前后，转写结果基本一致，且声纹匹配分数下降不超过阈值。声纹识别本身信度偏低，要先把它的基线做可靠，这一条才有判别力。（未验证）
    - 旧的 WAV 分段由后台转换转成 AAC（已实现，见第 12 节）。
 5. **数据库瘦身**：
    - `store_meta` 只放小配置；截屏片段的输入和修订进派生层的表，不再存两份。（部分实现：修订已删除、输入已瘦身为引用；输入仍在 `store_meta`，未迁入派生表。`settings` 表未建，`store_meta` 仍兼作配置）
    - 证据定位只存段落编号和字符区间，不存正文。（已实现：`screen-selector/2`）
-   - 同步进度只存位置，不存内容。（部分实现：AI 会话条目已有 `agent_session_entries`、`agent_file_counts` 两张检查点表；旧内联进度的转出和路径哈希去重未验证）
+   - 同步进度只存位置，不存内容。（部分实现：AI 会话条目已有 `agent_session_entries`、`agent_file_counts` 两张检查点表，旧的内联进度在新批次整批提交后转出（`core/crates/candid-store/src/agents/checkpoints.rs`）；路径和哈希只存一次未实现）
    - 派生 JSON 用压缩格式存放（已实现）：raw DEFLATE（RFC 1951），blob 的 mime 为 `application/json+deflate`，后缀 `.json.deflate`，`sha256` 是压缩后字节的哈希；新写入的即压缩，旧的由后台分批转换（`json_blobs.rs`、服务层 `json_compaction.rs`）。旧设计里写的「zstd」没有采用。派生 JSON 入表未实现。
 6. **后台清理**。变更流、访问日志和模型调用记录保留 90 天。活动片段和汇总已被取代的草稿修订保留 30 天。录音及认识没有按年龄清理规则。后台作业 `store.retention` 由待清理记录的到期时间和相关库写入触发，按轻作业通过电源闸门，完成后记 CPU、墙钟时间和清理计数。暂停[自动整理](workflows.md#organization-setting)期间，清理仍按原来的电源规则执行。
 7. **旧存储退役**：只保留一个数据根目录；旧桌面台账和旧媒体库在转换后删除，核心里对应的迁移和对账代码一并删除。（部分实现：台账已在作者本机移出资料库；`migration.rs`、`desktop.rs` 里的迁移与切换代码仍在，`durable.rs` 里的旧媒体表仍建）
@@ -159,7 +159,7 @@ OCR 和转写属于派生，不属于记录：它们由原件经模型生成，�
 
 | 组 | 表 | 设计要求 | 状态 |
 |---|---|---|---|
-| 来源与记录 | `sources`、`source_cursors`、`threads` | 来源与授权；同步位置只存位置并有大小上限；会议、对话、邮件串 | 已实现（游标大小上限未验证） |
+| 来源与记录 | `sources`、`source_cursors`、`threads` | 来源与授权；同步位置只存位置并有大小上限；会议、对话、邮件串 | 已实现（游标大小上限未实现：代码里没有对游标长度设限） |
 | | `events` | 新增 `end_ms` 可延长、`repeat_count`、`tier`、`tier_by` | 部分实现：有 `end_ms`；`repeat_count`、`tier`、`tier_by` 未实现 |
 | 原件与文字 | `blobs` | 以 `sha256` 为键；新增 `fidelity`、`codec`、`phash`、`replaced_by`、`tier` | 部分实现：`sha256` 键、`mime_type`、`rel_path`；其余新增列未实现，编码靠 mime 与后缀区分 |
 | | `event_blobs`、`text_chunks`、`event_text`、全文索引 | 引用当前表示；段落与引用；可重建的投影 | 已实现 |
@@ -177,7 +177,7 @@ OCR 和转写属于派生，不属于记录：它们由原件经模型生成，�
 
 ## 11. 删除与压缩的连带关系
 
-1. 删除或压缩前先算出受影响的集合：由目标派生的内容、引用它的记忆和纠正、会失效的索引条目。预演和执行用同一套计算。（未验证：删除流程会算受影响集合，没有预演入口）
+1. 删除或压缩前先算出受影响的集合：由目标派生的内容、引用它的记忆和纠正、会失效的索引条目。预演和执行用同一套计算。（部分实现：删除流程会算受影响集合；预演入口未实现）
 2. **删除**：写墓碑，立即对查询和 agent 隐藏；取消相关作业；删除派生内容和索引；清理无人引用的段落和原件（`delete.rs`）。（已实现）
 3. **压缩**：不写墓碑，写精简记录；原件替换为低一级的表示；引用它的证据链接标为「已压缩」，引用仍然有效。（部分实现：原件替换已有，且截图预算的文件删除遵循第 2 点的顺序，先事务内删行、提交后删文件；精简记录和「已压缩」标记未实现）
 4. 迟到的作业在提交前检查墓碑和精简记录，已删除或已压缩的内容不会被重新生成或还原。（部分实现：墓碑检查已有；精简记录检查随 `reductions` 一起未实现）
@@ -191,7 +191,7 @@ OCR 和转写属于派生，不属于记录：它们由原件经模型生成，�
 | 版本 | 内容 | 状态 |
 |---|---|---|
 | v9 | 删除只写不读的截屏片段修订；片段输入不再存原文，用时从段落表重建 | 已实现（测试 `v8_upgrade_stores_large_content_once`） |
-| v10 | 片段输入和证据定位不再逐行重复事件 ID 和段落族哈希；证据定位改为 `screen-selector/2`，查询接口读取时还原成原来的格式 | 已实现（升级代码在同一条链上；v10 专项测试未验证） |
+| v10 | 片段输入和证据定位不再逐行重复事件 ID 和段落族哈希；证据定位改为 `screen-selector/2`，查询接口读取时还原成原来的格式 | 已实现（升级代码在同一条链上；没有 v10 专项测试） |
 | 一次性转换 | 已有截图转 WebP、派生 JSON 压缩（raw DEFLATE）、旧 WAV 录音转 AAC、WAL 上限 | 已实现：后台分批、可续跑、幂等（`library_conversion.rs`、`json_blobs.rs`、`media_compaction.rs`）；测试覆盖截图转换（`tests/library_conversion.rs`）和 AAC（`tests/audio_compaction.rs`），派生 JSON 转换只有单元测试 |
 | 旧桌面台账 | 逐字节核对无差异后移出资料库 | 已在作者本机执行；对应的迁移和对账代码仍待删除（未实现） |
 
@@ -217,8 +217,8 @@ OCR 和转写属于派生，不属于记录：它们由原件经模型生成，�
 | 截图预算 | `candid-store/src/screenshot_budget.rs`；入口 `candid-service/src/local.rs` 的 `/local/desktop/free-space` | `candid-store/tests/screenshot_budget.rs` |
 | 按年龄降级、旧草稿和日志清理 | `candid-store/src/retention.rs`、`candid-service/src/retention.rs` | `candid-service/tests/lifecycle.rs` |
 | 屏幕文字近似归并 | `candid-store/src/screen_cleanup.rs` | `candid-store/tests/screen_pipeline.rs` |
-| 删除顺序 | `candid-store/src/delete.rs` | `candid-store/tests/records.rs` 等（具体文件未验证） |
-| 采集时内容签名 | `apps/macos/Sources/DesktopCore/DesktopSamplingPolicy.swift` | 未验证 |
+| 删除顺序 | `candid-store/src/delete.rs` | `candid-store/tests/ingest.rs`、`curated.rs`、`items.rs`、`merge.rs` |
+| 采集时内容签名 | `apps/macos/Sources/DesktopCore/DesktopSamplingPolicy.swift`（`DesktopContentSignature`） | 没有专项测试 |
 
 <a id="open"></a>
 
@@ -236,20 +236,19 @@ OCR 和转写属于派生，不属于记录：它们由原件经模型生成，�
 | 墓碑原因 `compacted`，压缩后的「已压缩」引用标记 | 未实现 | 第 11 节 |
 | 截屏片段输入迁入派生表 | 未实现 | 第 4、9 节 |
 | `screen.text` 记录内嵌证据改为引用 | 未实现 | 要先确认不影响记录指纹 |
-| AI 会话条目的路径和哈希只存一次、旧内联进度转出 | 未验证 | 实测直接逐行转出会让表从 82 MB 涨到 221 MB，必须先去掉重复 |
+| AI 会话条目的路径和哈希只存一次 | 未实现 | 实测直接逐行转出会让表从 82 MB 涨到 221 MB，必须先去掉重复 |
 | 旧迁移与对账代码、旧媒体表删除 | 未实现 | 第 9 节第 7 点 |
-| 边录边写 AAC、10 分钟分段 | 未验证 | 第 9 节第 4 点 |
 | 音频压缩放行条件（转写与声纹对比） | 未验证 | 声纹基线要先做可靠 |
-| 副屏、非焦点窗口降分辨率 | 未验证 | |
+| 副屏、非焦点窗口降分辨率 | 未实现 | |
 | 采集时不存重复截图的实际效果 | 未验证 | 收益未计入已有的空间估算 |
 | 派生 JSON 入表后删除文件 | 未实现 | |
 | 验证方法：第 2 节每个功能挑两三个真实问题跑一遍；对比转换前后空间；去重与近似合并用评估集检查误合并 | 待做 | 评估集见[整理层规格](curation.md) |
-| 功能缺口：片段摘要、抽取、实体层的派生流程是否已打通 | 未验证 | 旧验证时片段生成已停、抽取与实体几乎没有数据；此后整理层已重做，需要重新验证 |
+| 派生流程在真实数据上的效果 | 未验证 | 整条链（摘录、活动块、人物、条目）在合成数据上由全流程测试 `lifecycle.rs` 跑通；真实数据上的效果看标准日成绩单 |
 
 <a id="sources"></a>
 
 ## 15. 来源
 
-- 旧文档 `docs/specs/data-model-v1.md` 的第 2 至 12 节（第 1 节现状测量和第 13 节验证结果去了[存储实测](../research/storage-measurements.md)，第 13 节的待定项并入上表）。
+- 旧文档 `docs/legacy/data-model-v1.md` 的第 2 至 12 节（第 1 节现状测量和第 13 节验证结果去了[存储实测](../research/storage-measurements.md)，第 13 节的待定项并入上表）。
 - 第 13 节「已决定」的五条（存储上限由你设、记忆不钉住原件、录音存 AAC、截图存 WebP、按年龄降级默认开启）已写进本文第 5、8、9 节，日期记录见[决定流水](../decisions/log.md)。
-- 本文取代旧[时间线库规格](timeline-v1.md)的数据根目录布局、数据结构和现有数据迁移三部分中与存储治理重叠的内容；表结构细节在[存储规格](storage.md)。
+- 本文取代旧[时间线库规格](../legacy/timeline-v1.md)的数据根目录布局、数据结构和现有数据迁移三部分中与存储治理重叠的内容；表结构细节在[存储规格](storage.md)。

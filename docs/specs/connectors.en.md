@@ -310,6 +310,6 @@ The level and the matched rule are recorded in the event payload: `level`, `leve
 
 ## 12. Sources
 
-- [Timeline library, query interface and connectors v1](timeline-v1.en.md): all of Section 6 (including `ingest-connectors`, `text-merge`, `agent-connectors`, `connector-table`).
-- [Personal agent base v1](agent-platform-v1.en.md): all of Section 2.0 (including `sources`, `mail`, `source-filter`).
+- [Timeline library, query interface and connectors v1](../legacy/timeline-v1.en.md): all of Section 6 (including `ingest-connectors`, `text-merge`, `agent-connectors`, `connector-table`).
+- [Personal agent base v1](../legacy/agent-platform-v1.en.md): all of Section 2.0 (including `sources`, `mail`, `source-filter`).
 - The old decisions (implement mail ourselves, read the local Mail app as the main route and add IMAP, do not import browser history for now) are recorded in the [decision log](../decisions/log.md). The mail selection survey is in the [research notes](../research/references.md).

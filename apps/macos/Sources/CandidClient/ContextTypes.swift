@@ -1,6 +1,6 @@
 import Foundation
 
-// App-side decoding for docs/plans/respec-seams.md#read. Keep wire shapes here so
+// App-side decoding for docs/design/seams.md#read. Keep wire shapes here so
 // views and their synthetic scenarios use the same decoding path.
 
 public enum ContextBackfillPhase: String, Decodable, Sendable {

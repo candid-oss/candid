@@ -87,7 +87,7 @@
 
 | 项 | 状态 | 说明 |
 |---|---|---|
-| 时间线「AI 交互」一行 | 未验证 | Swift 有 `AIInteractionTimeline.swift`，未核对范围 |
+| 时间线「AI 交互」一行 | 未验证 | 界面在 `apps/macos/Sources/Candid/Views/Home/AIInteractionTimeline.swift`，显示范围未核对 |
 | `prompt_max_chars` 的限长值、「固定」会话操作 | 设计中 | 现不限长；4000 字仍是提议 |
 | WorkBuddy、dsh 等适配器 | 未实现 | 有样本后再加 |
 
@@ -96,4 +96,4 @@
 ## 4. 来源
 
 - [连接器与入库协议](connectors.md) 原第 5 节，2026-11-26 拆出。
-- 更早的出处：[时间线库、查询接口与连接器 v1](timeline-v1.md) 第 6.2 节（`agent-connectors`）。
+- 更早的出处：[时间线库、查询接口与连接器 v1](../legacy/timeline-v1.md) 第 6.2 节（`agent-connectors`）。

@@ -1,4 +1,4 @@
-//! Candid timeline store (docs/specs/timeline-v1.md), the Rust port of the Swift `TimelineStore`.
+//! Candid timeline store (docs/legacy/timeline-v1.md), the Rust port of the Swift `TimelineStore`.
 //!
 //! One [`TimelineStore`] owns a data root and is the only writer of `timeline.sqlite` and `blobs/`.
 //! The root layout and identity fields retain v1 compatibility; v1 databases upgrade forward to v2.

@@ -2,7 +2,7 @@
 
 **English** · [中文](library.md)
 
-**Status**: Implemented. The core provides card fields, transcript states and meeting conclusions; the Mac app's library page shows them as in [mockup C](../assets/mockups/library.html). "Add to Reminders" and audio export are not implemented.
+**Status**: Implemented. The core provides card fields, transcript states and meeting conclusions; the Mac app's library page shows them as in [mockup C](../design/mockups/library.html). "Add to Reminders" and audio export are not implemented.
 
 This spec says what each card of the library page (recordings and files under Review) and the detail of a recording show the user, and who words it. How recordings are transcribed is in [Speech](speech.en.md); how items are extracted is in [People and items](people-items.en.md#item-extract).
 

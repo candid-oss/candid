@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 
 pub(crate) const JOB_KIND: &str = "context.read";
 const FEATURE: &str = "screen-episodes";
-/// Longest block name the timeline shows whole (docs/plans/release-recovery.md#timeline-sizes).
+/// Longest block name the timeline shows whole (docs/design/timeline.md#timeline-sizes).
 pub(crate) const TITLE_CHARS: usize = 12;
 const PROMPT: &str = include_str!("../../../../prompts/read-block.md");
 // Byte count bounds the request even for text poorly served by the model tokenizer. Chinese text is three bytes

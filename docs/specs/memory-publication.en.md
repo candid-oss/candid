@@ -2,9 +2,9 @@
 
 [中文](memory-publication.md) · **English**
 
-**Status**: Partially implemented. Core v17 storage and archive support are integrated. Runtime, public queries, and scheduling remain open.
+**Status**: Partially implemented. v17 memory storage, publication, backup and restore, cold start and batch validation are implemented; automatic organization runs as a fixed core workflow (see [memory organization and deliverables](memory-runtime.en.md)) and is read externally through query tools; field-level undo, controlled history reads and a real trigger for contextual questions are not implemented.
 
-This specification covers publishing Markdown versions with a SQLite commit, recovering and backing them up from a manifest, and the core cold-start, candidate, and batch rules. Product entry points are covered by the [shared design](../plans/respec-seams.md#objects).
+This specification covers publishing Markdown versions with a SQLite commit, recovering and backing them up from a manifest, and the core cold-start, candidate, and batch rules. Product entry points are covered by the [shared design](../design/seams.md#objects).
 
 <a id="overview"></a>
 
@@ -60,14 +60,14 @@ Progress and successful input IDs are persisted per source and pass. Successful 
 
 | Item | Status | Details |
 |---|---|---|
-| Scheduled runs and public entry points | Not implemented | I2 connects the job, runtime, power gate, and usage ledger. I4 connects identity, recipes, pagination, and audit for local and public queries. [Handoff](../plans/memory-rules-handoff.md#interfaces) |
+| Scheduled runs and public entry points | Partly implemented | Automatic organization is the core job `memory.organize`, behind the power gate and the ledger (see [memory organization and deliverables](memory-runtime.en.md#fixed-flow)); external reads go through `about_me`, `work_threads`, `work_thread` and related tools with the same permissions and audit as other tools (see [query](query.en.md#published-memory)). The fixed workflow writes only understanding A1–A4; it produces no threads or observations (not implemented) |
 | Complete feedback and retrieval | Partially implemented | The core supports notes, corrections, denials, reader limits, and undo by object revision. Field-level undo, controlled history, configurable promotion, and file reclamation within retention jobs remain open. [Roadmap](../roadmap.md#memory-publication) |
-| Production contextual question | Not implemented | A grounded rule and delivery binding are pending. [Handoff](../plans/context-tools-integration.md#context-questions) |
+| Production contextual question | Not implemented | A grounded rule and delivery binding are pending. |
 
 <a id="sources"></a>
 
 ## 7. Sources
 
 - [ADR-025](../decisions/025-memory-publication.md)
-- [Shared design](../plans/respec-seams.md#agent-runs)
-- [Cross-review](../plans/design-review.md#implementation)
+- [Shared design](../design/seams.md#agent-runs)
+- [Cross-review](../records/design-review.md#implementation)

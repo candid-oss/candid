@@ -116,7 +116,7 @@ Cursors bind the client, date range, and page size. Continuations read publicati
 
 ### Published work threads, entries, and evidence
 
-`work_threads` and `about_me` page by last activity or update time and recheck authorization on every page. `work_thread` includes linked blocks. A draft block may have a null main statement. `context_reference` accepts the original reference fields and validates authorization, the revision fingerprint, and the span. Replaced, deleted, and out-of-scope evidence all return `unavailable` with reason `reference_unavailable`. Pi uses the external reader profile. Each external feedback operation needs its own `scope.writes` grant. See the [integration contract](../plans/context-tools-integration.md#v17-interface).
+`work_threads` and `about_me` page by last activity or update time and recheck authorization on every page. `work_thread` includes linked blocks. A draft block may have a null main statement. `context_reference` accepts the original reference fields and validates authorization, the revision fingerprint, and the span. Replaced, deleted, and out-of-scope evidence all return `unavailable` with reason `reference_unavailable`. Pi uses the external reader profile. Each external feedback operation needs its own `scope.writes` grant. Parameters and response fields follow the [contract snapshots](../contracts/README.md#list).
 
 <a id="ledger"></a>
 
@@ -271,7 +271,7 @@ Moved to [Local Channel Endpoints](local-channel.en.md).
 
 | Item | Status | Notes |
 |---|---|---|
-| Snapshot guard for the `/local/` endpoint list | Not implemented | Only the 35 external tools have snapshots (`mcp-tools.json`, `candid-tools.txt`). The local channel paths, methods and the `action` of each command have no written contract, and Section 9 is compiled by hand from the code. A path-list snapshot and a routing test should be added |
+| Snapshot guard for the `/local/` endpoint list | Not implemented | Only the 35 external tools have snapshots (`mcp-tools.json`, `candid-tools.txt`). The local channel path list is written down in the [local channel](local-channel.en.md) spec, but it is compiled by hand from the code and no snapshot or routing test guards it |
 | A separate `raw` grant for the curated layer | Not implemented | The design once said "only the curated layer is open by default; the raw layer needs a separate `raw` grant, and `evidence` needs it". `ClientScope` has no `raw` switch; `evidence` is bound by `text`, `derived` and the source scope like the other tools |
 | Raw event IDs not exposed directly to AI | Not implemented | The design once said curated-layer objects carry only their own `id` and a source note. Today a message's `ref` is the id of the underlying event, and `evidence` returns event summaries |
 | Demote the old raw tools to a capability under `evidence` | Not implemented | `search`, `timeline`, `context`, `get_event` and others are still in the external catalog; their priority is lowered only by the server instructions and the call order |
@@ -287,6 +287,6 @@ Each item above has a matching entry in the [To-do list](../roadmap.md).
 
 ## 12. Sources
 
-- [Timeline Library, Query Interface and Connectors v1](timeline-v1.en.md): 4.10 (clients, audit and proposals), 5 (query interface, including 5.1–5.4).
-- [AI v1 Plan](../plans/ai-v1-plan.md): in "AI readable layer", the section "Interface (MCP and Pi use the same set)" (the new generation of tools `find`, `conversations`, `conversation`, `day`, `person`, `items`, `evidence`).
-- [Agent Platform v1](agent-platform-v1.en.md): 4.1 write levels (`scope.writes`).
+- [Timeline Library, Query Interface and Connectors v1](../legacy/timeline-v1.en.md): 4.10 (clients, audit and proposals), 5 (query interface, including 5.1–5.4).
+- [AI v1 Plan](../legacy/ai-v1-plan.md): in "AI readable layer", the section "Interface (MCP and Pi use the same set)" (the new generation of tools `find`, `conversations`, `conversation`, `day`, `person`, `items`, `evidence`).
+- [Agent Platform v1](../legacy/agent-platform-v1.en.md): 4.1 write levels (`scope.writes`).

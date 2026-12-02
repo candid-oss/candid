@@ -134,7 +134,7 @@ The table below follows `core/workflows/catalog.json` (the feature catalog, the 
 | 「帮我写」 (Help Me Write) (`/local/compose`) | `agent_chat` | Shortcut key | Current app, selected text, recent conversation text; no images (the planned "current frame excerpt" is not implemented) | A draft text | Not counted against a feature limit | Interactive |
 | Pi conversation, manual skills | `agent_chat` | User, daily-review hook | Conversation and tool results | Conversation reply | Frozen per run, see 7.2 | Interactive |
 | Screenshot excerpt (`screen-excerpt`, `screen.excerpt`) | `vision` | New content appears in a screenshot | Screenshot (scaled to WebP) plus window, URL and OCR reference; up to 3 chat frames merged | JSON: kind, title, messages, excerpt; up to 4096 tokens | 300 | P1 background |
-| Item extraction (`item-extract`, `items.extract`) | `summary` | A chat conversation is idle for 10 minutes; a recording ends; key mail (unverified) | New messages (at most 40 each time, 20 messages of earlier context, at most 15 open items, each cut to 500 characters) | JSON, up to 2048 tokens, one retry on bad JSON | 150 | P1 background |
+| Item extraction (`item-extract`, `items.extract`) | `summary` | A chat conversation is idle for 10 minutes; a recording ends; non-bulk mail with a stored body | New messages (at most 40 each time, 20 messages of earlier context, at most 15 open items, each cut to 500 characters) | JSON, up to 2048 tokens, one retry on bad JSON | 150 | P1 background |
 | Recording transcription (`transcribe`, `speech.recording`) | Speech setting: a built-in model or an external transcription service (see [Speech](speech.en.md)) | After a recording ends | With speakers, 10-minute windows (1-minute overlap); text only, the model's chunk size; one call per window with checkpoints saved | Timestamped transcript and speakers; the core validates the source hash and producer | 100 | P2 background |
 | Recording title, summary, decisions and to-dos, tags, daily review (`title`, `summary`, `decisions`, `tags`, `daily`, `workflow.*`) | See section 3 | Title: automatic after transcription; summary: after a recording ends (turned on in settings); the rest are manual | Transcript text (rejected if over 32000 bytes) | A draft, written to the derived layer | 100 each | P2 background |
 | Screenshot text curation (`screenshot`, `workflow.screenshot`) | `vision` | Manual | One image (rejected if over 16 MiB) | A Markdown draft | 100 | P2 background |
@@ -188,7 +188,7 @@ For one conversation, its extraction is not triggered until its excerpt jobs are
 
 ### 6.2 When to spend power
 
-Any computation the user is not waiting for is background work: it runs only when spending power is allowed, runs once per input, never wakes without an event, and every run is accounted for (design and measurements: [power v1](../plans/power-v1.md), in Chinese).
+Any computation the user is not waiting for is background work: it runs only when spending power is allowed, runs once per input, never wakes without an event, and every run is accounted for (design and measurements: [power v1](../records/power-v1.md), in Chinese).
 
 - **One switch, Background Processing** (top of the AI settings; `power.pace/1` in `store_meta`): Anytime (`anytime`; still waits when the Mac is hot, and acts like Power Saver in Low Power Mode), Power Saver (`saver`, the default: on battery no on-device model runs, and work resumes when plugged in), Manual (`manual`: automatic jobs are still queued but all wait until Process Now). There are no battery percentages, plugged-in durations or batches, and no per-feature power options.
 - **The platform reports, the core keeps**: the app reports through `POST /local/power` at launch, on every change (power, thermal state, Low Power Mode, wake) and whenever it reconnects to the core. A report holds until the next one, with no clock-based expiry. Before any report the state is unknown, and unknown counts as battery. Power events in the timeline stay evidence; the gate never reads them.
@@ -301,7 +301,7 @@ The rule is that the platform app does not call models directly. The current sta
 | Local channel `/local/models…`, `/local/compose` | `core/crates/candid-service/src/local.rs` | `candid-service/tests/workflows.rs` |
 | Pi runs and model gateway | `core/crates/candid-service/src/pi.rs` | `agents/pi-extension/test/e2e.mjs` |
 | Network proxy setting (system or direct, not a model proxy) | `core/crates/candid-service/src/proxy.rs` | `candid-service/tests/proxy.rs` |
-| Budget and sources of automatic skill runs | `core/crates/candid-store/src/automation/` | Unverified |
+| Budget and sources of automatic skill runs | `core/crates/candid-store/src/automation/` | `candid-store/tests/automation.rs` |
 | Preparation and reply validation of each call | `screen_excerpt.rs`, `item_extract.rs`, `people/judge.rs`, `screen_pipeline.rs`, `compose.rs` in `candid-store` | `lifecycle.rs` (the model is a loopback stub, input and output are snapshotted) |
 | Feature catalog, prompts, output schema | `core/workflows/catalog.json`, `prompts.json`, `outputs.schema.json`; `core/prompts/` | Snapshots in `core/fixtures/` |
 | Table structure | `candid-store/src/schema.rs`, `schema_upgrade.rs` | `cargo test --workspace` |
@@ -321,18 +321,16 @@ The rule is that the platform app does not call models directly. The current sta
 | `ai_models` capability-probe columns, `fallback_json` | Not implemented | The columns exist, but the core neither writes nor reads them. Design constraint: `fallback_json` may fall back only to a provider with the same `destination` or a more local one, and `limits_json` includes per-call input and output token limits and the daily budget (old text, unverified) |
 | Writing back cache tokens for background calls | Not implemented | The columns exist |
 | Model statistics cards, small images, and extra capability-inference tests | Not implemented | Old documents say they were not added |
-| Key mail triggering item extraction | Unverified | The trigger is written in the catalog, not checked item by item |
 | Activity block summary waits until excerpts of that period are done | Unverified | |
-| Sample comparison for each kind of call | Partly implemented | `candid-lab` and the `lifecycle` snapshots can compare changes in prompts or models. Whether the `excerpt_replay` subcommand from the old document is kept is unverified |
+| Sample comparison for each kind of call | Implemented | `candid-lab` and the `lifecycle` snapshots can compare changes in prompts or models; screenshot excerpts and item extraction can be replayed on a copy with the example program `core/crates/candid-store/examples/excerpt_replay.rs` |
 | Correct estimates and limits with one week of measured data | In design | Adjust by the actual counts in `ai_calls` |
 | Old design for cancellation and concurrency: cancel is persisted first, then the external model request is cancelled; when the provider cannot cancel, the record may still be charged and late output is not published; a network failure is not assumed to be uncharged, and the provider's request status is checked first; resource concurrency has a unified limit and capture saving takes priority; two recordings with the same content do not merge idempotency keys | Unverified | From old Agent Platform v1 §4. The core already has `interrupted_unknown_charge` and discards late results (sections 5 and 6). The rest is not checked item by item |
-| Automatic skills are off by default until the context evaluation threshold is met | Unverified | From the old feature catalog notes |
 
 <a id="sources"></a>
 
 ## 10. Sources
 
-- [Timeline v1 §4.9 "Model providers, roles and usage"](timeline-v1.en.md#ai-usage): section 2 and 3.1 (the table and accounting parts).
-- [Data Layer v1 plan §4 "Model call planning"](../plans/data-layer-v1.md): section 4 (call list), section 5 (dependency order), sections 1.2 and 6.1 (scheduling), 6.3 (budget), 6.4 (failure and retry). The verification in §4.6 is folded into section 9.
-- [Agent Platform v1 §4 "Scheduling, cost and recovery"](agent-platform-v1.en.md): section 6 and 2.3 (idempotency, lease, reservation and settlement, cancellation).
-- [Agent Platform v1 §4.2 "Settings and management"](agent-platform-v1.en.md#ai-settings): section 7.1.
+- [Timeline v1 §4.9 "Model providers, roles and usage"](../legacy/timeline-v1.en.md#ai-usage): section 2 and 3.1 (the table and accounting parts).
+- [Data Layer v1 plan §4 "Model call planning"](../legacy/data-layer-v1.md): section 4 (call list), section 5 (dependency order), sections 1.2 and 6.1 (scheduling), 6.3 (budget), 6.4 (failure and retry). The verification in §4.6 is folded into section 9.
+- [Agent Platform v1 §4 "Scheduling, cost and recovery"](../legacy/agent-platform-v1.en.md): section 6 and 2.3 (idempotency, lease, reservation and settlement, cancellation).
+- [Agent Platform v1 §4.2 "Settings and management"](../legacy/agent-platform-v1.en.md#ai-settings): section 7.1.

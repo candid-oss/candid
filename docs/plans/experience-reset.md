@@ -6,7 +6,7 @@
 **不做**：personal agent；Windows；新的数据来源。
 **完成后**：设计结论并入[界面规范](../specs/design-system.md)和相关规格，验收卡并入[工程规范](../engineering.md)，本文件删除。
 
-承接 [release-recovery](release-recovery.md)（第 0、1a 轮已完成，时间线首页的方向已由主人选定）和 [自带语音 v1](bundled-voice-v1.md)（方向由主人在本轮确认，见[第 4 节](#voice)）。
+承接 [release-recovery](../records/release-recovery.md)（第 0、1a 轮已完成，时间线首页的方向已由主人选定）和 [自带语音 v1](bundled-voice-v1.md)（方向由主人在本轮确认，见[第 4 节](#voice)）。
 
 <a id="standard"></a>
 
@@ -78,7 +78,7 @@
 
 ### 3.4 今天、关于我
 
-- 今天按主人已选的横向时间线（[样张](../assets/mockups/timeline-home.html)）实现；块数据已改成跨来源块（`day_blocks`），段名和主线来自整理层。
+- 今天按主人已选的横向时间线（[样张](../design/mockups/timeline-home.html)）实现；块数据已改成跨来源块（`day_blocks`），段名和主线来自整理层。
 - 关于我：冷启动跑完后才有内容；跑之前显示「正在认识你：已读 2 天中的 1 天」这类进度，而不是空白。
 
 <a id="library"></a>

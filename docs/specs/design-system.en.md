@@ -184,9 +184,9 @@ Ordinary controls use neutral colors that adapt to light and dark mode. Sources,
 
 ## 12. Today: horizontal timeline (multi-lane)
 
-The main window opens on Today. Its navigation is Today, Library, About Me, and Settings. Today is the day as a horizontal timeline ([mockup](../assets/mockups/timeline-home.html)); any day is viewed there, and search results land on it. Library holds recordings, files and imported images (formerly Review; the old review timeline became Today); an item can jump to its time on the timeline. About Me reads published insights and their currently authorized sources from the core. With no insights, it shows an empty state or processing progress.
+The main window opens on Today. Its navigation is Today, Library, About Me, and Settings. Today is the day as a horizontal timeline ([mockup](../design/mockups/timeline-home.html)); any day is viewed there, and search results land on it. Library holds recordings, files and imported images (formerly Review; the old review timeline became Today); an item can jump to its time on the timeline. About Me reads published insights and their currently authorized sources from the core. With no insights, it shows an empty state or processing progress.
 
-The timeline is several lanes on one time axis. Information order from top to bottom: the day row (date, previous/next day, calendar, one line of facts, Episodes/Rhythm, Library); the glance strip (organizing not running with the action that fixes it, what waits on you, the next meeting; only when present, at most 3); the detail of the segment under the playhead; the lanes. Detail and lanes share one playhead. Size and text rules are in [release-recovery section 3.7](../plans/release-recovery.md#timeline-sizes).
+The timeline is several lanes on one time axis. Information order from top to bottom: the day row (date, previous/next day, calendar, one line of facts, Episodes/Rhythm, Library); the glance strip (organizing not running with the action that fixes it, what waits on you, the next meeting; only when present, at most 3); the detail of the segment under the playhead; the lanes. Detail and lanes share one playhead. Size and text rules are in [release-recovery section 3.7](../design/timeline.md#timeline-sizes).
 
 - **Detail**: always shows the segment under the playhead: the organized block there (titled with its name), or, for the last minutes not yet cut into a block and for days without blocks, that app window (titled "App · window"). The title row shows up to three app icons, the name, and apps · start–end · length (where it went in between is in the right column's "Overview"; the title row gives no count). Below are three columns: the screenshot list (250pt), the current screenshot, and the right column (300pt). For an organized block the right column shows "What this stretch is about" (the main line, at most three lines), "What it left" (outputs and open items, or without either the first two steps; screenshot and conversation counts are not outputs and are not listed; the section is hidden when there is nothing), "Overview" (length, where it went in between, side topics) and the first three "Asked AI meanwhile"; an unorganized block shows "Windows in this segment" (window names and their time) instead of the main line. Screen text and recognition details are not shown; right-clicking a screenshot copies its text.
 - **Lanes**: from top to bottom, organizing, screen, screenshots, AI, recordings. The organizing lane appears once the day has a read block: one card per block, with its name from 56pt wide and the first sentence of its main line from 110pt, the block under the playhead darker, a click goes to that block. Lanes such as calendar are added when new sources are connected. Lane names are only labels (hover shows a description), and a click does nothing. Which lanes are shown is ticked in the right-click menu "Shown lanes" (「显示的轨道」), and the screen lane is always shown. Height is adjusted by one value only (drag the top bar, snapping to compact, standard and expanded), and all lanes change proportionally. The user does not adjust them one by one.
@@ -225,7 +225,7 @@ Principle: looking and locating are separate; one action gives one result and ta
 
 The menu bar icon has four states, told apart by shape and one color: a grey dot while recording the screen, a red dot plus the time while recording audio, two bars while paused, an amber ring for a problem. Audio recording wins over a problem, and a problem over recording or paused. The mark is `CandidMark`, shared with the floating ball.
 
-Clicking the icon toggles the panel (the owner's pick A, [mockup](../assets/mockups/menu-bar.html)). From top to bottom:
+Clicking the icon toggles the panel (the owner's pick A, [mockup](../design/mockups/menu-bar.html)). From top to bottom:
 
 - **One status line**: "Recording · Organized up to 15:20", "Recording 47:12 · Screen is recording too", "Paused · resumes at 16:30". With a problem it becomes an amber "Screenshots stopped · needs Screen Recording access" with one fix button. "Organized up to" comes from the core's `status_glance` (see [organizing](memory-runtime.en.md#status-glance)); the panel does not assemble it.
 - **Four actions**: record (stop while recording), screenshot a region, note, pause (resume while paused). Right-click pause for 30 minutes, 1 hour or until tomorrow morning. Note opens the floating panel's note field.
@@ -241,7 +241,7 @@ Only Open Floating Ball (⌥Space) and Help Me Write (⇧⌘J) have global short
 
 ### 12.3 Floating ball
 
-The owner's pick B, "the capsule that stretches" ([mockup](../assets/mockups/floating-ball.html)). Shown by default for new users; it can be turned off in Settings.
+The owner's pick B, "the capsule that stretches" ([mockup](../design/mockups/floating-ball.html)). Shown by default for new users; it can be turned off in Settings.
 
 - **At rest** it is a quiet 48 pt ball with the Candid mark, in the same state as the menu bar; it does not move.
 - **When something is happening it stretches inward into a capsule**, the ball staying at the screen edge, saying one thing at a time, most urgent first: voice input (bars on a dark ball, the latest words scrolling in the capsule, at most 320 pt wide; a failure is written in place and dismissed with a click); a meeting starting (below); something to fix (one reason such as "Screenshots stopped: allow access", which opens the panel); recording audio (red dot and time, a stop key on hover); a short notice such as "Saved" (2.5 seconds).
@@ -314,11 +314,10 @@ Without an automatic check: sections 5, 8, 9, 10, 12 and 13.
 | Extraction and stability of app colors | Unverified | Section 5; not found inside `DesignSystem/` |
 | Layout of model settings | Unverified | Last item of section 1, not checked one by one |
 | Menu bar panel click and dismissal behavior | Unverified | `menushot` covers rendering. Native interactions need app verification. |
-| Reading insights in About Me | Not implemented | The page shows an empty state. |
 | Interactions in sections 12, 12.1 and 13 | Unverified | Only confirmed that the geometry layer has unit tests |
 
 <a id="sources"></a>
 
 ## 16. Sources
 
-All content was moved from the old `docs/specs/design-system-v1.md`. For how the old sections map to this document, see the move-mapping page in that file.
+All content was moved from the old `docs/legacy/design-system-v1.md`. For how the old sections map to this document, see the move-mapping page in that file.

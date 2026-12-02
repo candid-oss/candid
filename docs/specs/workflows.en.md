@@ -4,7 +4,7 @@
 
 **Status**: Partly implemented. Workflows, the attached Pi, skill runs, proposals and "Help me write" (帮我写) are implemented. MCP prompt templates, hourly and weekly summaries, and a batch of "template-only" skills are not implemented.
 
-This spec defines which AI features Candid does itself, how workflows are defined, the boundary and guardrails of the two ways of running (automatic inside the core, and the attached Pi), skills and triggers, commitments and reminders, reference and reply retrieval, "Help me write" (帮我写), and where things run. It does not define the data-curation flow (see [Curated Layer](curation.en.md)), people and items (see [People and Items](people-items.en.md)), model roles, budgets and scheduling (see [Models](models.en.md)), or query tools and clients (see [Query Interface](query.en.md)).
+This spec defines which AI features Candid does itself, how workflows are defined, the boundary and guardrails of the two ways of running (automatic inside the core, and the attached Pi), skills and triggers, commitments and reminders, reference and reply retrieval, "Help me write" (帮我写), and where things run. It does not define the data-curation flow (see [Curated Layer](curation.en.md)), people and items (see [People and Items](people-items.en.md)), model roles, budgets and scheduling (see [Models](models.en.md)), or query tools and clients (see [Query Interface](query.en.md)). Attaching Pi, tool guardrails, skills and triggers are split out into [Attached Agent and Skills](agents.en.md).
 
 Hard constraints (same as [AGENTS.md](../../AGENTS.md)):
 
@@ -36,7 +36,7 @@ Candid is two things at once:
 - **A standalone product**: without any external agent, it can still browse, search, do simple reviews and draft to-dos.
 - **A personal agent base**: it turns captured information into clean, citable, correctable data for external agents to read.
 
-The key questions are "how to make the data clean" and "which features to build, which not, and which to offer only as templates for external agents". Task definition is kept apart from the executor. Memory and persona have no default design in this spec (see research/memory-and-persona.md).
+The key questions are "how to make the data clean" and "which features to build, which not, and which to offer only as templates for external agents". Task definition is kept apart from the executor. Memory: see [memory publication](memory-publication.md).
 
 Principles:
 
@@ -68,13 +68,13 @@ The status column is the result of a line-by-line check against the code. "Defau
 | | Speaker and person merging | `people-judge`, when a new alias appears (off by default, 50 per day), see [People and Items](people-items.en.md) | Implemented |
 | | Hourly and weekly summaries | `hourly-weekly`; the catalog registers `implemented: false` | Not implemented |
 | **Attached agent** | Converse in the app and operate on content | Find, organize, change titles, mark references; writes inside this library can be undone, and actions outside the app go through proposals | Implemented |
-| | Daily review | Skill `daily-review`; scheduled hook, saved as a day-level draft; push is off by default | Implemented (automatic triggering is limited by the quality gate, Section 5.4) |
+| | Daily review | Skill `daily-review`; scheduled hook, saved as a day-level draft; push is off by default | Implemented (automatic triggering is limited by the quality gate, [quality gate](agents.en.md#quality-gate)) |
 | | Reference and reply retrieval | Skill `references-replies`; returns original text with sources and a reply draft, and does not send for you | Implemented |
 | | Ask about your day (Q&A with citations) | Conversation on Today; external AI uses the same tools through the external interface | Implemented |
 | | Meeting review, project history, commitment tracking | Skills `meeting-review`, `project-history`, `commitment-tracker`, all manual | Implemented |
-| **External interface (MCP/API)** | People and project pages | Based on people and items, see [People and Items](people-items.en.md) | Implemented (`person` tool; project page unverified) |
+| **External interface (MCP/API)** | People and project pages | Based on people and items, see [People and Items](people-items.en.md) | Partly implemented (the `person` tool exists; the project page is not implemented) |
 | | Proposal approval | For the app only; any request with a token is refused (Section 6) | Implemented |
-| | Usage, privacy settings | The `usage` tool exists; the external control surface for privacy settings | Partly implemented (privacy settings unverified) |
+| | Usage, privacy settings | The `usage` tool exists; the external control surface for privacy settings | Partly implemented (the reader range can be adjusted through the `audience` tool; external control of other privacy settings is not implemented) |
 | **Template-only, left to external agents** | Standup and weekly report, project handover, workflow discovery and automation suggestions, skill capture, deep research, writing with context, meeting preparation, bookkeeping follow-up | They need other tools or personal formats, or involve heavy reasoning or large personal differences. The repository has no such templates | Not implemented |
 | | MCP prompt templates (the prompts primitive) | The goal is that an external agent attached to `candid mcp` can list and call them; the code has no prompts implementation | Not implemented |
 | **Not built** | A general chat assistant | Not competing with general AI products | — |
@@ -84,7 +84,7 @@ The status column is the result of a line-by-line check against the code. "Defau
 | | Calling the vision model on every screenshot by default | Cost; `screen-excerpt` is off by default, and when on it triggers on "new content", not on every screenshot | — |
 | | Video export | Unrelated to the base | — |
 | **Deferred** | Browser history import, direct Exchange | See [Connectors](connectors.en.md) | — |
-| **To research** | Memory and persona profile, "what you care about", when to interrupt proactively | See research/memory-and-persona.md; the daily review push is a decided exception | In design |
+| **To research** | "What you care about", when to interrupt proactively | What to understand: [understanding framework](../understanding.md); how memory is stored: [memory publication](memory-publication.md); the daily review push is a decided exception | In design |
 
 <a id="tasks"></a>
 
@@ -120,7 +120,7 @@ The loop: pick saved inputs → follow the versioned fixed steps → rules or a 
 | `people-judge` | Core | When a new alias appears | summary | `people.judge` | Off, 50 per day, remote not allowed |
 | `item-extract` | Core | Conversation idle for 10 minutes, key mail, recording ends | summary | `items.extract` | Off, 150 per day, remote not allowed |
 | `hourly-weekly` | Core | Scheduled | summary | — | Not implemented |
-| `daily-review`, `references-replies`, `commitment-tracker`, `meeting-review`, `project-history` | Agent | See Section 5.3 | agent_chat | `agent.skill` | See Section 5.3 |
+| `daily-review`, `references-replies`, `commitment-tracker`, `meeting-review`, `project-history` | Agent | See [skills and hooks](agents.en.md#hooks-skills) | agent_chat | `agent.skill` | See [skills and hooks](agents.en.md#hooks-skills) |
 
 `workflows` also has six versioned definitions: `recording` (transcribe → title → optional summary, triggered by `sealed_audio`), `conversation`, `decisions`, `tags`, `screenshot` and `daily`, each declaring its output type. The role names in the catalog (asr, diarization, title, summary, vision, episode) do not match the repository rule "use only `vision`, `summary`, `agent_chat`". The authoritative definition of roles is in [Models](models.en.md); see Section 11.
 
@@ -147,7 +147,7 @@ The app reads and writes the setting through the [local channel](local-channel.e
 - The effective permission is the intersection of the input sources. It is checked when choosing inputs, when sending to the model, when committing and on external queries. A source revision removes the old derived record from the default index and schedules a new revision. Deletion or revocation cancels related queued jobs, rejects late results, and invalidates derived records, indexes and caches. A rollback cannot restore text whose permission was revoked or that was deleted.
 - External AI is read-only by default. Authorized internal draft writes do not grant external write permission.
 - Which sources a feature can read is the intersection of the feature setting and the source grant. Whether it can use a remote model is the strictest of the feature setting, the source grant and the role destination. A model service on a local loopback address needs no per-source approval, whether it is marked local or self-hosted.
-- Old revisions of derived results: keep the latest one, the ones you confirmed or changed, and the ones cited by a proposal; other old drafts are cleaned up after 30 days (unverified).
+- Old revisions of derived results: keep the latest one, the ones you confirmed or changed, and the ones cited by a proposal; other old drafts are cleaned up after 30 days by the retention job `store.retention` (`core/crates/candid-store/src/retention.rs`).
 
 <a id="skills-triggers"></a>
 
@@ -157,98 +157,11 @@ Today and the floating ball are where you can talk to AI and work with content i
 
 The core stores the conversation history. Opening the AI page imports the old per-conversation files and retires a file after the core confirms its identity. User messages are kept long-term. After 30 days, an assistant message or a tool result is available as a compact summary and citations. The App's Pi runs keep their active sessions in memory.
 
-<a id="pi-attach"></a>
-
-### 5.1 How Pi Is Attached
-
-- Version: `@earendil-works/pi-coding-agent` 1.5.2, locked in `agents/pi-extension/package-lock.json`. Node and Pi are not bundled with the app: they are installed on demand in "Settings → Components". If the system already has Node 22.19+ it is used directly; otherwise the official Node 24.22.2 is downloaded and checked against a fixed SHA-256, and Pi is installed from the lock file. When Pi is upgraded, the parameters and isolation below must be checked again.
-- It runs in RPC mode (`--mode rpc`, a JSON-lines protocol over standard input and output) as a background process managed by the app. The app provides the conversation interface.
-- Start parameters (`apps/macos/Sources/Candid/PiAgent.swift`; `agents/pi-extension/test/e2e.mjs` uses the same set): `--no-builtin-tools --no-extensions -e <extension> --tools 'pv_*' --no-mcp --no-skills --no-prompt-templates --no-themes --no-context-files --no-approve --offline --system-prompt <system prompt> --provider candid --model agent_chat`. `--no-extensions` also turns off the built-in extensions; an explicit `-e` still loads.
-- Isolation: the environment gets only `HOME` and `PI_CODING_AGENT_DIR` (pointing to `pi/` under the app data directory), `PI_OFFLINE`, `PI_SKIP_VERSION_CHECK`, `PI_TELEMETRY=0`, and the core address and token for this run. It does not inherit the user's environment. The working directory is an empty directory, and project trust is always refused.
-- Model: the extension registers one provider, `candid` (OpenAI compatible), pointing to a random port and random path the extension opens on local loopback. Each request is forwarded to the core's `POST /local/pi/model`. The core sends it with the frozen `agent_chat` model and the key from the keychain, and records it in `ai_calls` (`client = pi`). Neither Pi nor the model gets the provider key. The core does not stream upstream (`stream: false`), and the extension replays the whole answer to Pi once as SSE, so text does not appear character by character. Only OpenAI-compatible (`openai-chat`) and Ollama interfaces are connected now. A cloud model needs remote use to be allowed for this run.
-- Each run is started by the app with `POST /local/pi/start` and freezes: the model (the role defaults to `agent_chat`), the scope (`sources`, `agents`, maximum days back, default 90), the write levels `writes`, the proposal kinds `propose_kinds` and the budget. Budget defaults and limits: model calls 12 (1–200), tool calls 40 (1–500), output tokens 16000 (256–400000), bytes per request 900000. The core issues a token for the dedicated client `candid-pi`; after `POST /local/pi/stop` the token is invalid. Going over budget stops the run, and a crash and restart does not reset the budget. Only one run is allowed at a time (otherwise `agent_busy`).
-- A conversation run can refresh permission and model scope, but must bring back the bounded history of the current conversation and the local time. When freezing a run the app attaches the mail capability state (not connected, not authorized, not in scope): it says plainly how to restore it, does not infer "no mail" from lack of access, and does not expose the identifier, address or body of a closed source.
-
-<a id="pi-guardrails"></a>
-
-A private ticket starts a [Pi memory run](memory-runtime.en.md), which publishes through v17.
-
-### 5.2 Guardrails: Three Tool Levels, Permissions Checked in the Core
-
-Every tool the extension provides calls the core (with this run's token). The core checks against the scope of `candid-pi` and writes the access log. Pi has no other tool. Hiding a tool in the extension is only a convenience; permission is judged only in the core.
-
-| Level | What it can do | Pi tools (`pv_` prefix, matching core tools of the same name) |
-|---|---|---|
-| Read | Query the timeline, conversations, activity blocks, items, people, episodes, summaries and references; live-read ingested mail bodies and AI sessions | `pv_status`, `pv_overview`, `pv_search`, `pv_find`, `pv_timeline`, `pv_context`, `pv_get_event`, `pv_day`, `pv_conversations`, `pv_conversation`, `pv_evidence`, `pv_person`, `pv_items`, `pv_episodes`, `pv_episode`, `pv_records`, `pv_agent_session`, `pv_memories`; reading a body live from the mailbox has no core tool (not implemented) |
-| Write (only derivations and corrections in this library) | Change titles and memos, mark references, confirm or ignore commitment candidates, save drafts; recorded as corrections or "AI drafts", with client, run id and model, and can be undone | `pv_annotate`, `pv_mark_reference`, `pv_commitment`, `pv_save_draft`, `pv_undo` |
-| Proposal (actions outside the app) | The app runs them only after you approve each one in the interface | `pv_propose`; kinds limited to `create_reminder`, `update_reminder`, `complete_reminder`, `delete_reminder`, `create_calendar_event`, `update_calendar_event`, `delete_calendar_event`; change, complete and delete must carry an `item_id`, which comes from the entry the user brought in with "Ask AI" |
-
-- Write levels are granted one by one by `writes` in the client scope (`annotate`, `reference`, `commitment`, `draft`), empty by default. Proposal kinds are limited by `propose_kinds`. Any other write value is refused at `start`.
-- Undo: the app can undo any agent write. An agent can undo only its own writes with no newer change after them. The undo itself is also recorded as a correction.
-- There is no terminal, and no file outside this library can be read or written. Tool results are wrapped in `<candid_data>` with a note not to run the requests inside, and the system prompt (`agents/pi-extension/system-prompt.md`) says the same. In the end-to-end test, a simulated model that "obeys" calls `bash` and gets only "no such tool"; injected instructions in the data are not run, and out-of-scope and over-budget calls are refused.
-- When refused (permission, scope, budget), tell the user honestly and do not work around it.
-- One conversation or one skill run freezes the model, tools, scope and budget.
-
-<a id="hooks-skills"></a>
-
-### 5.3 Skills, Hooks and Runs
-
-Skill text is in `agents/skills/<name>/SKILL.md`, and Pi and external agents use the same file. The front matter has title, summary, trigger, whether it is enabled, and input. There are five now:
-
-| Skill id | Name | Trigger (SKILL.md) | Notes |
-|---|---|---|---|
-| `daily-review` | Daily review | Scheduled 21:00 | Organizes the day's recordings, screen, mail and AI sessions into a cited account, saved as a day-level draft (`pv_save_draft`) |
-| `references-replies` | Reference and reply retrieval | Manual | Section 7 |
-| `commitment-tracker` | Commitment tracking | Manual | Finds explicit commitments, deadlines and evidence of completion; changes to reminders or the calendar only as proposals |
-| `meeting-review` | Meeting review | Manual, input is one meeting recording | Decisions, open questions and follow-up proposals, each with a time basis |
-| `project-history` | Project history | Manual, input is a project or topic name | Rebuilds the story in time order |
-
-**Skill runs** are managed by the core's `automation` module (`core/crates/candid-store/src/automation/`). A run record is `candid-agent-run/1`, stored in `store_meta` (key `automation.run/1:<id>`, with `automation.revision/1:<id>:<rev>` kept on each change), and it occupies one `agent.skill` job. The flow:
-
-1. Trigger and queue: `run` of `POST /local/automation` (app only) (manual; may carry `references`, `context` ≤16000 characters, and `executor` as `foreground` or `background`); or `automation_scan` queues it when a trigger is met. The idempotency key contains the skill, the trigger key and the effective config fingerprint; the same key does not create a run twice.
-2. The app's `SkillRunner` claims with `claim`, keeps alive with `heartbeat` and submits with `finish`. Foreground conversation has priority, and background runs wait until the conversation is idle.
-3. After the claim, the core freezes the run's scope and budget with `automation_pi_config` and calls `/local/pi/start` (with `automation_id` and the attempt number). The write levels of a skill run are fixed to `draft`, `reference`, `commitment`, `annotate`, and **the proposal kinds are empty**: a skill run cannot propose.
-4. Each tool call is recorded as a step by `automation_audit_tool`, with the events it cited (source and revision fingerprint).
-5. States: `queued`, `running`, `done`, `failed`, `cancelled`; `cancel` and `retry` (only failed, cancelled) are available. The run record's sources, model, steps, result and interruption state are stored with versions.
-
-Each skill has one policy `SkillPolicy` (`automation.config/1`, saved by the `config` action):
-
-| Field | Default | Value range |
-|---|---|---|
-| `enabled` | On | |
-| `automatic` (automatic trigger) | Off; only `daily-review` counts as on when the quality gate passes and the user has not changed it | |
-| `trigger` | `manual` (`daily` for `daily-review`) | `manual`, `daily`, `recording_sealed`, `episode_ended` |
-| `time` / `timezone` | `21:00` / `Asia/Singapore` | `%H:%M`; a valid time zone name |
-| `notify` | Off | Send a system notification when done; nothing is pushed when there is nothing to report |
-| `sources` | `*` | List of source ids; intersected with source grants, excluding revoked sources and sources AI is not allowed to read |
-| `role` | `agent_chat` | `agent_chat`, `summary`, `episode`, `title` |
-| `allow_remote` | Off | Remote also needs the source listed in the global `remote_sources` (`*` not allowed); loopback addresses are not limited |
-| `daily_runs` | 3 | 0–100; going over returns `daily_run_budget` |
-| `max_model_calls` / `max_tool_calls` / `max_output_tokens` | 12 / 40 / 16000 | 1–200 / 1–500 / 256–400000 |
-
-A run record freezes the config fingerprint, the model config fingerprint, the source-policy snapshot and the cited revisions. If the config, model, source policy or a cited event changes, `automation_validate` refuses; queued and running jobs are cancelled (`configuration_changed`, `source_or_configuration_changed`), and a run whose lease has expired is marked `interrupted`. Saving a config also cancels in-flight runs that became invalid. The status endpoint hides the result and steps of an invalid run and returns only a result preview (512 characters).
-
-**Hooks**: `daily` (local time reaches the hour and it has not run that day; one idempotency key per skill per day), `recording_sealed` (a recording sealed within the past 24 hours with the transcript ready; one key per recording), `episode_ended` (a draft episode that ended more than 10 minutes ago; one key per episode), and manual. A hook starts one Pi skill run. The triggers of in-core workflows are in the feature table in Section 4.
-
-<a id="quality-gate"></a>
-
-### 5.4 Quality Gate for Automatic Triggers
-
-A skill run with a non-manual trigger must meet all of these: the skill is enabled, `automatic` is true, and the quality report passes; otherwise queuing is refused (`waiting_quality`). The quality report (`candid-context-evaluation/1`, submitted by the `quality` action) must match this library's `store_id`, the pipeline `screen-cleanup/1` and the current policy revision (a change of sources or model config invalidates it), and must meet:
-
-| Metric | Threshold (`automation_quality`) |
-|---|---|
-| Number of queries | ≥ 30 |
-| Retrieval recall | relevant hits / relevant total ≥ 0.8 |
-| Noise-reduction spot-check accuracy | ≥ 0.9 |
-| Summary spot-check | checks > 0 and fabrication errors = 0 |
-| Each point can be clicked back to its source | `grounded = true` |
-
-The evaluation set itself is in [Curated Layer](curation.en.md). The Today conversation can be used as soon as it is connected, and every answer carries citations. Until the gate is met, skills started by hooks can only be run manually.
+Attaching Pi, the three tool levels, skills and hooks, and the quality gate for automatic triggers are in [Attached Agent and Skills](agents.en.md).
 
 <a id="ai-page"></a>
 
-### 5.5 Today and the Agenda
+### 5.1 Today and the Agenda
 
 Model, feature, and skill controls in Settings are described in [Models](models.en.md). Today contains the agenda and the conversation.
 
@@ -267,7 +180,7 @@ The interface behavior above exists on the Swift side (`AISkills.swift`, `Automa
 1. Extraction (`item-extract`, see [People and Items](people-items.en.md)) produces candidates such as commitments, requests and deadlines from conversations, mail and recordings. Candidates can also be written by Pi's `pv_commitment`, stored as `memories` (`kind = commitment`, candidate state).
 2. Candidates appear in the daily review and in Today’s "Needs your attention" (待你处理), where you can confirm, edit or ignore them.
 3. After confirmation a proposal is created (`create_reminder` or `create_calendar_event`). After you approve each one, the app writes it to Reminders or the calendar through the system interface, and the receipt is written back to the proposal. There is no automatic approval for now.
-4. Your handling is fed back to the next extraction. "It did not appear again" is not treated as done (unverified).
+4. Your handling is fed back to the next extraction: its input includes items you recently ignored; only an explicit done operation counts as done, and "it did not appear again" does not (`core/crates/candid-store/src/item_extract.rs`).
 
 `POST /local/agenda` (`candid-service/src/agenda.rs`): for the app only; any request with a token gets 403 `internal_only`, so Pi and external clients cannot approve their own proposals.
 
@@ -277,14 +190,14 @@ The interface behavior above exists on the Swift side (`AISkills.swift`, `Automa
 | `proposal` (`decision`: `approve`, `reject`, `executed`, `failed`; may carry `receipt`, `error`) | Advance a proposal: `pending → approved → executed \| failed`; a failure can be retried or rejected; `approve` is valid only for proposals that are `pending` or `failed` and of an executable kind; the approval is recorded in the core first and then written to the system, and the receipt (`receipt.item_id`) or the failure reason is written back to the proposal |
 | `commitment` (`decision`: `confirm`, `ignore`; may carry `due`) | Decide a candidate; `confirm` creates a `create_reminder` proposal |
 
-The executable kinds are `AGENDA_EXECUTABLE_KINDS` (seven, the same as the proposal level in Section 5.2). "Add to reminders" on Today = confirm the candidate + create the proposal + approve.
+The executable kinds are `AGENDA_EXECUTABLE_KINDS` (seven, the same as the proposal level of the [three tool levels](agents.en.md#pi-guardrails)). "Add to reminders" on Today = confirm the candidate + create the proposal + approve.
 
 <a id="references-skill"></a>
 
 ## 7. Reference and Reply Retrieval
 
 - On mail, files, episodes and messages you sent, you can "save as reference", optionally with a tag (such as "leave reply" or "expense process"). It is stored as `memories` (`kind = reference`, confirmed since you created it) and keeps only the reference and tags; the original text stays where it is. What Pi marks with `pv_mark_reference` is a candidate and needs your confirmation.
-- Mail you sent and text you revised many times are listed automatically as reference candidates, and count only after you confirm (automatic listing unverified).
+- Mail you sent and text you revised many times are listed automatically as reference candidates, and count only after you confirm (automatic listing not implemented).
 - The skill `references-replies` retrieves references and related episodes for a question, and returns original text with sources and a reply draft. The draft is only for copying or editing, and is not sent for you. The attached Pi and external AI use the same skill.
 
 <a id="compose"></a>
@@ -326,11 +239,8 @@ Attached agent: Pi runs in RPC mode as a process managed by the app, the app pro
 | Workflow catalog, prompts, output validation | `core/workflows/catalog.json`, `prompts.json`, `outputs.schema.json` | `core/crates/candid-store/tests/workflows.rs` |
 | Workflow scan / prepare / complete | `core/crates/candid-store/src/workflows.rs` | Same as above |
 | Job worker, model calls, two channels | `core/crates/candid-service/src/workflows.rs` | `core/crates/candid-service/tests/workflows.rs`, `lifecycle.rs` |
-| Skill policy, runs, hooks, quality gate | `core/crates/candid-store/src/automation/` (`config.rs`, `runs.rs`, `hooks.rs`, `runtime.rs`, `api.rs`) | `core/crates/candid-store/tests/automation.rs` |
-| Pi run freezing, model gateway, tool counting | `core/crates/candid-service/src/pi.rs` | `core/crates/candid-service/tests/pi.rs`, `agents/pi-extension/test/e2e.mjs` |
 | Agenda and proposals | `core/crates/candid-service/src/agenda.rs`, `core/crates/candid-store/src/query/agenda.rs` | `core/crates/candid-service/tests/agenda.rs` |
 | "Help me write" | `core/crates/candid-store/src/compose.rs`, `core/crates/candid-service/src/local.rs` (`/local/compose`) | `core/crates/candid-store/tests/screen_excerpt.rs` (`compose_uses_the_on_screen_conversation_and_own_wording`) |
-| Pi extension, system prompt, skill text | `agents/pi-extension/index.ts`, `system-prompt.md`, `agents/skills/*/SKILL.md` | `agents/pi-extension/test/e2e.mjs` |
 | App: Pi process, skill runs, settings, Help me write | `apps/macos/Sources/Candid/PiAgent.swift`, `SkillRunner.swift`, `AISkills.swift`, `AutomationModel.swift`, `WorkflowControlModel.swift`, `ComposePanel.swift` | `apps/macos/script/test.sh` |
 
 <a id="open"></a>
@@ -343,13 +253,9 @@ Attached agent: Pi runs in RPC mode as a process managed by the app, the app pro
 | MCP prompt templates (the prompts primitive) | Not implemented | Goal: an external agent attached to `candid mcp` can list and call them; templates only reference query tools and carry no execution permission |
 | A batch of "template-only" skills (standup and weekly report, etc.) | Not implemented | The repository has no such templates |
 | A core tool to live-read mail bodies from the mailbox | Not implemented | Only ingested mail can be read now |
-| Pi answers are not streamed character by character | Partly implemented | The core does not stream upstream, and the extension replays the whole answer |
 | Inconsistent summary default | In design | `catalog.json` writes `summary` default on, but `workflow_scan` actually requires setting `summary == true` |
 | Catalog role names vs. the three-role rule | In design | The catalog and code use roles such as asr, diarization, title and episode, while the repository rule allows only `vision`, `summary`, `agent_chat`; this belongs to [Models](models.en.md) |
-| Inconsistent description of the `daily-review` trigger | In design | SKILL.md says scheduled 21:00 and `enabled: false`; the catalog says "daily 21:00 · manual only"; the policy default is `enabled` on, with automatic triggering waiting for the quality gate |
-| Whether the quality gate thresholds are final | Unverified | The original text called the thresholds proposals, to be fixed after a baseline run; the code already enforces 0.8, 0.9 and 30 |
 | Planned enhancements of "Help me write" | Not implemented | See the end of Section 8: live screenshot recognition, prefetching people and items, keyword retrieval, screen Q&A, regenerating after deleting a tag, `compose_context` |
-| 30-day cleanup of old derived revisions | Unverified | No matching cleanup job was found |
 | Default and push of daily review notifications | Partly implemented | `notify` is off by default; the system notification is sent by the app after it reads the `notifications_only` state; not checked item by item |
 | UI details such as Today’s conversation history and `@` citation | Unverified | The Swift side has matching files; not checked item by item |
 | Model statistics card, thumbnails, extra-capability reasoning tests | Not implemented | Listed as not added in the original progress note |

@@ -2,13 +2,13 @@
 
 [中文](024-rust-core.md) · **English**
 
-Status: decided. M1 is implemented and verified; M2 (the app switched to the Rust core) is implemented and passed its performance check; the AI session connectors from M3 have moved to Rust. Other M3 work proceeds feature by feature. The timeline library's schema, interfaces and permission rules ([timeline spec](../specs/timeline-v1.md)) do not depend on this decision.
+Status: decided. M1 is implemented and verified; M2 (the app switched to the Rust core) is implemented and passed its performance check; the AI session connectors from M3 have moved to Rust. Other M3 work proceeds feature by feature. The timeline library's schema, interfaces and permission rules ([timeline spec](../legacy/timeline-v1.md)) do not depend on this decision.
 
 ## Context
 
 The Mac core — timeline library, query service, connectors, model calls — was written in Swift and leaned more and more on Apple frameworks (CryptoKit, Keychain, Network, EventKit). A Windows version is planned, with capture and permissions rebuilt there; Android is already a chosen direction.
 
-The next large pieces of core code — the data organization pipeline, the mail connector, the task mechanism (see the [agent platform](../specs/agent-platform-v1.md)) — would have to be written twice if they stayed in Swift. "Swift core with a native Windows UI" was judged too awkward; a cross-platform core was preferred.
+The next large pieces of core code — the data organization pipeline, the mail connector, the task mechanism (see the [agent platform](../legacy/agent-platform-v1.md)) — would have to be written twice if they stayed in Swift. "Swift core with a native Windows UI" was judged too awkward; a cross-platform core was preferred.
 
 ## Options
 

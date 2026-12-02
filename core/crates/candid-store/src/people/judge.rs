@@ -1,4 +1,4 @@
-//! Which alias pairs are worth asking a model about, and what to do with the answer (docs/plans/data-layer-v1.md
+//! Which alias pairs are worth asking a model about, and what to do with the answer (docs/legacy/data-layer-v1.md
 //! §1.3–1.4, call #7).
 //!
 //! 1. **Candidates** (rules only): the same name in different apps, one name containing the other, a mail display

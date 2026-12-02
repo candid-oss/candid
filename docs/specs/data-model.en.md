@@ -133,19 +133,19 @@ The values were set after measuring on real data. The raw data is in [Storage me
 
 1. **Screenshots are stored as WebP (quality about 60)** (implemented). On 12 real screenshots, WebP at quality 60 averages about 122 KB, about one third of JPEG. OCR character recall is within the same range of variation as JPEG at quality 40, HEIC and AVIF. Why WebP: fast to encode; Windows and browsers can show it directly; HEIC needs an extension on Windows; AVIF is slow to encode.
    - OCR runs on the original picture before compression. The stored image is mainly for people to look at, and for recognition again later if needed. The app hands the raw pixels to `candid encode-webp`, and the core statically links libwebp to encode.
-   - Lower the resolution further for secondary screens and non-focused windows (unverified).
+   - Lower the resolution further for secondary screens and non-focused windows (not implemented).
 2. **Screenshot dedup**: perceptual-hash dedup at capture, plus later merging of adjacent near-identical screenshots (not implemented, see section 7).
 3. **Screenshots are retained for 90 days.** Once desktop capture writes directly into the library, the core replaces WebP, JPEG and PNG screenshot originals at 90 days with WebP previews up to 512 pixels on the longest side. Recognized text and event references remain. Replay can display the preview. If decoding or writing fails, the original is kept and retried after 24 hours. The [screenshot budget](#budget) can take effect sooner.
 4. **Recordings**:
-   - Current implementation: a new Mac recording is first written as PCM WAV and split into segments. Transcription and speaker analysis read the WAV. After processing, the core replaces the original with AAC (`audio/mp4`, mono, 48 kbps, with the sample rate of the segment itself and not lower than 16 kHz) and deletes the WAV. Encoding uses the system `afconvert`, runs outside the storage lock, and replacing the original is one atomic swap. Only new segments imported with `compact_to` are handled (implemented).
-   - Design goal: the Mac writes AAC while recording (segmented MP4, finalized once per second) and no longer writes WAV first. After an unexpected exit, everything before the last unfinalized fragment can be recovered. On disk it is split into 10-minute parts, which the user does not see. (Partly implemented: the app already shows signs of incrementally written segmented AAC. Writing while recording and the 10-minute parts are unverified.)
+   - The Mac writes AAC while recording (fragmented MP4, mono; 48 kbps at 16 kHz and below, at most 64 kbps at higher rates) and finalizes one fragment per second: an unexpected exit loses at most the last second, recovered at the next start. One recording is one file, split only after a day (`apps/macos/Sources/Candid/Recording/SegmentedRecordingWriter.swift`, `RecordingJournal.swift`).
+   - The older path, writing WAV first and having the core replace it with AAC after processing, is used only for old segments imported with `compact_to`: encoding uses the system `afconvert`, runs outside the storage lock, and replacing the original is one atomic swap.
    - Why AAC (`.m4a`): both Mac and Windows have a built-in encoder. The transcription model resamples to 16 kHz mono before recognition, so a higher sample rate is of no use. 48 kbps is about one fifteenth of WAV. MP3 is not chosen (worst at low bitrates). Opus is smaller, but on Mac it needs a bundled encoder library.
    - **Release condition**: for the same recording before and after compression, the transcript is basically the same, and the voiceprint match score drops by no more than a threshold. Voiceprint recognition itself is of low reliability, so its baseline must be made reliable first, otherwise this condition cannot discriminate. (Unverified.)
    - Old WAV segments are converted to AAC by a background conversion (implemented, see section 12).
 5. **Database slimming**:
    - `store_meta` holds only small configuration. The input and revisions of screen episodes go into tables of the derived layer, no longer stored twice. (Partly implemented: revisions are deleted and the input is slimmed down to references. The input is still in `store_meta` and has not moved into derived tables. The `settings` table is not built, and `store_meta` still doubles as configuration.)
    - Evidence locators store only the chunk number and the character range, not the body text. (Implemented: `screen-selector/2`.)
-   - Sync progress stores only the position, not the content. (Partly implemented: for AI session entries there are two checkpoint tables, `agent_session_entries` and `agent_file_counts`. Moving out the old inline progress and path-hash dedup are unverified.)
+   - Sync progress stores only the position, not the content. (Partly implemented: for AI session entries there are two checkpoint tables, `agent_session_entries` and `agent_file_counts`; old inline progress moves out once the new batch commits (`core/crates/candid-store/src/agents/checkpoints.rs`). Storing paths and hashes once is not implemented.)
    - Derived JSON is stored in compressed form (implemented): raw DEFLATE (RFC 1951), the blob mime is `application/json+deflate`, the suffix is `.json.deflate`, and `sha256` is the hash of the compressed bytes. New writes are compressed at once, and old ones are converted in batches in the background (`json_blobs.rs`, and `json_compaction.rs` in the service layer). The "zstd" mentioned in the old design was not adopted. Loading derived JSON into tables is not implemented.
 6. **Background retention.** Change records, access logs and model call records are kept for 90 days. Superseded episode and digest drafts are kept for 30 days. Recordings and memories have no age-based cleanup. The light `store.retention` job is triggered by the next expiry or a relevant library write and uses the power gate. It records CPU time, wall time and cleanup counts. The same power rules apply while [automatic organization](workflows.en.md#organization-setting) is paused.
 7. **Retiring the old storage**: keep only one data root. The old desktop ledger and the old media library are deleted after conversion, together with the matching migration and reconciliation code in the core. (Partly implemented: the ledger has been moved out of the library on the author's machine. The migration and switch-over code in `migration.rs` and `desktop.rs` is still there, and the old media tables in `durable.rs` are still created.)
@@ -159,7 +159,7 @@ Only the tables, key fields and status are listed. The field-level list is whate
 
 | Group | Tables | Design requirement | Status |
 |---|---|---|---|
-| Sources and records | `sources`, `source_cursors`, `threads` | Sources and authorization; sync position stores only the position and has a size limit; meeting, conversation and email threads | Implemented (the cursor size limit is unverified) |
+| Sources and records | `sources`, `source_cursors`, `threads` | Sources and authorization; sync position stores only the position and has a size limit; meeting, conversation and email threads | Implemented (the cursor size limit is not implemented: the code sets no limit on cursor length) |
 | | `events` | Add extendable `end_ms`, `repeat_count`, `tier`, `tier_by` | Partly implemented: `end_ms` exists; `repeat_count`, `tier`, `tier_by` not implemented |
 | Originals and text | `blobs` | Keyed by `sha256`; add `fidelity`, `codec`, `phash`, `replaced_by`, `tier` | Partly implemented: `sha256` key, `mime_type`, `rel_path`; the other new columns are not implemented, and encodings are told apart by mime and suffix |
 | | `event_blobs`, `text_chunks`, `event_text`, full-text index | References to the current representation; chunks and references; rebuildable projections | Implemented |
@@ -177,7 +177,7 @@ Only the tables, key fields and status are listed. The field-level list is whate
 
 ## 11. How deletion and compaction affect each other
 
-1. Before deleting or compacting, compute the affected set: content derived from the target, memories and corrections that reference it, and index entries that would become invalid. The dry run and the execution use the same computation. (Unverified: the deletion flow computes the affected set, but there is no dry-run entry point.)
+1. Before deleting or compacting, compute the affected set: content derived from the target, memories and corrections that reference it, and index entries that would become invalid. The dry run and the execution use the same computation. (Partly implemented: the deletion flow computes the affected set; the dry-run entry point is not implemented.)
 2. **Delete**: write a tombstone and hide the content from queries and agents at once; cancel related jobs; delete derived content and indexes; clean chunks and originals that nobody references (`delete.rs`). (Implemented.)
 3. **Compact**: write no tombstone, write a reduction record; replace the original with the representation one level lower; mark evidence links that reference it as "compacted", and the references stay valid. (Partly implemented: replacing the original exists, and file deletion in the screenshot budget follows the order of point 2, deleting rows in a transaction first and deleting files after commit. Reduction records and the "compacted" mark are not implemented.)
 4. A late job checks tombstones and reduction records before committing. Content that was deleted or compacted is not regenerated or restored. (Partly implemented: the tombstone check exists. The reduction record check is not implemented along with `reductions`.)
@@ -191,7 +191,7 @@ A released version may carry a v8 library, so the core's transactional upgrade c
 | Version | Content | Status |
 |---|---|---|
 | v9 | Delete the write-only revisions of screen episodes; episode input no longer stores the original text and is rebuilt from the chunk table when used | Implemented (test `v8_upgrade_stores_large_content_once`) |
-| v10 | Episode input and evidence locators no longer repeat the event ID and the chunk family hash on every line; evidence locators change to `screen-selector/2`, and the query interface restores the old format when reading | Implemented (the upgrade code is on the same chain; a dedicated v10 test is unverified) |
+| v10 | Episode input and evidence locators no longer repeat the event ID and the chunk family hash on every line; evidence locators change to `screen-selector/2`, and the query interface restores the old format when reading | Implemented (the upgrade code is on the same chain; there is no dedicated v10 test) |
 | One-time conversions | Convert existing screenshots to WebP, compress derived JSON (raw DEFLATE), convert old WAV recordings to AAC, WAL limit | Implemented: background, in batches, resumable, idempotent (`library_conversion.rs`, `json_blobs.rs`, `media_compaction.rs`). Tests cover screenshot conversion (`tests/library_conversion.rs`) and AAC (`tests/audio_compaction.rs`). Derived JSON conversion has only unit tests. |
 | Old desktop ledger | Moved out of the library after a byte-by-byte check shows no difference | Done on the author's machine; the matching migration and reconciliation code is still to be deleted (not implemented) |
 
@@ -217,8 +217,8 @@ Version history: v2 adds `ai.prompt`, `ai.work` and `agent_event_revisions`; v3 
 | Screenshot budget | `candid-store/src/screenshot_budget.rs`; entry point `/local/desktop/free-space` in `candid-service/src/local.rs` | `candid-store/tests/screenshot_budget.rs` |
 | Age-based screenshot, draft and log retention | `candid-store/src/retention.rs`, `candid-service/src/retention.rs` | `candid-service/tests/lifecycle.rs` |
 | Near-duplicate merging of screen text | `candid-store/src/screen_cleanup.rs` | `candid-store/tests/screen_pipeline.rs` |
-| Deletion order | `candid-store/src/delete.rs` | `candid-store/tests/records.rs` and others (exact files unverified) |
-| Content signature at capture | `apps/macos/Sources/DesktopCore/DesktopSamplingPolicy.swift` | Unverified |
+| Deletion order | `candid-store/src/delete.rs` | `candid-store/tests/ingest.rs`, `curated.rs`, `items.rs`, `merge.rs` |
+| Content signature at capture | `apps/macos/Sources/DesktopCore/DesktopSamplingPolicy.swift` (`DesktopContentSignature`) | No dedicated test |
 
 <a id="open"></a>
 
@@ -236,20 +236,19 @@ Version history: v2 adds `ai.prompt`, `ai.work` and `agent_event_revisions`; v3 
 | Tombstone reason `compacted`, the "compacted" reference mark after compaction | Not implemented | Section 11 |
 | Move the input of screen episodes into derived tables | Not implemented | Sections 4 and 9 |
 | Turn evidence embedded in `screen.text` records into references | Not implemented | First confirm it does not affect the record fingerprint |
-| Store the path and hash of AI session entries once; move out old inline progress | Unverified | Measured: moving it out line by line directly would grow the table from 82 MB to 221 MB, so the duplicates must be removed first |
+| Store the path and hash of AI session entries once | Not implemented | Measured: moving it out line by line directly would grow the table from 82 MB to 221 MB, so the duplicates must be removed first |
 | Delete the old migration and reconciliation code and the old media tables | Not implemented | Section 9, point 7 |
-| Write AAC while recording, 10-minute parts | Unverified | Section 9, point 4 |
 | Audio compression release condition (transcript and voiceprint comparison) | Unverified | The voiceprint baseline must be made reliable first |
-| Lower resolution for secondary screens and non-focused windows | Unverified | |
+| Lower resolution for secondary screens and non-focused windows | Not implemented | |
 | Real effect of not storing duplicate screenshots at capture | Unverified | The gain is not counted in the existing space estimate |
 | Delete the file after derived JSON is loaded into tables | Not implemented | |
 | Verification method: for each feature in section 2, pick two or three real questions and run them; compare space before and after conversion; check dedup and near-duplicate merging for wrong merges with an evaluation set | To do | The evaluation set is in the [Curation spec](curation.en.md) |
-| Feature gap: whether the derived flows for episode summaries, extraction and the entity layer are connected end to end | Unverified | At the time of the old verification, episode generation had stopped, and extraction and entities had almost no data. The curated layer has been rebuilt since, so this needs to be verified again. |
+| Effect of the derived flows on real data | Unverified | The whole chain (excerpts, activity blocks, people, items) runs end to end on synthetic data in the lifecycle test `lifecycle.rs`; the effect on real data is read from the standard-day scorecard |
 
 <a id="sources"></a>
 
 ## 15. Sources
 
-- Sections 2 to 12 of the old document `docs/specs/data-model-v1.md` (section 1, the current-state measurements, and section 13, the verification results, went to [Storage measurements](../research/storage-measurements.md); the open items of section 13 were merged into the table above).
+- Sections 2 to 12 of the old document `docs/legacy/data-model-v1.md` (section 1, the current-state measurements, and section 13, the verification results, went to [Storage measurements](../research/storage-measurements.md); the open items of section 13 were merged into the table above).
 - The five items "already decided" in section 13 (you set the storage limit, memory does not pin originals, recordings are stored as AAC, screenshots are stored as WebP, age-based downgrade is on by default) are written into sections 5, 8 and 9 of this document. The dated record is in the [Decision log](../decisions/log.md).
-- This document replaces the parts of the old [Timeline library spec](timeline-v1.md) (data root layout, data structures, and migration of existing data) that overlap with storage governance. Table structure details are in the [Storage spec](storage.en.md).
+- This document replaces the parts of the old [Timeline library spec](../legacy/timeline-v1.md) (data root layout, data structures, and migration of existing data) that overlap with storage governance. Table structure details are in the [Storage spec](storage.en.md).

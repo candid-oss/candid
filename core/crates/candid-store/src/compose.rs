@@ -1,4 +1,4 @@
-//! Drafting a reply from the user's own history (docs/plans/ai-v1-plan.md §4, M3). The App sends what is on screen
+//! Drafting a reply from the user's own history (docs/legacy/ai-v1-plan.md §4, M3). The App sends what is on screen
 //! when the shortcut was pressed (app, window title, selected text, text already in the input field) and the
 //! user's instruction; this builds the model request from the AI-readable layer, and the service makes the call.
 //!

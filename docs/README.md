@@ -2,71 +2,103 @@
 
 **English** · [中文](#中文)
 
-Start with the one-page documents, then go to the spec for the part you are changing. How documents are organized and written is defined in [standard.md](standard.md).
+Documents fall into five groups: what the product is now (true today), how it is designed, what comes next, the owner's fix-it list, and the record of what was done and why. How documents are organized and written is defined in [standard.md](standard.md).
 
-| Document | Language | Topic |
+| Group | Where | Language |
 |---|---|---|
-| [Product](product.md) | 中文 | What Candid is, for whom, what it will not do, how we know it works |
-| [Understanding framework](understanding.md) | 中文 | What Candid tries to understand about a person, from which evidence, for which reader; what it never asks (draft) |
-| [Architecture](architecture.md) | 中文 | Processes and modules, data paths, dependency rules, extension seams, known debts |
-| [Engineering](engineering.md) | 中文 | Design principles, code rules, test order, recipes per kind of change, definition of done |
-| [Documentation standard](standard.md) | 中文 | Kinds of documents, required sections, status vocabulary, linking, versions |
-| [Glossary](glossary.md) | 中文 | What each term means here |
-| [Contracts](contracts/README.md) | 中文 | Everything others depend on, and the test that guards each |
-| [Specs](specs/README.md) | English and 中文 | One spec per topic: connectors, storage, data model, curation, people and items, models, query, workflows, design system |
-| [Decisions](decisions/README.md) | ADRs in English and 中文; log in 中文 | Why things are the way they are |
-| [Changelog](changelog.md) | 中文 | What each version delivered |
-| [Roadmap](roadmap.md) | 中文 | What is next, what is later, what awaits a decision |
-| [Research](research/README.md) | 中文 | Measurements, experiments and references |
-| [Data locations and migration](data-migration.md) | 中文 | Every place Candid writes to disk; what backup carries |
+| Product (true today) | [product](product.md), [understanding](understanding.md) (draft), [architecture](architecture.md), [engineering](engineering.md), [glossary](glossary.md), [data locations](data-migration.md), [contracts](contracts/README.md), [specs](specs/README.md) | Specs in English and 中文; the rest 中文 |
+| Design | [design/](design/README.md): design documents and HTML mockups | 中文 |
+| Planning | [roadmap](roadmap.md), [plans/](#plans) | 中文 |
+| Feedback | [feedback.md](feedback.md): small issues the owner reported, fixed in batches | 中文 |
+| Record | [decisions](decisions/README.md), [research](research/README.md), [records/](records/README.md) (finished plans, dispatch and review reports), [changelog](changelog.md), [legacy/](legacy/README.md) (redirect pages for old section references) | ADRs in English and 中文; the rest 中文 |
 
 ## 中文
 
-### 从哪读起
+文档分五类，每类回答一种问题。不确定一句话算不算数时，以「产品说明」为准。
+
+<a id="product"></a>
+
+### 一、产品说明：现在是什么
+
+这一类只写现在为真的东西。没实现的会标「未实现」，没核对过的标「未验证」。
 
 | 你想知道 | 读 |
 |---|---|
 | 这个产品要成为什么、不做什么、一个功能该不该做 | [产品定位](product.md) |
 | Candid 要认识一个人的哪些方面、看什么证据、给谁看、哪些不问 | [认识框架](understanding.md)（草稿） |
 | 系统有哪些进程和模块、数据怎么流、往哪里扩展、欠着什么 | [架构总图](architecture.md) |
-| 代码怎么写、测试怎么跑、各类改动怎么做、什么算完成 | [工程规范](engineering.md) |
+| 代码怎么写、测试怎么跑、什么算完成 | [工程规范](engineering.md) |
 | 一个词在这个项目里指什么 | [术语表](glossary.md) |
+| 数据写在磁盘的哪里、备份带走什么 | [数据位置与迁移](data-migration.md) |
 | 哪些东西不能悄悄改 | [契约清单](contracts/README.md) |
 | 某一块的具体行为和规则 | [规格索引](specs/README.md) |
-| 为什么这么定 | [决定索引](decisions/README.md) |
-| 每个版本做了什么 | [版本记录](changelog.md) |
-| 接下来做什么、什么在等决定 | [待办](roadmap.md) |
-| 做过哪些调研和实验 | [研究与实验](research/README.md) |
-| 数据写在磁盘的哪里、备份带走什么 | [数据位置与迁移](data-migration.md) |
-| 文档本身怎么写、怎么放 | [文档规范](standard.md) |
 
-### 目录
+<a id="design"></a>
 
-| 位置 | 内容 | 索引 |
-|---|---|---|
-| `specs/` | 规格，一个主题一份；旧规格保留为搬迁对照页 | [specs/README.md](specs/README.md) |
-| `contracts/` | 对外承诺及守护它们的测试 | [contracts/README.md](contracts/README.md) |
-| `decisions/` | 决策记录与决定流水 | [decisions/README.md](decisions/README.md) |
-| `research/` | 调研、实测、对照实验、参考 | [research/README.md](research/README.md) |
-| `plans/` | 正在进行的计划，做完即删 | 见下 |
+### 二、设计：怎么想的、长什么样
 
-### 进行中的计划
+| 你想知道 | 读 |
+|---|---|
+| 记忆、界面、AI 任务为什么这样设计，完整方案和取舍 | [设计稿](design/README.md#designs) |
+| 界面长什么样，你选过哪一版 | [界面样张](design/README.md#mockups)（浏览器打开） |
+
+设计稿不是现状：和规格冲突时以规格为准。
+
+<a id="planning"></a>
+
+### 三、规划：接下来做什么
+
+| 你想知道 | 读 |
+|---|---|
+| 下一版做什么、之后做什么、什么在等你决定 | [待办](roadmap.md) |
+| 正在做的事做到哪了 | 下面的进行中计划 |
+
+<a id="plans"></a>
+
+**进行中的计划**（做完即删，或移到过程记录）：
 
 | 计划 | 内容 |
 |---|---|
-| [重定规格总规划 v2](plans/respec-v2.md) | 统领下面三份：四块问题（AI 职责、记忆、功能、改造）、接缝约定、阶段与并行的工作流说明 |
-| [重定规格：接缝约定](plans/respec-seams.md) | 并行工作的共同约定：交接的对象、读写接口、冷启动状态、读者范围、名字对照 |
-| [产品重塑 v1](plans/product-reshape-v1.md) | 默认界面只放主线；现有页面、设置、入口逐项的留、藏、删、并清单 |
-| [工作链路闭环 v1](plans/pipeline-loop-v1.md) | 启动、频次、积累、断了怎么补、清理，每一环闭环 |
+| [体验重整](plans/experience-reset.md) | 当前主线：每个界面只给人看有用、可信的信息；录音和语音开箱能用；新用户几天数据就能看到第一版认识。分工、验收和清理都在这里 |
 | [认识框架 v1](plans/understanding-v1.md) | 定认识框架，做基本盘与「给 AI 的关于我」的实验；收着讨论过、待定的方案 |
-| [数据层对照实验](plans/data-layer-lab.md) | 在真实数据副本上对比截图读取与整条数据层的效果 |
-| [自带语音 v1](plans/bundled-voice-v1.md) | App 自己下载和运行语音模型：原生推理程序、核心管下载与进程、声纹进时间线库；设计中，待主人确认方向 |
-| [Windows 界面与系统接入 v1](plans/windows-platform-v1.md) | 界面用 Tauri 写第一版，Mac 保持 SwiftUI；在 Mac 上清理核心与 App 里只适用于 Mac 的设定、补本地通道契约、搭界面骨架；系统接入等 Windows 电脑 |
+| [自带语音 v1](plans/bundled-voice-v1.md) | App 自己下载和运行语音模型：推理程序取上游发布包，核心管下载与进程，声纹进时间线库 |
+| [Windows 界面与系统接入 v1](plans/windows-platform-v1.md) | 界面用 Tauri 写第一版，Mac 保持 SwiftUI；先在 Mac 上清理只适用于 Mac 的设定、补本地通道契约、搭界面骨架；系统接入等 Windows 电脑 |
 | [Windows 本机语音 v1](plans/windows-voice-v1.md) | 核心的语音部分与 Mac 共用，推理程序换成 CPU 上的 sherpa-onnx；准确率在 Mac 上对照，测速等 Windows 电脑 |
-| [手机与多设备同步 v1](plans/mobile-sync-v1.md) | 手机是只在前台工作的第二入口；多台设备同步同一份时间线，重整理只在一台电脑上做；先做同步，再做安卓 App，iOS 随后；设计中 |
-| [功耗 v1](plans/power-v1.md) | 后台工作何时允许花电：一个开关、一处决定、不轮询、有账；代码已合并，待真实使用核对 |
-| [AI 功能 v1](plans/ai-v1-plan.md) | 搬迁对照页：内容已迁入规格、版本记录和待办 |
-| [数据层规划 v1](plans/data-layer-v1.md) | 搬迁对照页：内容已迁入规格、决定流水和待办 |
+| [手机与多设备同步 v1](plans/mobile-sync-v1.md) | 手机是只在前台工作的第二入口；多台设备同步同一份时间线；先做同步，再做安卓 App；设计中 |
+
+<a id="feedback"></a>
+
+### 四、反馈：你提的要修的点
+
+[细节反馈清单](feedback.md)：你用的时候说的小问题，每条记原话要点、查到的原因、打算怎么改，攒成一批统一改；改完你看过就删掉。清理时发现的工程小问题也记在这里。
+
+<a id="record"></a>
+
+### 五、记录：做过什么、为什么
+
+| 你想知道 | 读 |
+|---|---|
+| 和你讨论出了哪些决定、为什么这么定 | [决定流水与决策记录](decisions/README.md) |
+| 做过哪些调研和实验、看到了什么 | [研究与实验](research/README.md) |
+| 一件大事当时怎么推进的：派活、交接、审查、诊断 | [过程记录](records/README.md) |
+| 每个版本做了什么 | [版本记录](changelog.md) |
+| 代码注释里的旧章节号（如 `timeline-v1 §5.2`）去哪查 | [旧文档搬迁对照](legacy/README.md) |
+
+### 目录
+
+```
+docs/
+  README.md  standard.md                         本页、文档规范
+  product.md understanding.md architecture.md    产品说明
+  engineering.md glossary.md data-migration.md
+  contracts/  specs/
+  design/  design/mockups/                       设计稿与样张
+  roadmap.md  plans/                             规划
+  feedback.md                                    反馈
+  decisions/  research/  records/                记录
+  changelog.md  legacy/
+  assets/                                        图标等素材
+```
 
 ### 检查
 

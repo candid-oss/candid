@@ -52,7 +52,7 @@
 
 - screenpipe 与 MineContext：采用「任务 = 配置加提示词」「稳定编号」「只降权不删」「上下文分类」等做法，不采用终端执行者、逐张截图调视觉模型、合并时删旧条目；体现在 [curation](../specs/curation.md) 的降噪与抽取规则和 [workflows](../specs/workflows.md) 的固定流程。
 - 邮件：自己实现的采集型连接器，主路线读本机邮件 App 数据，加 IMAP 适配器，不依赖第三方邮件 MCP，不分别注册 OAuth 应用；体现在 [connectors](../specs/connectors.md)。
-- OpenClaw：采用画像可读可编辑、注入有上限、定时整理并附审阅说明等思路，目前只是研究议题（见 [记忆与人格研究](memory-and-persona.md)），没有被任何规格采用。
+- OpenClaw：采用画像可读可编辑、注入有上限、定时整理并附审阅说明等思路，当时只是研究议题，后续由[认识框架](../understanding.md)和[记忆设计稿](../design/memory.md)接手。
 - 取舍均为对公开资料的判断，借鉴任何第三方代码前先看许可证。
 
 ### Pi 隔离与护栏的对照实验（原 agent-platform-v1 §4.1，≤2026-11-18）

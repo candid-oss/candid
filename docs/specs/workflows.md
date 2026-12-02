@@ -4,7 +4,7 @@
 
 **状态**：部分实现。固定流程、挂接的 Pi、技能运行、提案与「帮我写」已实现；MCP 提示词模板、小时与周汇总、一批「只做模板」的技能未实现。
 
-本文规定哪些 AI 功能自己做、固定流程怎样定义、两种执行方式（核心内自动与挂接的 Pi）的边界与护栏、技能与触发、承诺与提醒、资料与回复检索、「帮我写」、执行位置。不规定数据整理流程，见 [整理层](curation.md)；不规定人物与条目，见 [人物与条目](people-items.md)；不规定模型角色、预算与调度，见 [模型](models.md)；不规定查询工具与访问方，见 [查询接口](query.md)。
+本文规定哪些 AI 功能自己做、固定流程怎样定义、两种执行方式（核心内自动与挂接的 Pi）的边界与护栏、技能与触发、承诺与提醒、资料与回复检索、「帮我写」、执行位置。不规定数据整理流程，见 [整理层](curation.md)；不规定人物与条目，见 [人物与条目](people-items.md)；不规定模型角色、预算与调度，见 [模型](models.md)；不规定查询工具与访问方，见 [查询接口](query.md)。Pi 的接入、工具护栏、技能与触发拆在[挂接的 agent 与技能](agents.md)。
 
 硬约束（同 [AGENTS.md](../../AGENTS.md)）：
 
@@ -36,7 +36,7 @@ Candid 同时是两样东西：
 - **独立产品**：不接任何外部 agent，也能完成浏览、搜索、简单回顾与待办草稿。
 - **个人 agent 基座**：把采集到的信息整理成干净、可引用、可纠正的数据，供外部 agent 读取。
 
-关键问题是「数据怎样处理干净」和「哪些功能做、哪些不做、哪些只做模板交给外部 agent」。任务定义与执行者分开。记忆与人格不在本文给默认设计（见 research/memory-and-persona.md）。
+关键问题是「数据怎样处理干净」和「哪些功能做、哪些不做、哪些只做模板交给外部 agent」。任务定义与执行者分开。记忆见[记忆发布](memory-publication.md)。
 
 原则：
 
@@ -68,13 +68,13 @@ Candid 同时是两样东西：
 | | 说话人与人物归并 | `people-judge`，出现新别名时（默认关，每日 50 次），见 [人物与条目](people-items.md) | 已实现 |
 | | 小时与周汇总 | `hourly-weekly`，目录登记 `implemented: false` | 未实现 |
 | **挂接的 agent** | 在 App 里对话并操作内容 | 查找、整理、改标题、标资料；本库内写入可撤销，App 外动作走提案 | 已实现 |
-| | 日回顾 | 技能 `daily-review`；定时钩子，存为天级草稿；推送默认关 | 已实现（自动触发受质量门槛限制，第 5.4 节） |
+| | 日回顾 | 技能 `daily-review`；定时钩子，存为天级草稿；推送默认关 | 已实现（自动触发受质量门槛限制，[质量门槛](agents.md#quality-gate)） |
 | | 资料与回复检索 | 技能 `references-replies`，返回带出处的原文和回复草稿，不代发 | 已实现 |
 | | 问问你的一天（带引用的问答） | 「今天」里的对话；外部 AI 经对外接口用同一套工具 | 已实现 |
 | | 会议回顾、项目历史、承诺跟踪 | 技能 `meeting-review`、`project-history`、`commitment-tracker`，均为手动 | 已实现 |
-| **对外接口（MCP/API）** | 人和项目页面 | 基于人物与条目，见 [人物与条目](people-items.md) | 已实现（`person` 工具；项目页未验证） |
+| **对外接口（MCP/API）** | 人和项目页面 | 基于人物与条目，见 [人物与条目](people-items.md) | 部分实现（`person` 工具已有；项目页未实现） |
 | | 提案审批 | 只供 App，带令牌的请求一律拒绝（第 6 节） | 已实现 |
-| | 用量、隐私设置 | `usage` 工具已有；隐私设置的对外控制面 | 部分实现（隐私设置未验证） |
+| | 用量、隐私设置 | `usage` 工具已有；隐私设置的对外控制面 | 部分实现（读者范围可经 `audience` 工具调整；其余隐私设置的对外控制未实现） |
 | **只做模板，交给外部 agent** | 站会与周报、项目交接、工作流发现与自动化建议、技能沉淀、深度研究、带上下文写稿、会议准备、记账跟进 | 需要其他工具或个人格式，推理量大或个人差异大。仓库里没有这些模板 | 未实现 |
 | | MCP 提示词模板（prompts 原语） | 目标是外部 agent 接上 `candid mcp` 就能列出并调用；代码里没有 prompts 的实现 | 未实现 |
 | **不做** | 通用聊天助手 | 不和通用 AI 产品竞争 | — |
@@ -84,7 +84,7 @@ Candid 同时是两样东西：
 | | 默认逐张截图调用视觉模型 | 成本；`screen-excerpt` 默认关，开启后也按「新内容」触发而非逐张 | — |
 | | 视频导出 | 与基座无关 | — |
 | **暂缓** | 浏览器历史导入、Exchange 直连 | 见 [连接器](connectors.md) | — |
-| **待研究** | 记忆与人格画像、「你关心什么」、主动打扰的时机 | 见 research/memory-and-persona.md；日回顾推送是已决定的例外 | 设计中 |
+| **待研究** | 「你关心什么」、主动打扰的时机 | 认识什么见[认识框架](../understanding.md)，记忆怎么存见[记忆发布](memory-publication.md)；日回顾推送是已决定的例外 | 设计中 |
 
 <a id="tasks"></a>
 
@@ -120,7 +120,7 @@ Candid 同时是两样东西：
 | `people-judge` | 核心 | 出现新别名时 | summary | `people.judge` | 关，每日 50，不许远程 |
 | `item-extract` | 核心 | 对话空闲 10 分钟、重点邮件、录音结束 | summary | `items.extract` | 关，每日 150，不许远程 |
 | `hourly-weekly` | 核心 | 定时 | summary | — | 未实现 |
-| `daily-review`、`references-replies`、`commitment-tracker`、`meeting-review`、`project-history` | agent | 见第 5.3 节 | agent_chat | `agent.skill` | 见第 5.3 节 |
+| `daily-review`、`references-replies`、`commitment-tracker`、`meeting-review`、`project-history` | agent | 见[技能与钩子](agents.md#hooks-skills) | agent_chat | `agent.skill` | 见[技能与钩子](agents.md#hooks-skills) |
 
 `workflows` 里另有六个版本化定义：`recording`（transcribe → title → 可选 summary，触发 `sealed_audio`）、`conversation`、`decisions`、`tags`、`screenshot`、`daily`，各声明输出类型。目录里的角色名（asr、diarization、title、summary、vision、episode）与「只用 `vision`、`summary`、`agent_chat`」的仓库规则不一致，角色的权威定义在 [模型](models.md)，见第 11 节。
 
@@ -147,7 +147,7 @@ App 经[本地通道](local-channel.md#local-organization)读写。核心新增�
 - 有效权限取输入来源的交集，在选择输入、发往模型、提交和对外查询时检查。来源修订使旧派生退出默认索引并安排新修订；删除或撤权取消相关排队任务、拒收迟到结果并使派生、索引、缓存失效。回退不能恢复已撤权或删除的正文。
 - 外部 AI 默认只读；内部授权草稿写入不授予外部写权限。
 - 功能能读哪些来源，取功能设置与来源授权的交集；能不能用远程模型，取功能设置、来源授权、角色目的地三者中最严的。本机回环地址上的模型服务不论标为本机还是自托管，都不需要逐来源批准。
-- 派生结果的旧修订：保留最新的、你确认或改过的、被提案引用的；其余旧草稿 30 天后清理（未验证）。
+- 派生结果的旧修订：保留最新的、你确认或改过的、被提案引用的；其余旧草稿 30 天后由保留任务 `store.retention` 清理（`core/crates/candid-store/src/retention.rs`）。
 
 <a id="skills-triggers"></a>
 
@@ -157,98 +157,11 @@ App 的「今天」和悬浮球可以与 AI 对话、操作内容。agent 不自
 
 AI 页的对话历史由核心保存。打开 AI 页时导入旧对话文件，核心确认对话身份后移除该旧文件。用户消息长期保留，助手回复和工具结果到 30 天后供回看的是摘要与引用。App 启动的 Pi 把运行中的会话保存在内存。
 
-<a id="pi-attach"></a>
-
-### 5.1 Pi 的接入方式
-
-- 版本：`@earendil-works/pi-coding-agent` 1.5.2，锁定在 `agents/pi-extension/package-lock.json`。Node 与 Pi 不随 App 打包：在「设置 → 组件」按需安装；系统已有 Node 22.19+ 时直接使用，否则下载官方 Node 24.22.2 并按固定 SHA-256 校验，Pi 按锁文件安装。升级 Pi 须重新核实下列参数与隔离。
-- 以 RPC 模式（`--mode rpc`，标准输入输出上的 JSON 行协议）作为 App 管理的后台进程运行；App 提供对话界面。
-- 启动参数（`apps/macos/Sources/Candid/PiAgent.swift`，`agents/pi-extension/test/e2e.mjs` 用同一组）：`--no-builtin-tools --no-extensions -e <插件> --tools 'pv_*' --no-mcp --no-skills --no-prompt-templates --no-themes --no-context-files --no-approve --offline --system-prompt <系统提示> --provider candid --model agent_chat`。`--no-extensions` 同时关掉内置插件；显式 `-e` 仍加载。
-- 隔离：环境变量只给 `HOME` 与 `PI_CODING_AGENT_DIR`（指向 App 数据目录下的 `pi/`）、`PI_OFFLINE`、`PI_SKIP_VERSION_CHECK`、`PI_TELEMETRY=0` 和本次运行的核心地址与令牌，不继承用户的环境。工作目录是空目录，项目信任一律拒绝。
-- 模型：插件注册唯一的提供方 `candid`（OpenAI 兼容），指向插件在本机回环上开的随机端口与随机路径；每次请求转给核心 `POST /local/pi/model`，核心用冻结的 `agent_chat` 模型和钥匙串里的密钥发出，记入 `ai_calls`（`client = pi`）。Pi 和模型都拿不到服务商密钥。核心对上游不流式（`stream: false`），插件把整段回答按 SSE 一次回放给 Pi，文字不逐字出现。目前只接 OpenAI 兼容（`openai-chat`）与 Ollama 接口；云端模型须本次运行允许远程。
-- 每次运行由 App 调 `POST /local/pi/start`，冻结：模型（角色默认 `agent_chat`）、范围（`sources`、`agents`、最多回溯天数默认 90）、写入档 `writes`、提案种类 `propose_kinds`、预算。预算默认与上限：模型调用 12（1–200）、工具调用 40（1–500）、输出 token 16000（256–400000）、单次请求字节 900000。核心为专用访问方 `candid-pi` 换发令牌；`POST /local/pi/stop` 后令牌失效；超预算即停止本次运行，崩溃重启不重置预算。同一时间只允许一个运行（否则 `agent_busy`）。
-- 对话运行可刷新权限与模型范围，但必须带回当前对话的有界历史及本地时间。App 在冻结运行时附带邮件能力状态（未连接、未授权、不在范围内）：直接说明恢复入口，不把无权读取推断成没有邮件，不暴露关闭来源的标识、地址或正文。
-
-<a id="pi-guardrails"></a>
-
-私有票据启动 [Pi 记忆运行](memory-runtime.md)，经 v17 发布。
-
-### 5.2 护栏：工具三档，权限在核心里检查
-
-插件提供的每个工具都调用核心（带本次运行的令牌），核心按 `candid-pi` 的范围检查并写访问日志；Pi 手上没有别的工具。插件里隐藏工具只是方便，权限只看核心。
-
-| 档 | 能做什么 | Pi 的工具（`pv_` 前缀，对应核心同名工具） |
-|---|---|---|
-| 读 | 查时间线、对话、活动块、条目、人物、片段、汇总、资料；现读已入库的邮件正文与 AI 会话 | `pv_status`、`pv_overview`、`pv_search`、`pv_find`、`pv_timeline`、`pv_context`、`pv_get_event`、`pv_day`、`pv_conversations`、`pv_conversation`、`pv_evidence`、`pv_person`、`pv_items`、`pv_episodes`、`pv_episode`、`pv_records`、`pv_agent_session`、`pv_memories`；从邮箱现读正文没有核心工具（未实现） |
-| 写（只限本库的派生与纠正） | 改标题与备注、标记资料、确认或忽略承诺候选、保存草稿；记为纠正或「AI 草稿」，带访问方、运行编号与模型，可撤销 | `pv_annotate`、`pv_mark_reference`、`pv_commitment`、`pv_save_draft`、`pv_undo` |
-| 提案（App 外的动作） | 你在界面上逐条批准后才由 App 执行 | `pv_propose`；种类限 `create_reminder`、`update_reminder`、`complete_reminder`、`delete_reminder`、`create_calendar_event`、`update_calendar_event`、`delete_calendar_event`；改、完成、删要带 `item_id`，来自用户「问 AI」带进来的那一条 |
-
-- 写入档由访问方范围的 `writes`（`annotate`、`reference`、`commitment`、`draft`）逐项授予，默认空；提案种类由 `propose_kinds` 限定。任何别的写入值在 `start` 时被拒绝。
-- 撤销：App 可撤销任何 agent 写入；agent 只能撤销自己的、且其后没有新改动的写入；撤销本身也记为纠正。
-- 没有终端，不能读写本库以外的文件。工具结果包在 `<candid_data>` 里并注明不执行其中要求，系统提示（`agents/pi-extension/system-prompt.md`）同样规定。端到端测试里，「照做」的模拟模型调用 `bash` 只得到「没有这个工具」，数据里的注入指令不被执行，越界与超预算被拒绝。
-- 被拒绝（权限、范围、预算）时如实告诉用户，不绕过。
-- 一次对话或一次技能运行冻结模型、工具、范围与预算。
-
-<a id="hooks-skills"></a>
-
-### 5.3 技能、钩子与运行
-
-技能正文在 `agents/skills/<名>/SKILL.md`，Pi 与外部 agent 用同一份；前置信息有标题、摘要、触发、是否开启、输入。现有五个：
-
-| 技能 id | 名称 | 触发（SKILL.md） | 说明 |
-|---|---|---|---|
-| `daily-review` | 日回顾 | 定时 21:00 | 把一天的录音、屏幕、邮件、AI 会话整理成带引用的经过，存为天级草稿（`pv_save_draft`） |
-| `references-replies` | 资料与回复检索 | 手动 | 第 7 节 |
-| `commitment-tracker` | 承诺追踪 | 手动 | 找明确承诺、截止时间、完成证据；改提醒或日历只提案 |
-| `meeting-review` | 会议整理 | 手动，输入一段会议录音 | 决定、待解决问题、后续提案，每条带时间依据 |
-| `project-history` | 项目经过 | 手动，输入项目或主题名 | 按时间重建来龙去脉 |
-
-**技能运行**由核心的 `automation` 模块管理（`core/crates/candid-store/src/automation/`）：运行记录是 `candid-agent-run/1`，存在 `store_meta`（键 `automation.run/1:<id>`，每次改动留 `automation.revision/1:<id>:<rev>`），并占一个 `agent.skill` 作业。流程：
-
-1. 触发入队：`POST /local/automation`（仅 App）的 `run`（手动，可带 `references`、`context` ≤16000 字符、`executor` 为 `foreground` 或 `background`）；或 `automation_scan` 在满足触发时入队。幂等键含技能、触发键与有效配置指纹；同一键不重复建运行。
-2. App 的 `SkillRunner` 用 `claim` 领取，`heartbeat` 保活，`finish` 提交；前台对话优先，后台运行等对话空闲。
-3. 领取后，核心用 `automation_pi_config` 冻结运行的范围与预算，调 `/local/pi/start`（带 `automation_id` 与尝试号）。技能运行的写入档固定为 `draft`、`reference`、`commitment`、`annotate`，**提案种类为空**：技能运行不能提案。
-4. 每次工具调用经 `automation_audit_tool` 记为步骤并附带引用的事件（来源与修订指纹）。
-5. 状态：`queued`、`running`、`done`、`failed`、`cancelled`；可 `cancel`、`retry`（仅 failed、cancelled）。运行记录的来源、模型、步骤、结果与中断状态版本化保存。
-
-每个技能一份策略 `SkillPolicy`（`automation.config/1`，经 `config` 动作保存）：
-
-| 字段 | 默认 | 取值范围 |
-|---|---|---|
-| `enabled` | 开 | |
-| `automatic`（自动触发） | 关；仅 `daily-review` 在质量门槛通过且用户未改过时视为开 | |
-| `trigger` | `manual`（`daily-review` 为 `daily`） | `manual`、`daily`、`recording_sealed`、`episode_ended` |
-| `time` / `timezone` | `21:00` / `Asia/Singapore` | `%H:%M`；有效时区名 |
-| `notify` | 关 | 完成后发系统通知；无事可报不推送 |
-| `sources` | `*` | 来源 id 列表；取与来源授权的交集，排除已撤销和不许 AI 读取的来源 |
-| `role` | `agent_chat` | `agent_chat`、`summary`、`episode`、`title` |
-| `allow_remote` | 关 | 远程需同时在全局 `remote_sources` 里列出该来源（不许 `*`）；回环地址不受限 |
-| `daily_runs` | 3 | 0–100，超出返回 `daily_run_budget` |
-| `max_model_calls` / `max_tool_calls` / `max_output_tokens` | 12 / 40 / 16000 | 1–200 / 1–500 / 256–400000 |
-
-运行记录冻结配置指纹、模型配置指纹、来源策略快照与引用修订；配置、模型、来源策略或被引用的事件变了，`automation_validate` 拒绝，排队与运行中的任务被取消（`configuration_changed`、`source_or_configuration_changed`），租约过期的运行记为 `interrupted`。保存配置时对失效的在途运行同样取消。状态接口对失效运行隐藏结果与步骤，并只返回结果预览（512 字符）。
-
-**钩子**：`daily`（本地时间到点且当天未跑，每技能每天一个幂等键）、`recording_sealed`（过去 24 小时内已封存且转写就绪的录音，每条一个键）、`episode_ended`（结束超过 10 分钟的草稿片段，每片段一个键）、手动。钩子启动一次 Pi 技能运行；核心内流程的触发见第 4 节的功能表。
-
-<a id="quality-gate"></a>
-
-### 5.4 自动触发的质量门槛
-
-非手动触发的技能运行必须同时满足：技能开启、`automatic` 为真、质量报告通过，否则入队被拒（`waiting_quality`）。质量报告（`candid-context-evaluation/1`，经 `quality` 动作提交）须匹配本库 `store_id`、流水线 `screen-cleanup/1` 与当前策略修订（来源与模型配置变化即失效），并满足：
-
-| 指标 | 阈值（`automation_quality`） |
-|---|---|
-| 查询数 | ≥ 30 |
-| 检索 recall | 命中相关数 / 相关数 ≥ 0.8 |
-| 降噪抽检准确率 | ≥ 0.9 |
-| 汇总抽检 | 检查数 > 0 且编造错误 = 0 |
-| 每条要点可点回原处 | `grounded = true` |
-
-评估集本身见 [整理层](curation.md)。「今天」里的对话接通即可用，回答都带引用；达标前钩子启动的技能只能手动运行。
+Pi 的接入、工具三档护栏、技能与钩子、自动触发的质量门槛见[挂接的 agent 与技能](agents.md)。
 
 <a id="ai-page"></a>
 
-### 5.5 「今天」与日程
+### 5.1 「今天」与日程
 
 设置页的模型、功能与技能开关见 [模型](models.md)。App 的「今天」呈现日程和对话：
 
@@ -267,7 +180,7 @@ AI 页的对话历史由核心保存。打开 AI 页时导入旧对话文件，�
 1. 抽取（`item-extract`，见 [人物与条目](people-items.md)）从对话、邮件、录音里产出承诺、请求、截止时间等候选；候选也可由 Pi 的 `pv_commitment` 写入，存为 `memories`（`kind = commitment`，候选状态）。
 2. 候选出现在日回顾和 「今天」的「待你处理」，可以确认、修改或忽略。
 3. 确认后生成提案（`create_reminder` 或 `create_calendar_event`）；你逐条批准后，App 通过系统接口写入「提醒事项」或日历，回执写回提案。暂不做自动批准。
-4. 你的处理回传给下一次抽取；「后来没再出现」不当作已完成（未验证）。
+4. 你的处理回传给下一次抽取：抽取的输入带上最近被你忽略的条目；只有明确的完成操作才算完成，「后来没再出现」不算（`core/crates/candid-store/src/item_extract.rs`）。
 
 `POST /local/agenda`（`candid-service/src/agenda.rs`）：只供 App，带令牌的请求一律 403 `internal_only`，所以 Pi 和外部客户端不能批准自己的提案。
 
@@ -277,14 +190,14 @@ AI 页的对话历史由核心保存。打开 AI 页时导入旧对话文件，�
 | `proposal`（`decision`：`approve`、`reject`、`executed`、`failed`；可带 `receipt`、`error`） | 推进提案：`pending → approved → executed \| failed`；失败可重试或拒绝；`approve` 只对 `pending`、`failed` 且属于可执行种类的提案有效；批准先记入核心再写系统，回执（`receipt.item_id`）或失败原因写回提案 |
 | `commitment`（`decision`：`confirm`、`ignore`；可带 `due`） | 决定候选；`confirm` 生成 `create_reminder` 提案 |
 
-可执行种类是 `AGENDA_EXECUTABLE_KINDS`（七种，同第 5.2 节提案档）。「今天」里点「加到提醒」= 确认候选 + 生成提案 + 批准。
+可执行种类是 `AGENDA_EXECUTABLE_KINDS`（七种，同[工具三档](agents.md#pi-guardrails)的提案档）。「今天」里点「加到提醒」= 确认候选 + 生成提案 + 批准。
 
 <a id="references-skill"></a>
 
 ## 7. 资料与回复检索
 
 - 在邮件、文件、片段、你发出的消息上可以「收藏为资料」，可选加标签（如「请假回复」「报销流程」）；存为 `memories`（`kind = reference`，你创建即已确认），只存引用和标签，原文留在原处。Pi 经 `pv_mark_reference` 标记的是候选，需你确认。
-- 你发出的邮件、多次修改过的文字自动列为资料候选，你确认后才算（自动列出未验证）。
+- 你发出的邮件、多次修改过的文字自动列为资料候选，你确认后才算（自动列出未实现）。
 - 技能 `references-replies` 按问题检索资料与相关片段，返回带出处的原文和一份回复草稿；草稿只供复制或修改，不代发。挂接的 Pi 与外部 AI 用同一个技能。
 
 <a id="compose"></a>
@@ -326,11 +239,8 @@ Rust store 保存作业与结果，service 调度并路由模型；语音与其�
 | 流程目录、提示、输出校验 | `core/workflows/catalog.json`、`prompts.json`、`outputs.schema.json` | `core/crates/candid-store/tests/workflows.rs` |
 | 固定流程 scan / prepare / complete | `core/crates/candid-store/src/workflows.rs` | 同上 |
 | 作业 worker、模型调用、双通道 | `core/crates/candid-service/src/workflows.rs` | `core/crates/candid-service/tests/workflows.rs`、`lifecycle.rs` |
-| 技能策略、运行、钩子、质量门槛 | `core/crates/candid-store/src/automation/`（`config.rs`、`runs.rs`、`hooks.rs`、`runtime.rs`、`api.rs`） | `core/crates/candid-store/tests/automation.rs` |
-| Pi 运行冻结、模型网关、工具计数 | `core/crates/candid-service/src/pi.rs` | `core/crates/candid-service/tests/pi.rs`、`agents/pi-extension/test/e2e.mjs` |
 | 议程与提案 | `core/crates/candid-service/src/agenda.rs`、`core/crates/candid-store/src/query/agenda.rs` | `core/crates/candid-service/tests/agenda.rs` |
 | 「帮我写」 | `core/crates/candid-store/src/compose.rs`、`core/crates/candid-service/src/local.rs`（`/local/compose`） | `core/crates/candid-store/tests/screen_excerpt.rs`（`compose_uses_the_on_screen_conversation_and_own_wording`） |
-| Pi 扩展、系统提示、技能正文 | `agents/pi-extension/index.ts`、`system-prompt.md`、`agents/skills/*/SKILL.md` | `agents/pi-extension/test/e2e.mjs` |
 | App：Pi 进程、技能运行、设置、帮我写 | `apps/macos/Sources/Candid/PiAgent.swift`、`SkillRunner.swift`、`AISkills.swift`、`AutomationModel.swift`、`WorkflowControlModel.swift`、`ComposePanel.swift` | `apps/macos/script/test.sh` |
 
 <a id="open"></a>
@@ -343,13 +253,9 @@ Rust store 保存作业与结果，service 调度并路由模型；语音与其�
 | MCP 提示词模板（prompts 原语） | 未实现 | 目标：外部 agent 接上 `candid mcp` 即可列出并调用，模板只引用查询工具，不带执行权限 |
 | 「只做模板」的一批技能（站会与周报等） | 未实现 | 仓库没有这些模板 |
 | 从邮箱现读邮件正文的核心工具 | 未实现 | 目前只能读已入库的邮件 |
-| Pi 回答不逐字流式 | 部分实现 | 核心对上游不流式，插件整段回放 |
 | 摘要默认值不一致 | 设计中 | `catalog.json` 写 `summary` 默认开，`workflow_scan` 实际要求设置 `summary == true` |
 | 目录角色名与三角色规则 | 设计中 | 目录与代码用到 asr、diarization、title、episode 等角色，仓库规则只允许 `vision`、`summary`、`agent_chat`；归属 [模型](models.md) |
-| `daily-review` 触发描述不一致 | 设计中 | SKILL.md 写定时 21:00 且 `enabled: false`；目录写「每天 21:00 · 仅手动」；策略默认 `enabled` 开、自动触发等质量门槛 |
-| 质量门槛阈值是否定稿 | 未验证 | 原文称阈值是提议，跑出基线后再定；代码已按 0.8、0.9、30 执行 |
 | 「帮我写」的原计划增强 | 未实现 | 见第 8 节末尾：截图实时识别、人物与条目预取、关键词检索、屏幕问答、标签可删后重生成、`compose_context` |
-| 派生旧修订 30 天清理 | 未验证 | 未查到对应清理任务 |
 | 日回顾通知的默认与推送 | 部分实现 | `notify` 默认关；系统通知由 App 取 `notifications_only` 状态后发出，未逐项核对 |
 | 「今天」的历史对话、`@` 引用等界面细节 | 未验证 | Swift 侧有对应文件，未逐项核对 |
 | 模型统计卡片、小图、额外能力推理测试 | 未实现 | 原进度说明里列为未加入 |

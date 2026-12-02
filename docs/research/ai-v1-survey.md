@@ -1,6 +1,6 @@
 # AI v1 调研结论与实测记录
 
-**状态**：已完成（2026-11-20 至 2026-11-21）。结论被 [curation](../specs/curation.md)、[models](../specs/models.md) 和 [people-items](../specs/people-items.md) 采用；2026-11-25 的真实数据对照实验另见 [data-layer-lab](../plans/data-layer-lab.md)（仍在进行）。
+**状态**：已完成（2026-11-20 至 2026-11-21）。结论被 [curation](../specs/curation.md)、[models](../specs/models.md) 和 [people-items](../specs/people-items.md) 采用；2026-11-25 的真实数据对照实验另见 [data-layer-lab](data-layer-lab.md)（仍在进行）。
 
 **问题**：回消息和抽日程的数据到底在哪里、质量怎么样？截图读取应该怎么分工（OCR 与视觉模型）？各环节哪些必须调模型，调多少次？
 
@@ -43,7 +43,7 @@
 - App 的截图 OCR 默认是手动，需要设为自动才有坐标；
 - 关键帧偏多（无 OCR 时约 72%）；
 - VLM 偶尔漏掉一条；
-- 经 LM Studio HTTP 发送 WebP 图片尚未实测（2026-11-25 的对照实验发现 WebP 被 LM Studio 拒收，已修复，见 [data-layer-lab](../plans/data-layer-lab.md)）；
+- 经 LM Studio HTTP 发送 WebP 图片尚未实测（2026-11-25 的对照实验发现 WebP 被 LM Studio 拒收，已修复，见 [data-layer-lab](data-layer-lab.md)）；
 - 录音说话人仍为空（2026-11-21 已接入）；
 - 模型调用还没有流式输出。
 
@@ -66,4 +66,4 @@
 - 模型分不清左右，名字要靠 OCR 稳定；这两条已写进截图摘录的流程规则。
 - 复用现有的 `vision`、`summary`、`agent_chat` 三个角色，质量不够就换模型，不加角色；被 [models](../specs/models.md) 采用。
 - 调用量估算被每功能每日调用上限采用；实际数据以 `ai_calls` 为准。
-- 2026-11-25 的对照实验修正了其中一些判断（任务形态和确定性校验比模型大小更重要；OCR 负责定位与校验而不是认字），见 [data-layer-lab](../plans/data-layer-lab.md)，本文不改写。
+- 2026-11-25 的对照实验修正了其中一些判断（任务形态和确定性校验比模型大小更重要；OCR 负责定位与校验而不是认字），见 [data-layer-lab](data-layer-lab.md)，本文不改写。

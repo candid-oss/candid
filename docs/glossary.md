@@ -119,11 +119,11 @@
 | 作业 | `jobs`、`job_kind` | 作业队列里的一件待办，如 `screen.summarize`、`items.extract`；模型只在作业里被调用 | 和流程：流程是定义，作业是一次执行 | [存储](specs/storage.md#jobs-changes-deletion) |
 | 固定流程 | workflow、`core/workflows/` | 固定步骤（scan → 作业队列 → prepare → 模型 → complete），没有模型自选工具的循环 | 和技能：流程在核心里自动跑，技能由 agent 执行 | [固定流程](specs/workflows.md#tasks) |
 | 功能（目录） | `features` | 流程目录里的一项开关，登记了触发、角色、每日上限，共 17 项，含五个技能 | 和流程、技能 | [固定流程](specs/workflows.md#tasks) |
-| 技能 | skill、`agents/skills/<名>/SKILL.md` | 一份给 agent 的任务说明，现有五个，Pi 和外部 agent 共用 | 技能运行也占一个 `agent.skill` 作业 | [固定流程](specs/workflows.md#hooks-skills) |
-| 挂接的 agent | Pi | App 启动的内置对话 agent，只带 Candid 扩展给的工具，关掉自带工具 | 和外部 agent | [固定流程](specs/workflows.md#pi-attach) |
-| 扩展 | `agents/pi-extension/` | Pi 的插件，工具全部转发给核心 | | [固定流程](specs/workflows.md#pi-guardrails) |
+| 技能 | skill、`agents/skills/<名>/SKILL.md` | 一份给 agent 的任务说明，现有五个，Pi 和外部 agent 共用 | 技能运行也占一个 `agent.skill` 作业 | [固定流程](specs/agents.md#hooks-skills) |
+| 挂接的 agent | Pi | App 启动的内置对话 agent，只带 Candid 扩展给的工具，关掉自带工具 | 和外部 agent | [固定流程](specs/agents.md#pi-attach) |
+| 扩展 | `agents/pi-extension/` | Pi 的插件，工具全部转发给核心 | | [固定流程](specs/agents.md#pi-guardrails) |
 | 外部 agent | Claude Code、Codex | 你自己的 agent，通过 MCP 或命令行接入，权限和 Pi 同一套 | 和挂接的 agent | [查询](specs/query.md#access) |
-| 工具三档 | | 读、写（只限本库派生与纠正，可撤销）、提案 | | [固定流程](specs/workflows.md#pi-guardrails) |
+| 工具三档 | | 读、写（只限本库派生与纠正，可撤销）、提案 | | [固定流程](specs/agents.md#pi-guardrails) |
 | 写入档 | `writes` | 范围里逐项授予的写权限：`annotate`、`reference`、`commitment`、`draft` | 和提案 | [查询](specs/query.md#scope) |
 | 回放 | replay | 在真实库副本上重跑生产流程的实验工具（`candid-lab`），不随产品发布 | | [架构](architecture.md#modules) |
 | 帮我写 | `/local/compose` | 走交互通道、用 `agent_chat` 的回复起草 | | [固定流程](specs/workflows.md#compose) |

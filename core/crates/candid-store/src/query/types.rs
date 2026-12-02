@@ -1,4 +1,4 @@
-//! Wire types for the read-only tools of docs/specs/timeline-v1.md §5.2. Field names are the spec's snake_case names
+//! Wire types for the read-only tools of docs/legacy/timeline-v1.md §5.2. Field names are the spec's snake_case names
 //! and absent optionals are omitted, matching the Swift encoder.
 
 use serde::{Deserialize, Serialize};

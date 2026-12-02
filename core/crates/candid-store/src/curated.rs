@@ -1,4 +1,4 @@
-//! The AI-readable layer (docs/plans/ai-v1-plan.md, 「AI 可读层」): conversations and their messages, and reading
+//! The AI-readable layer (docs/legacy/ai-v1-plan.md, 「AI 可读层」): conversations and their messages, and reading
 //! excerpts. An AI reads these clean objects by default instead of raw events (window switches, screenshots, OCR
 //! blocks); raw records are only reachable as evidence.
 //!

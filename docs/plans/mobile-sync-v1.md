@@ -4,9 +4,9 @@
 
 **目标**：多台设备共用同一份时间线和认识。手机是用户看得见的第二入口：给电脑收东西（录音、分享、随手记），也能在手机上问、看、写、确认，不需要电脑在身边。
 **不做**：手机上的后台默认采集（录屏、读屏、持续定位、常驻进程）；手机上的重整理（截图摘录、活动块、条目抽取、认识整理）；我们自己的云或账号；通话录音。
-**完成后**：同步的规则写成规格（新建同步规格，并改[连接器与入库协议](../specs/connectors.md)、[存储](../specs/storage.md)、[功耗 v1](power-v1.md) 的结论所在的规格）；结构的变化并入[架构总图](../architecture.md#platforms)，难以反悔的部分写决策记录；同步协议进[契约清单](../contracts/README.md)；新增 `apps/android/README.md`、`apps/ios/README.md`；本文件删除。
+**完成后**：同步的规则写成规格（新建同步规格，并改[连接器与入库协议](../specs/connectors.md)、[存储](../specs/storage.md)、[功耗 v1](../records/power-v1.md) 的结论所在的规格）；结构的变化并入[架构总图](../architecture.md#platforms)，难以反悔的部分写决策记录；同步协议进[契约清单](../contracts/README.md)；新增 `apps/android/README.md`、`apps/ios/README.md`；本文件删除。
 
-依据：[产品定位](../product.md)（本地优先、采集可见、安静）、[ADR-024](../decisions/024-rust-core.md)（手机上在进程内调用核心）、[功耗 v1](power-v1.md)、[入库协议](../specs/connectors.md#ingest-connectors)；2026-12-03 与主人的讨论（[决定流水](../decisions/log.md)）。
+依据：[产品定位](../product.md)（本地优先、采集可见、安静）、[ADR-024](../decisions/024-rust-core.md)（手机上在进程内调用核心）、[功耗 v1](../records/power-v1.md)、[入库协议](../specs/connectors.md#ingest-connectors)；2026-12-03 与主人的讨论（[决定流水](../decisions/log.md)）。
 
 <a id="summary"></a>
 
@@ -51,7 +51,7 @@
 
 ## 功耗规则
 
-手机比电脑更严，规则沿用[功耗 v1](power-v1.md) 的框架，只是更窄：
+手机比电脑更严，规则沿用[功耗 v1](../records/power-v1.md) 的框架，只是更窄：
 
 - **没有后台作业。** 手机上的核心不带作业队列和后台 worker。只有三种情况会花电：你正在用 App；你开始的录音；系统安排的同步。
 - **同步只在「充电并且连着 Wi-Fi」时由系统安排**，相当于电脑上「允许花电时才跑」。不自己定时，不常驻，不接推送。

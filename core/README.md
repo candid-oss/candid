@@ -50,7 +50,7 @@ candid mcp
 - As the app's helper it receives `--socket` and `--parent-pid`, and exits when the app goes away. A second core on the same root or socket exits with code 75.
 - Run directory: `CANDID_RUN_DIR`, otherwise `~/Library/Application Support/Candid/run` on macOS. `CANDID_TOKEN` and `CANDID_ENDPOINT` override the token and address.
 - The CLI and MCP shell never open the database; they call the running service.
-- Background processing follows one power gate ([power v1](../docs/plans/power-v1.md)): `candid power status`, `candid power pace <anytime|saver|manual>` (through the app's local socket), and `candid energy summary` for what background work cost. A core run without the app has unknown power, which counts as battery; declare it with `candid serve --power ac|battery`.
+- Background processing follows one power gate ([models: when to spend power](../docs/specs/models.en.md#power)): `candid power status`, `candid power pace <anytime|saver|manual>` (through the app's local socket), and `candid energy summary` for what background work cost. A core run without the app has unknown power, which counts as battery; declare it with `candid serve --power ac|battery`.
 
 ## Background work
 
@@ -90,7 +90,7 @@ App 本地通道的请求分发和变更推送共用一套实现。Unix 适配�
 
 **构建与测试**（需 Rust 1.88+，在 `core/` 下执行）：`cargo build --release -p candid-cli`、`cargo test --workspace`。部分服务测试使用仓库根目录 `data/` 下的公开语音样例，缺失时跳过，获取方式见 [services/voice](../services/voice/README.md)。
 
-**运行**：`candid serve --root <数据根目录>` 只监听 `127.0.0.1`，把 `endpoint.json` 和命令行令牌（0600）写入运行目录；`--root` 必填，不会默认指向 App 的资料库。作为 App 辅助进程时由 App 传入 `--socket` 和 `--parent-pid`，App 退出后核心随之退出；同一资料库已有核心运行时退出码为 75。运行目录默认 `~/Library/Application Support/Candid/run`，可用 `CANDID_RUN_DIR` 覆盖。后台处理只听一个电源闸门（[功耗 v1](../docs/plans/power-v1.md)）：`candid power status`、`candid power pace <anytime|saver|manual>`（经 App 核心的本地通道），`candid energy summary` 查后台计算的账；没有 App 时电源状态未知、按电池处理，可用 `candid serve --power ac|battery` 声明。
+**运行**：`candid serve --root <数据根目录>` 只监听 `127.0.0.1`，把 `endpoint.json` 和命令行令牌（0600）写入运行目录；`--root` 必填，不会默认指向 App 的资料库。作为 App 辅助进程时由 App 传入 `--socket` 和 `--parent-pid`，App 退出后核心随之退出；同一资料库已有核心运行时退出码为 75。运行目录默认 `~/Library/Application Support/Candid/run`，可用 `CANDID_RUN_DIR` 覆盖。后台处理只听一个电源闸门（[功耗 v1](../docs/records/power-v1.md)）：`candid power status`、`candid power pace <anytime|saver|manual>`（经 App 核心的本地通道），`candid energy summary` 查后台计算的账；没有 App 时电源状态未知、按电池处理，可用 `candid serve --power ac|battery` 声明。
 
 **后台工作**：一个后台线程（`candid-workflows`）跑固定流程：先是保持整理层最新、给作业排队的扫描，再是作业本身。它从不按节拍醒来。
 SQLite 连接在内存里按表计数写入；每个后台步骤声明自己读哪些表（`candid_store::background::SCANS`，以及 `candid-service/src/background.rs`

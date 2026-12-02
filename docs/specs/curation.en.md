@@ -218,7 +218,7 @@ Each sealed block is read once by the block reader (job `context.read`, prompt `
 
 The model request records ownership of each input revision in the charge transaction. Each revision belongs to either the old or the cross-source model path. A legacy summary can be projected with its original proof when the new block contains all of it. Other affected blocks keep their rule drafts and legacy `day` continues to read existing activity blocks. The core resolves model citation numbers and verifies output actions. Causal and new-object claims still need dedicated validation signals.
 
-The core provides paginated local-date `day_blocks` and revalidation of reverse provenance by block revision. UI and external tool bindings are pending. [Block and provenance handoff](../plans/context-blocks-handoff.md#interfaces)
+The core provides paginated local-date `day_blocks` and revalidation of reverse provenance by block revision. UI and external tool bindings are pending. [Day blocks query](query.md#day-blocks)
 
 <a id="extraction"></a>
 
@@ -337,13 +337,13 @@ Without an evaluation set, the thresholds above are only guesses.
 | Later improvements to screenshot excerpts | In design | Send only changed regions; OCR coordinates and layout rules instead of a model; accessibility first; cache layout per window |
 | Role name for activity blocks and the feature catalog | Unverified | The code looks for a configured role in the order `episode`, `summary`, `title`, and the feature catalog gives `screen-episodes` the role `episode`. Repository rules allow only `vision`, `summary` and `agent_chat`. See [models.en.md](models.en.md) |
 | Evaluation metrics (recall@10, extraction accuracy, token usage) | Not implemented | Section 12 |
-| Cross-source block entry points and semantic validation | Partially implemented | The core serves blocks and their provenance. UI and public bindings, causal checks and new-object checks are pending. See the [handoff](../plans/context-blocks-handoff.md#interfaces). |
+| Cross-source block entry points and semantic validation | Partially implemented | The core serves blocks and their provenance. UI and public bindings, causal checks and new-object checks are pending. See the [day blocks query](query.md#day-blocks). |
 
 <a id="sources"></a>
 
 ## 15. Sources
 
-- [timeline-v1.en.md](timeline-v1.en.md), the subsections "Derived layer: episodes, memories and corrections" and "Derived layer v5" (table structure, revision rules, `digests`, migration).
-- [agent-platform-v1.en.md](agent-platform-v1.en.md), the opening workflow table of "Data curation pipeline" and its subsections on ingest-time redaction, near-duplicate removal, boilerplate down-weighting, segmentation, extraction, recall, digests and evaluation set.
-- [ai-v1-plan.md](../plans/ai-v1-plan.md), the rules that still hold in the sections "AI-readable layer" and "M2 content extraction" (three layers, storage, key frames, merging).
-- [data-layer-v1.md](../plans/data-layer-v1.md), the section "Sources added to the curated layer".
+- [timeline-v1.en.md](../legacy/timeline-v1.en.md), the subsections "Derived layer: episodes, memories and corrections" and "Derived layer v5" (table structure, revision rules, `digests`, migration).
+- [agent-platform-v1.en.md](../legacy/agent-platform-v1.en.md), the opening workflow table of "Data curation pipeline" and its subsections on ingest-time redaction, near-duplicate removal, boilerplate down-weighting, segmentation, extraction, recall, digests and evaluation set.
+- [ai-v1-plan.md](../legacy/ai-v1-plan.md), the rules that still hold in the sections "AI-readable layer" and "M2 content extraction" (three layers, storage, key frames, merging).
+- [data-layer-v1.md](../legacy/data-layer-v1.md), the section "Sources added to the curated layer".

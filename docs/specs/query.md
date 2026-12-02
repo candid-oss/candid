@@ -116,7 +116,7 @@
 
 ### 已发布的事、认识与出处
 
-`work_threads` 与 `about_me` 按最新活动或更新时间续页，每页重验授权。`work_thread` 包含已关联的块，可有尚待整理的空主线。`context_reference` 按原引用参数重新校验授权、修订指纹和片段。已替换、删除或撤权的出处返回 `unavailable`，原因均为 `reference_unavailable`。Pi 使用外部读者档。外部反馈逐项要求对应的 `scope.writes`。详见[接入约定](../plans/context-tools-integration.md#v17-interface)。
+`work_threads` 与 `about_me` 按最新活动或更新时间续页，每页重验授权。`work_thread` 包含已关联的块，可有尚待整理的空主线。`context_reference` 按原引用参数重新校验授权、修订指纹和片段。已替换、删除或撤权的出处返回 `unavailable`，原因均为 `reference_unavailable`。Pi 使用外部读者档。外部反馈逐项要求对应的 `scope.writes`。参数与返回字段以[契约快照](../contracts/README.md#list)为准。
 
 <a id="ledger"></a>
 
@@ -271,7 +271,7 @@
 
 | 项 | 状态 | 说明 |
 |---|---|---|
-| `/local/` 接口清单的快照守护 | 未实现 | 对外只有 35 个工具有快照（`mcp-tools.json`、`candid-tools.txt`）；本地通道路径、方法和各命令的 `action` 没有成文契约，第 9 节靠人工从代码整理。应补一份路径清单快照和路由测试 |
+| `/local/` 接口清单的快照守护 | 未实现 | 对外只有 35 个工具有快照（`mcp-tools.json`、`candid-tools.txt`）；本地通道的路径清单已写成[本地通道](local-channel.md)规格，但它是人工从代码整理的，没有快照和路由测试守护 |
 | 整理层独立的 `raw` 授权 | 未实现 | 设计曾定「默认只开整理层，原始层需单独的 `raw` 授权，`evidence` 需要它」。`ClientScope` 里没有 `raw` 开关；`evidence` 与其他工具一样受 `text`、`derived` 和来源范围约束 |
 | 原始事件 ID 不直接暴露给 AI | 未实现 | 设计曾定整理层对象只带自己的 `id` 和出处说明。现在消息的 `ref` 是依据事件的 id，`evidence` 返回事件摘要 |
 | 旧原始工具降级为 `evidence` 下的能力 | 未实现 | `search`、`timeline`、`context`、`get_event` 等仍在对外目录里，只靠服务器说明和调用顺序降低优先级 |
@@ -287,6 +287,6 @@
 
 ## 12. 来源
 
-- [时间线库、查询接口与连接器 v1](timeline-v1.md)：4.10（访问方、审计与提案）、5（查询接口，含 5.1–5.4）。
-- [AI v1 计划](../plans/ai-v1-plan.md)：「AI 可读层」中「接口（MCP 和 Pi 用同一套）」一节（新一代工具 `find`、`conversations`、`conversation`、`day`、`person`、`items`、`evidence`）。
-- [Agent 平台 v1](agent-platform-v1.md)：4.1 写入档（`scope.writes`）。
+- [时间线库、查询接口与连接器 v1](../legacy/timeline-v1.md)：4.10（访问方、审计与提案）、5（查询接口，含 5.1–5.4）。
+- [AI v1 计划](../legacy/ai-v1-plan.md)：「AI 可读层」中「接口（MCP 和 Pi 用同一套）」一节（新一代工具 `find`、`conversations`、`conversation`、`day`、`person`、`items`、`evidence`）。
+- [Agent 平台 v1](../legacy/agent-platform-v1.md)：4.1 写入档（`scope.writes`）。

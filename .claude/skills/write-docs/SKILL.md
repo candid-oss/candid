@@ -14,7 +14,10 @@ description: 在本仓库新建或修改文档时使用：决定内容该放哪�
 | 一个主题现在的行为和规则 | `docs/specs/<主题>.md` | 中英文两个文件 |
 | 和主人讨论出的一个决定 | `docs/decisions/log.md` 加一行 | 中文 |
 | 影响结构、难以反悔的决定 | `docs/decisions/NNN-<标题>.md`，从 025 起编号 | 中英文两个文件 |
-| 一件正在做的事：目标、步骤、进度 | `docs/plans/<名字>.md`，做完删除 | 中文 |
+| 一件正在做的事：目标、步骤、进度 | `docs/plans/<名字>.md`，做完删除；有派活、诊断值得留的大计划移到 `docs/records/` | 中文 |
+| 主人审过的设计方案和取舍 | `docs/design/<主题>.md`，登记进 `docs/design/README.md` | 中文 |
+| 给主人选的界面样张 | `docs/design/mockups/<页面>.html`，登记进 `docs/design/README.md`，选定哪版记进决定流水 | 中文 |
+| 主人用的时候提的小问题 | `docs/feedback.md` 加一条 `dN`：原话要点、原因、打算 | 中文 |
 | 一次调研、实测、对照实验 | `docs/research/<名字>.md` | 中文 |
 | 合并进主分支的一个改动 | `docs/changelog.md` 的「未发布」加一条 | 中文 |
 | 要做但还没做的事、已知问题、要主人决定的问题 | `docs/roadmap.md` | 中文 |

@@ -10,7 +10,7 @@
 //! the last `<hours-back>` hours, and prints the prompt, text part and image path of each chosen screenshot.
 //! `apply` merges the replies as the job would and prints the resulting conversations and excerpts.
 //!
-//! Item extraction (docs/plans/data-layer-v1.md §2.2) is replayed the same way, on the conversations already in the copy:
+//! Item extraction (docs/legacy/data-layer-v1.md §2.2) is replayed the same way, on the conversations already in the copy:
 //!
 //! ```text
 //! cargo run -p candid-store --example excerpt_replay -- extract select <copy-root> <days-back> <chat,mail,meeting|*> <max> <last-n> > inputs.json

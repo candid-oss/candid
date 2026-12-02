@@ -13,7 +13,8 @@
 | [查询接口](query.md) |
 | 加一次模型调用，调预算或调度 | [模型调用](models.md) |
 | 改录音转写或语音输入 | [语音](speech.md) |
-| 加一个 AI 功能或技能 | [固定流程与 agent](workflows.md) |
+| 加一个 AI 功能 | [固定流程与 agent](workflows.md) |
+| 加一个技能、改 Pi 的工具或权限 | [挂接的 agent 与技能](agents.md) |
 | 改表结构、存储占用、保留策略 | [存储](storage.md)、[数据模型](data-model.md) |
 | 做页面 | [界面规范](design-system.md) |
 
@@ -35,8 +36,9 @@
 | [资料库](library.md) | [en](library.en.md) | 资料页的录音卡与文件卡、转写状态、会议结论、录音详情 | 已实现；个别项未实现 |
 | [查询接口](query.md) | [en](query.en.md) | 共同规则、23 个工具、调用顺序、访问方式与鉴权、范围、审计、提案 | 已实现；个别项未实现 |
 | [本地通道接口清单](local-channel.md) | [en](local-channel.en.md) | 核心本地通道（Unix 套接字）上的接口：`/local/…`、`/health`、App 自用的 `/v1/app_*`、整理总开关 | 已实现 |
-| [固定流程与 agent](workflows.md) | [en](workflows.en.md) | 功能取舍、固定流程框架、核心内自动与挂接的 Pi、技能与触发、承诺与提醒、「帮我写」 | 部分实现 |
-| [Pi 记忆运行](memory-runtime.md) | [en](memory-runtime.en.md) | Pi 运行、预算、发布、会前要点、拉取提示及协作说明 | 部分实现 |
+| [固定流程与 agent](workflows.md) | [en](workflows.en.md) | 功能取舍、固定流程框架、「今天」与日程、承诺与提醒、资料与回复检索、「帮我写」 | 部分实现 |
+| [挂接的 agent 与技能](agents.md) | [en](agents.en.md) | Pi 的接入、工具三档护栏、技能与钩子、自动触发的质量门槛 | 部分实现 |
+| [记忆整理与交付](memory-runtime.md) | [en](memory-runtime.en.md) | 核心固定流程写认识、预算与发布、今天页与菜单栏的交付、会前要点、拉取提示及协作说明 | 部分实现 |
 | [界面规范](design-system.md) | [en](design-system.en.md) | Mac 界面的文字、颜色、表面、组件、反馈、动效、时间线交互 | 部分实现 |
 
 各份规格的「未实现与待定」一节汇总在[待办](../roadmap.md)里。
@@ -45,11 +47,5 @@
 
 ## 搬迁对照页
 
-2026-11-26 之前的四份规格按主题拆分后，原文件保留为对照页：旧章节号和旧锚点各去了哪里。代码注释里按章节号的引用（例如 `agent-platform-v1 §2.6`、`data model v1 §9.1`）经这些页面查到新位置。对照页不再接受新内容。
+2026-11-26 之前的旧规格拆分后留下的对照页在 [legacy/](../legacy/README.md)。
 
-| 旧文件 | English | 内容去向 |
-|---|---|---|
-| [timeline-v1.md](timeline-v1.md) | [en](timeline-v1.en.md) | 存储、整理层、模型调用、查询接口、连接器 |
-| [agent-platform-v1.md](agent-platform-v1.md) | [en](agent-platform-v1.en.md) | 整理层、人物与条目、连接器、固定流程与 agent、模型调用 |
-| [data-model-v1.md](data-model-v1.md) | [en](data-model-v1.en.md) | 数据模型、存储 |
-| [design-system-v1.md](design-system-v1.md) | [en](design-system-v1.en.md) | 界面规范 |

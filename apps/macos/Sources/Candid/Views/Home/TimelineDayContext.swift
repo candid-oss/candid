@@ -5,7 +5,7 @@ import Observation
 
 /// What the core has organized for the day on the timeline (`day_timeline`), and the few things worth a glance on
 /// today (`today`: what waits on you, the next meeting). Reloads on a new day; refreshes on core changes at most every
-/// few seconds without dropping results already on screen (docs/plans/release-recovery.md#today).
+/// few seconds without dropping results already on screen (docs/records/release-recovery.md#today).
 @MainActor @Observable final class TimelineDayContext {
     /// Shared with the window chrome, which shows 「整理到 16:40」 for today.
     static let shared = TimelineDayContext()

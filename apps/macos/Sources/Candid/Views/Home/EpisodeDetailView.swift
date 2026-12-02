@@ -104,7 +104,7 @@ struct EpisodeMomentGroup: Identifiable, Equatable {
 /// Opened episode. Left: what it looked like, and the moments it went
 /// through. Right: what was on screen as text, then recognition and details
 /// on demand. Selecting a moment moves the shared playhead.
-/// The detail under the day row (docs/assets/mockups/timeline-home.html): the segment under the playhead with its
+/// The detail under the day row (docs/design/mockups/timeline-home.html): the segment under the playhead with its
 /// screenshots grouped by window (250 pt), the current screenshot with its place among them, and on the right
 /// (300 pt) what organizing read in it, or without organizing, the windows it spent time in.
 struct EpisodeDetailView: View {
