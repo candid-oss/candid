@@ -196,7 +196,7 @@ flowchart TB
 | 平台 | 形态 | 前提 | 状态 |
 |---|---|---|---|
 | macOS | App 加辅助进程形式的核心 | | 已实现 |
-| Windows | 新写平台端（界面、采集、权限），界面优先考虑 Flutter、以 Avalonia 作对照，对照后定；核心复用；App 与核心之间用命名管道 | 还清第 9 节的欠账；本地通道有接口清单和快照；核心里只适用于 Mac 的代码收进平台模块。见[界面与系统接入计划](plans/windows-platform-v1.md)、[本机语音计划](plans/windows-voice-v1.md) | 未实现 |
+| Windows | 新写平台端（界面、采集、权限），界面用 Tauri（Rust 后台加网页前端），Mac 保持 SwiftUI；核心复用；App 与核心之间用命名管道 | 还清第 9 节的欠账；本地通道有接口清单和快照；核心里只适用于 Mac 的代码收进平台模块。见[界面与系统接入计划](plans/windows-platform-v1.md)、[本机语音计划](plans/windows-voice-v1.md) | 未实现 |
 | 手机 | 卫星：录音、照片、分享入口加查看，数据同步到电脑上的核心。手机做不了持续的屏幕采集，也不适合常驻辅助进程 | 设备间同步的设计，目前没有 | 未实现 |
 | NAS 或 Linux 主机 | 不带界面的 `candid serve` | 远程访问需要认证和 TLS，目前只监听本机 | 未实现 |
 

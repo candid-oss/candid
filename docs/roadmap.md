@@ -151,7 +151,7 @@
 
 | 项 | 来源 | 说明 |
 |---|---|---|
-| Windows 端 | [架构 §8][u18] | 照[界面与系统接入计划](plans/windows-platform-v1.md)和[本机语音计划](plans/windows-voice-v1.md)做；A 部分在 Mac 上先做，系统接入等 Windows 电脑 |
+| Windows 端 | [架构 §8][u18] | 照[界面与系统接入计划](plans/windows-platform-v1.md)和[本机语音计划](plans/windows-voice-v1.md)做；界面用 Tauri；A 部分在 Mac 上先做，系统接入等 Windows 电脑 |
 | 手机卫星 | [架构 §8][u18] | 录音、照片、分享入口加查看；需要先设计设备间同步和手机来源的授权方式 |
 | 不带界面的 `candid serve`（NAS、Linux） | [架构 §8][u18] | 远程访问需要认证和 TLS，现只监听本机；时间线服务独立成进程的时机也等这类需求 |
 

@@ -6,14 +6,15 @@
 **不做**：Windows 上的本机语音推理（见 [Windows 本机语音 v1](windows-voice-v1.md)）；手机；不带界面的服务器版；系统「邮件」App、MailKit、小组件在 Windows 上的对应物；微软应用商店上架。
 **完成后**：结论并入[架构总图](../architecture.md#platforms)、[查询接口](../specs/local-channel.md#local-channel)、[连接器与入库协议](../specs/connectors.md)、[数据位置与迁移](../data-migration.md)和[契约清单](../contracts/README.md)；新增 `apps/windows/README.md`；本文件删除。
 
-依据：[ADR-024](../decisions/024-rust-core.md)（Rust 核心加各平台原生壳）、[架构总图的欠账](../architecture.md#debts)、[Voxt、VoxtMini 与 opencode 调研](../research/voice-and-platform-survey.md)；2026-12-02 主人定 Windows 界面优先考虑 Flutter，Avalonia 作为对照（[决定流水](../decisions/log.md)）。
+依据：[ADR-024](../decisions/024-rust-core.md)（Rust 核心加各平台原生壳）、[架构总图的欠账](../architecture.md#debts)、[Voxt、VoxtMini 与 opencode 调研](../research/voice-and-platform-survey.md)；2026-12-02 主人定 Windows 界面直接用 Tauri 写第一版，不做对照，Mac 保持 SwiftUI（[决定流水](../decisions/log.md)）。
 
 <a id="summary"></a>
 
 ## 给主人看的一页
 
-- **界面优先考虑 Flutter，Avalonia 作对照。** 两者都能在 Mac 上编译、运行和测试，agent 平时在 Mac 上就能开发 Windows 界面。Flutter 排在前面，是因为它一套界面能覆盖 Mac、Windows 和以后的手机，生态也大得多。如果以后决定全平台只写一套界面，它是唯一连手机也能覆盖的选项。
-- **用对照来定，不靠猜。** 第一批三个页面用 Flutter 和 Avalonia 各做一遍，都在 Mac 上跑，和现在的 SwiftUI 版并排比较：主人看手感，再看内存、CPU 和功耗的数字。顺带回答另一个问题：Mac 版要不要也改用 Flutter（见[等主人决定](#decisions)）。
+- **Windows 界面用 Tauri 写第一版，Mac 继续用 SwiftUI。** Tauri 的后台是 Rust，和核心同一种语言，截屏、读窗口文字、录音这些系统接入直接写在里面，不用跨语言。页面是网页（TypeScript），agent 写得最熟，在 Mac 上就能开发和测试。托盘、通知、快捷键、开机启动、自动更新、安装包都有官方插件或自带工具。
+- **opencode 弃用 Tauri 的两条理由在这里都不成立。** 一是 Mac 和 Linux 上的 WebKit 引擎慢、样式不一致：我们只在 Windows 上用 Tauri，那里的 WebView2 是 Chromium 内核。二是他们的核心是 TypeScript，在 Tauri 里只能另起进程：我们的核心本来就是独立的 Rust 进程。
+- **要盯住的是内存。** WebView2 会起几个进程。窗口关掉时销毁网页视图，只留托盘和 Rust 部分；常驻内存和功耗在 B 部分实测，和 Mac 版对比。
 - **先在 Mac 上把地基打好。** 核心里有几处只能在 Mac 上跑的代码和设定（通信方式、目录、文件锁、线程优先级、代理、录音压缩、应用标识、敏感应用的默认清单）。App 里还有一些本该属于核心的设定和判断（截图的保留天数和空间上限、采样频率、应用黑白名单）。这些先清理，Windows 版就不用把它们再写一遍，Mac 版也更干净。
 - **两端的约定写成带样例的契约。** App 和核心之间的每个接口都有样例文件，Mac 和 Windows 的测试解码同一批样例。谁改了接口没跟上，测试就失败。
 - **Windows 系统接入留到有 Windows 电脑时做。** 那部分需要真机调试：截屏、读窗口文字、录系统声音、托盘、通知、开机启动、打包签名。
@@ -22,29 +23,24 @@
 
 ## Windows 端的分层
 
-放在 `apps/windows/`。以 Flutter 为准写，分四块；如果对照后选了 Avalonia，四块不变，只换语言（C#）：
+放在 `apps/windows/`，Tauri 2。分两半：
 
-| 块 | 内容 | 能否在 Mac 上测试 |
-|---|---|---|
-| `client` | 本地通道客户端（Windows 用命名管道，Mac 上开发时用 Unix 套接字）、核心进程管理、请求和回复的类型。纯 Dart 包 | 能。用 A6 的契约样例测试 |
-| `state` | 页面的状态和交互逻辑，不引用界面框架。纯 Dart 包 | 能 |
-| `platform` | 系统接入：采集、权限、托盘、通知、凭据、电源状态。只在 Windows 上编译，Mac 上用假实现 | 只能测假实现 |
-| `app` | Flutter 页面和窗口 | 能。Flutter 的界面测试不开窗口，Mac 和 Linux 上都能跑 |
+| 块 | 位置 | 内容 | 能否在 Mac 上测试 |
+|---|---|---|---|
+| Rust 后台 | `apps/windows/src-tauri/` | 启动和看护核心进程；本地通道转发（Windows 用命名管道，Mac 上开发时用 Unix 套接字）；系统接入（采集、权限、托盘、通知、凭据、电源状态），用微软官方的 `windows` crate | 转发和进程管理能；系统接入只在 Windows 上编译，Mac 上用假实现 |
+| 网页前端 | `apps/windows/ui/` | TypeScript + React + Vite。页面、页面状态、本地通道的类型化客户端 | 能。组件和状态用 Vitest 测，整页用无头浏览器测 |
 
-**系统接入用什么语言写（待定）：**
+**几条规则：**
 
-| 做法 | 好处 | 问题 |
-|---|---|---|
-| **Rust，经 FFI 给 Dart 调用（建议）** | 和核心同一种语言，仓库的工具和规则都现成；微软官方的 `windows` crate 覆盖 Windows 的全部系统接口 | 多一层 Dart 与 Rust 之间的绑定；这个 crate 必须不依赖核心的任何 crate，防止平台端绕过核心直接碰数据，用测试守住 |
-| Flutter 官方插件方式，用 C++ 写 | Flutter 的标准做法 | C++ 的内存安全和构建成本高 |
-| Dart 直接调系统库（`win32` 包） | 不用另一种语言 | 截屏、文字识别这类较新的系统接口用起来别扭 |
+- **Rust 后台只转发，不逐个接口写代码。** 前端发来的 `/local/…` 请求和核心推来的变更，原样经本地通道转发。新增一个核心接口，Rust 这边不用改。这样 Rust 后台只剩进程管理、转发和系统接入三件事。
+- **Rust 后台不依赖核心的任何 crate。** 它有自己的 Cargo 工作区，不在 `core/` 里。不许引用 `candid-store` 等核心 crate，防止平台端绕过核心直接碰数据。用一个测试检查 `Cargo.toml`。
+- **前端的类型跟着契约走。** 本地通道客户端用 A6 的样例测试；能从核心导出 JSON Schema 后，前端类型由它生成（未实现）。
+- **前端不写业务逻辑。** 和 Mac 版一样：不碰数据库，不直接调模型，判断标准是「这段代码换个平台要不要重写」。
 
 **共用而不是各写一份：**
 
 - 文案沿用「中文作 key、补英文」的规则，Windows 端直接读 Mac 端那份 `Localizable.en.json`，不另起一套翻译文件（可行性未验证）。
 - 颜色、间距、字号这类设计常量抽成一份数据文件，两端都从它生成，样式不会各自走样（未实现）。
-
-规则和 Mac 版相同：页面和系统接入里不写业务逻辑，不碰数据库，不直接调模型，判断标准是「这段代码换个平台要不要重写」。
 
 <a id="cleanup"></a>
 
@@ -114,23 +110,13 @@ App 的 `preferences.json`（`DesktopCore/DesktopModels.swift` 的 `DesktopPrefe
 - 入库协议（`IngestBatch`）的字段同样补上快照。
 - 补齐后更新[契约清单](../contracts/README.md)的缺口。
 
-### A7. 界面对照与骨架（在 Mac 上做）
+### A7. Tauri 界面骨架（在 Mac 上做）
 
-**对照试做：**
-
-- 同样三个页面：时间线（今天）、回看一个时刻、设置首页。用 Flutter 和 Avalonia 各做一遍，连上 Mac 上运行的核心，显示合成数据。
-- 两个版本都在 Mac 上跑，和现在的 SwiftUI 版并排比较：
-  - 主人看手感：滚动、字体渲染、中文输入法、窗口和菜单的行为；
-  - 数字：空闲内存和 CPU、启动时间、安装包大小、滚动时间线时的 CPU；
-  - 开发：界面测试能不能在 Mac 和 CI 上跑通，agent 写同一个页面花了多少轮修改。
-- Flutter 先做，Avalonia 后做。如果 Flutter 的结果已经明显够好，Avalonia 可以只做时间线一页作参照。
-- 结果写成研究记录，主人据此定 Windows 用哪个，以及 Mac 是否也改用它。定了在决定流水记一行；如果 Mac 也改，就写一份决策记录，修订 ADR-024 里「各平台原生界面」那一条。
-
-**定下来之后的骨架：**
-
-- 按[分层](#layers)建 `apps/windows/` 的四块。`platform` 先只有假实现。
+- 按[分层](#layers)建 `apps/windows/`：Rust 后台先有进程管理和本地通道转发，系统接入只有假实现；前端先做三个页面：时间线（今天）、回看一个时刻、设置首页。
+- Tauri 在 Mac 上也能跑。开发时连 Mac 上运行的核心，显示合成数据。Mac 上用的是 WebKit，和 Windows 的 WebView2 有细小差异，样式以 Windows 真机为准。
 - 界面文字的规则照[界面规范](../specs/design-system.md)：中文为 key，补英文。Windows 版的样式规范另写一份规格，开工时再定（未实现）。
-- `scripts/check.sh` 加上 `apps/windows/` 的构建和测试。CI 的 Linux 或 Mac 机器跑 `client`、`state`、`app` 的测试。
+- `scripts/check.sh` 加上 `apps/windows/` 的构建和测试；CI 的 Linux 或 Mac 机器跑前端测试和 Rust 后台的转发测试，Windows 机器编译整个 App。
+- 第一版不打算替换 Mac 的 SwiftUI。以后要不要把 Mac 也换成同一套界面，等 Windows 版用起来再说。
 
 <a id="windows"></a>
 
@@ -148,7 +134,7 @@ App 的 `preferences.json`（`DesktopCore/DesktopModels.swift` 的 `DesktopPrefe
 | B6 | 录音 | 麦克风和系统声音（WASAPI）；通话提醒对应 Mac 的录音提醒 |
 | B7 | 系统能力 | 托盘、通知、全局快捷键、悬浮球（置顶的透明窗口）、插电或电池以及省电模式上报给核心（核心已有上报入口）、睡眠与唤醒 |
 | B8 | 隐私与引导 | Windows 的麦克风隐私开关、截屏授权；引导页的文字 |
-| B9 | 打包与更新 | 安装包形式（MSIX 或普通安装程序）、签名、自动更新、x64 和 ARM64 两个版本 |
+| B9 | 打包与更新 | Tauri 自带的安装包（MSI 或 NSIS，到时选一个），核心作为附带程序一起签名；官方更新插件；x64 和 ARM64 两个版本 |
 | B10 | 验收 | 见下 |
 
 <a id="steps"></a>
@@ -163,7 +149,7 @@ App 的 `preferences.json`（`DesktopCore/DesktopModels.swift` 的 `DesktopPrefe
 | A4 | 还清欠账表其余各项 | 未开始 | 每项一个改动；属于代码瘦身，主人另派 Codex 做，本计划只跟进结果 |
 | A5 | 平台能力上报；日历缺席时界面正常 | 未开始 | |
 | A6 | 本地通道和入库协议的样例与快照 | 未开始 | A7 的前提 |
-| A7 | 界面对照（Flutter 先、Avalonia 后），主人定框架后搭骨架 | 未开始 | 对照只依赖现有本地通道；骨架依赖 A6 |
+| A7 | Tauri 界面骨架：进程管理、通道转发、三个页面 | 未开始 | 可以先用现有本地通道开工；前端类型在 A6 之后对齐契约 |
 | B1–B10 | Windows 系统接入 | 未开始 | 等 Windows 电脑 |
 
 A1、A2、A3、A6 互不依赖，可以并行；A2 涉及规格，A3 可能动表结构，升表结构版本的改动一次只能有一个在进行。
@@ -172,9 +158,9 @@ A1、A2、A3、A6 互不依赖，可以并行；A2 涉及规格，A3 可能动�
 
 ## 验收
 
-- **A 部分**：Windows CI 上核心测试全过；Mac 版行为不变（`scripts/check.sh` 全过，界面自检通过）；对照的研究记录经主人过目并定下框架；Windows 界面骨架在 Mac 上连着核心能显示合成数据，测试在 CI 上跑。
+- **A 部分**：Windows CI 上核心测试全过；Mac 版行为不变（`scripts/check.sh` 全过，界面自检通过）；Tauri 骨架在 Mac 上连着核心能显示合成数据，测试在 CI 上跑，Windows CI 能编出安装包。
 - **B 部分**：一台干净的 Windows 11 笔记本，装 App → 授权 → 用一天，时间线里有前台应用、截图、窗口文字和录音；搜索和 MCP 能查到；退出 App 后核心也退出。
-- **功耗与内存**：空闲时 App 和核心合计的内存、CPU 唤醒次数有基线，和 Mac 版对比；后台作业只在电源闸门允许时跑。
+- **功耗与内存**：空闲时 App（含 WebView2 的进程）和核心合计的内存、CPU 唤醒次数有基线，和 Mac 版对比；窗口关闭后网页视图被销毁，内存回落；后台作业只在电源闸门允许时跑。
 
 <a id="decisions"></a>
 
@@ -182,9 +168,7 @@ A1、A2、A3、A6 互不依赖，可以并行；A2 涉及规格，A3 可能动�
 
 | 问题 | 选项 | 建议 |
 |---|---|---|
-| Windows 界面框架 | Flutter；Avalonia | 优先 Flutter，A7 对照后定 |
-| Mac 版是否也改用同一套界面 | 保留 SwiftUI，Windows 另写薄壳；Mac 也换成 Flutter，Swift 只留采集、菜单栏、悬浮球、小组件这类系统接入 | A7 对照后定。Mac 规格还在重定，对照之前不动 Mac 界面 |
-| 系统接入用什么语言 | Rust 经 FFI；C++ 插件；Dart 直接调系统库 | Rust 经 FFI |
+| 悬浮球怎么做 | 单独一个网页窗口；用 Rust 直接画一个原生小窗 | 先用网页窗口；如果实测它多占的内存明显，再换原生小窗 |
 | 最低系统版本 | 只支持 Windows 11；也支持 Windows 10 | 只支持 Windows 11：Windows 10 已在 2025 年 10 月停止常规支持 |
 | 芯片 | 只发 x64；x64 和 ARM64 都发 | 都发，ARM64 笔记本越来越多 |
 | 分发方式 | 官网下载；微软应用商店 | 先官网下载 |
