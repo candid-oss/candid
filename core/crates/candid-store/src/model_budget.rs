@@ -5,23 +5,35 @@ use crate::{
 };
 use serde_json::{json, Value};
 
+/// Absent means no cap: remote calls run and an unknown price is recorded as unknown. A stored amount is a cap the
+/// user set; only then must every call be priced before it is sent.
 const KEY: &str = "budget.daily-usd/1";
-const DEFAULT_USD: f64 = 1.0;
 
 fn waiting(reason: &str) -> TimelineError {
     TimelineError::Denied(reason.into())
 }
 
 impl TimelineStore {
+    /// `limit` is the request's `limit_usd`: a non-negative amount sets the cap, `null` removes it.
     pub(crate) fn daily_budget_setting(&self, limit: Option<&Value>) -> Result<Value> {
-        if let Some(limit) = limit {
-            let amount = limit
-                .as_f64()
-                .filter(|n| n.is_finite() && *n >= 0.0)
-                .ok_or_else(|| TimelineError::InvalidInput("limit_usd 必须是非负数".into()))?;
-            self.wf_put(KEY, &json!(amount))?;
+        match limit {
+            Some(Value::Null) => {
+                self.db.execute("DELETE FROM store_meta WHERE key=?", &[crate::db::text(KEY)])?;
+            }
+            Some(limit) => {
+                let amount = limit
+                    .as_f64()
+                    .filter(|n| n.is_finite() && *n >= 0.0)
+                    .ok_or_else(|| TimelineError::InvalidInput("limit_usd 必须是非负数或 null".into()))?;
+                self.wf_put(KEY, &json!(amount))?;
+            }
+            None => {}
         }
-        Ok(json!({"limit_usd": self.wf_get(KEY)?.as_f64().unwrap_or(DEFAULT_USD)}))
+        Ok(json!({"limit_usd": self.daily_cap()?}))
+    }
+
+    fn daily_cap(&self) -> Result<Option<f64>> {
+        Ok(self.wf_get(KEY)?.as_f64())
     }
 
     pub fn workflow_output_cap(request: &Value) -> u64 {
@@ -76,10 +88,15 @@ impl TimelineStore {
             return Ok(model);
         }
 
-        let limit = self.wf_get(KEY)?.as_f64().unwrap_or(DEFAULT_USD);
-        if limit == 0.0 {
+        let limit = self.daily_cap()?;
+        if limit == Some(0.0) {
             return Err(waiting("waiting_global_budget"));
         }
+        // Without a cap there is nothing to protect, so a missing quote only means the cost is recorded as unknown.
+        let unknown = |model: Value| match limit {
+            Some(_) => Err(waiting("waiting_global_budget_cost_unknown")),
+            None => Ok(model),
+        };
 
         let pricing = &model["cost_json"];
         let price = |key: &str| {
@@ -88,10 +105,10 @@ impl TimelineStore {
                 .filter(|n| n.is_finite() && *n >= 0.0)
         };
         let (Some(input), Some(output)) = (price("input"), price("output")) else {
-            return Err(waiting("waiting_global_budget_cost_unknown"));
+            return unknown(model);
         };
         if pricing["currency"] != "USD" {
-            return Err(waiting("waiting_global_budget_cost_unknown"));
+            return unknown(model);
         }
 
         // Text bytes bound text tokenization. With image/audio input, reserve the model's declared context
@@ -113,10 +130,10 @@ impl TimelineStore {
             request["prompt"].to_string().len() + request["content"].to_string().len()
         };
         let input_tokens = if media {
-            model["context_window"]
-                .as_u64()
-                .filter(|n| *n > 0)
-                .ok_or_else(|| waiting("waiting_global_budget_cost_unknown"))?
+            match model["context_window"].as_u64().filter(|n| *n > 0) {
+                Some(n) => n,
+                None => return unknown(model),
+            }
         } else {
             // Allow for provider-side message envelopes in addition to user-visible wire bytes.
             text_bytes as u64 + 32 * (1 + messages.map_or(0, |m| m.len()) as u64)
@@ -125,12 +142,14 @@ impl TimelineStore {
             .max(price("cache_read").unwrap_or(0.0))
             .max(price("cache_write").unwrap_or(0.0));
         let reserve = (input_tokens as f64 * input + cap as f64 * output) / 1_000_000.0;
-        let (spent, unknown) = self.daily_model_spend()?;
-        if unknown {
-            return Err(waiting("waiting_global_budget_cost_unknown"));
-        }
-        if spent + reserve > limit {
-            return Err(waiting("waiting_global_budget"));
+        if let Some(limit) = limit {
+            let (spent, unpriced) = self.daily_model_spend()?;
+            if unpriced {
+                return Err(waiting("waiting_global_budget_cost_unknown"));
+            }
+            if spent + reserve > limit {
+                return Err(waiting("waiting_global_budget"));
+            }
         }
         model["reservation_usd"] = json!(reserve);
         Ok(model)

@@ -399,31 +399,38 @@ fn lifecycle_global_budget_is_shared_and_resets_at_local_midnight() {
     config["models"].as_array_mut().unwrap().push(second_model.clone());
     let save = |s: &TimelineStore, config: &Value| s.model_command(&json!({"action":"save","config":config})).unwrap();
     save(&s, &config);
-    assert_eq!(s.model_command(&json!({"action":"budget"})).unwrap(), json!({"limit_usd":1.0}));
+    assert_eq!(s.model_command(&json!({"action":"budget"})).unwrap(), json!({"limit_usd":null}), "no cap until the user sets one");
     let store: workflows_store::Shared = Arc::new(Mutex::new(s));
     let answer = |model: Value| candid_service::workflows::complete(&store, &json!({
         "model":model,"messages":[{"role":"user","content":"SYNTHETIC budget price fixture"}],"max_tokens":1000,
     }));
+    let set = |amount: Value| store.lock().unwrap().model_command(&json!({"action":"set_budget","limit_usd":amount})).unwrap();
+    assert_eq!(set(json!(1.0)), json!({"limit_usd":1.0}));
     let first_model = json!({"provider_id":"stub","model_id":"stub-text"});
     assert!(answer(first_model.clone()).unwrap_err().ends_with("waiting_global_budget_cost_unknown"));
-    assert!(stub.calls().is_empty(), "a missing quote never reaches the model");
+    assert!(stub.calls().is_empty(), "under a cap, a missing quote never reaches the model");
 
     let prices = json!({"currency":"USD","per_mtok":{"input":1.0,"output":600.0}});
     config["models"][1]["cost_json"] = prices.clone();
     config["models"][2]["cost_json"] = prices;
     save(&store.lock().unwrap(), &config);
-    assert!(answer(first_model.clone()).is_ok(), "a priced model works at the default cap");
+    assert!(answer(first_model.clone()).is_ok(), "a priced model works under the cap");
     assert!(answer(second_model.clone()).unwrap_err().ends_with("waiting_global_budget"));
     assert_eq!(stub.calls().len(), 1, "the first provider's charge counts against the second");
 
     now.fetch_add(60_000, Ordering::SeqCst);
     assert!(answer(second_model.clone()).is_ok(), "allowance renews at local midnight while UTC date is unchanged");
-    let set = |amount: f64| store.lock().unwrap().model_command(&json!({"action":"set_budget","limit_usd":amount})).unwrap();
-    assert_eq!(set(0.0), json!({"limit_usd":0.0}));
-    assert!(answer(first_model).unwrap_err().ends_with("waiting_global_budget"));
+    assert_eq!(set(json!(0.0)), json!({"limit_usd":0.0}));
+    assert!(answer(first_model.clone()).unwrap_err().ends_with("waiting_global_budget"));
     assert_eq!(stub.calls().len(), 2, "explicit zero stops the cloud lane");
-    assert_eq!(set(2.0), json!({"limit_usd":2.0}));
+    assert_eq!(set(json!(2.0)), json!({"limit_usd":2.0}));
     assert!(answer(second_model).is_ok());
+
+    assert_eq!(set(Value::Null), json!({"limit_usd":null}));
+    config["models"][1]["cost_json"] = Value::Null;
+    save(&store.lock().unwrap(), &config);
+    assert!(answer(first_model).is_ok(), "without a cap an unpriced model runs and its cost stays unknown");
+    assert_eq!(stub.calls().len(), 4);
     stub.stop();
     let _ = std::fs::remove_dir_all(&root);
 }

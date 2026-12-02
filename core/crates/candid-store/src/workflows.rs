@@ -197,7 +197,9 @@ impl TimelineStore {
         match v["action"].as_str().unwrap_or("get") {
             "get" => self.model_config(),
             "budget" => self.daily_budget_setting(None),
-            "set_budget" => self.daily_budget_setting(Some(&v["limit_usd"])),
+            "set_budget" => self.daily_budget_setting(Some(
+                v.get("limit_usd").ok_or_else(|| bad("limit_usd 必须是非负数或 null"))?,
+            )),
             "import_usage" => self.import_usage(v),
             "save" => {
                 let c = &v["config"];
