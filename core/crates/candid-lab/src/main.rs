@@ -41,6 +41,12 @@ fn main() {
                 .arg(format!(".backup '{}'", dst.join("timeline.sqlite").display()))
                 .status().unwrap().success();
             assert!(ok, "snapshot failed");
+            // A pack must never reach back into the real library: finished legacy media migrations record the real
+            // Hub's path, and a core serving the pack would lock that Hub's media database. Drop them in the pack.
+            let ok = std::process::Command::new("sqlite3").arg(dst.join("timeline.sqlite"))
+                .arg("DELETE FROM media_migrations; DELETE FROM store_meta WHERE key='media.migration.pending';")
+                .status().unwrap().success();
+            assert!(ok, "could not detach the pack from the real Hub");
             for entry in ["store.json", "blobs", "media"] {
                 if src.join(entry).exists() {
                     assert!(std::process::Command::new("cp").args(["-cR"]).arg(src.join(entry)).arg(&dst).status().unwrap().success());
