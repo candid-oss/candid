@@ -174,7 +174,7 @@ env CFFIXED_USER_HOME="$WORK/home" CANDID_RUN_DIR="$CANDID_RUN_DIR" CANDID_CORE_
   >"$WORK/app.log" 2>&1 &
 APP_PID=$!
 
-if python3 "$HELPER" status --qa "$QA" --timeout 90 --out "$OUT/context-status.json" >/dev/null; then
+if python3 "$HELPER" status --qa "$QA" --timeout 90 --out "$OUT/context-status-start.json" >/dev/null; then
   if pgrep -P "$APP_PID" -f "candid serve" >/dev/null; then
     note "App 自己起了核心，没有连上副本核心；截图不可信"
   else
@@ -187,6 +187,9 @@ fi
 # ---- 4. 截图 ----
 shoot() { python3 "$HELPER" shoot --qa "$QA" --timeout "$TIMEOUT" --log "$OUT/shots.json" "$@" || true; }
 shoot --name today --command "page today"
+shoot --name today-1440x900 --command "size 1440x900" --command "page today"
+# 整理过的一段：播放头放到当天最长的已整理段中间，详情显示段名和主线。
+shoot --name today-block-1440x900 --command "size 1440x900" --command "page today" --command "block"
 shoot --name review --command "page review"
 shoot --name about-me --command "page about-me"
 shoot --name settings --command "page settings"
@@ -194,6 +197,7 @@ for page in general capture connections ai privacy data; do
   shoot --name "settings-$page" --command "size tall" --command "page settings" --command "settings $page"
 done
 shoot --name today-minimum --command "size minimum" --command "page today"
+shoot --name today-block-minimum --command "size minimum" --command "page today" --command "block"
 for f in "$QA"/*.png; do [[ "$(basename "$f")" == _probe.png ]] || mv "$f" "$OUT/"; done
 python3 - "$OUT/shots.json" "$QA" "$OUT" <<'PY'
 import json, sys

@@ -18,13 +18,6 @@ import Testing
             let sample = ContextSamples(scenario)
             let base = directory.appendingPathComponent(scenario.rawValue)
             try await capture(
-                ContextTodayView(channel: sample.channel, evidence: sample.evidence, day: .constant(date),
-                                 todayKey: ContextSamples.day, modelConfigured: scenario.modelConfigured,
-                                 recordingStarted: scenario.recordingStarted, openModel: {}, openSources: {},
-                                 startRecording: {}, openReview: { _ in }),
-                to: base.appendingPathExtension("today.png"), dark: dark, sample: sample, after: ["today", "coldstart", "loops"]
-            )
-            try await capture(
                 ContextAboutView(channel: sample.channel, evidence: sample.evidence,
                                  modelConfigured: scenario.modelConfigured, openModel: {}, openSources: {},
                                  openReview: { _, _ in }, openProfile: {}),

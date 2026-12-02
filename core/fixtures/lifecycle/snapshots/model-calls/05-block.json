@@ -21,7 +21,8 @@
         ],
         "statement": "答应张三周三上午发报价单"
       }
-    ]
+    ],
+    "title": "约评审会催报价单"
   },
   "response_format": "json_object",
   "step": "block",

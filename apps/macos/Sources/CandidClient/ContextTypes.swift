@@ -102,6 +102,52 @@ public struct ContextBlock: Decodable, Identifiable, Sendable {
     public let apps: [ContextAppTime]?
 }
 
+/// One block on the timeline (`day_timeline`). `read` is false until organizing has read it; then `title` and
+/// `main` name it. `label` (main window) and `apps` come from what was on screen, with or without organizing.
+public struct ContextTimelineBlock: Decodable, Identifiable, Hashable, Sendable {
+    public struct Output: Decodable, Hashable, Sendable {
+        public let kind: String
+        public let statement: String
+    }
+    public struct Side: Decodable, Hashable, Sendable {
+        public let topic: String
+        public let count: Int
+    }
+    public let id: String
+    public let revision: Int
+    public let start: Int64
+    public let end: Int64
+    public let read: Bool
+    public let title: String?
+    public let main: String?
+    public let steps: [String]
+    public let outputs: [Output]
+    public let pending: [String]
+    public let side: [Side]
+    public let label: String?
+    public let apps: [ContextAppTime]?
+
+    public init(id: String, revision: Int = 1, start: Int64, end: Int64, read: Bool, title: String?, main: String?,
+                steps: [String] = [], outputs: [Output] = [], pending: [String] = [], side: [Side] = [],
+                label: String? = nil, apps: [ContextAppTime]? = nil) {
+        self.id = id; self.revision = revision; self.start = start; self.end = end; self.read = read
+        self.title = title; self.main = main; self.steps = steps; self.outputs = outputs; self.pending = pending
+        self.side = side; self.label = label; self.apps = apps
+    }
+}
+
+public struct ContextTimelinePage: Decodable, Sendable {
+    public let date: String
+    public let items: [ContextTimelineBlock]
+    public let nextCursor: String?
+    /// End of the latest block organizing has read on this date (ms), for 「整理到 16:40」.
+    public let organizedUntil: Int64?
+
+    public init(date: String, items: [ContextTimelineBlock], nextCursor: String? = nil, organizedUntil: Int64? = nil) {
+        self.date = date; self.items = items; self.nextCursor = nextCursor; self.organizedUntil = organizedUntil
+    }
+}
+
 public struct ContextAppTime: Decodable, Hashable, Sendable {
     public let name: String
     public let seconds: Int

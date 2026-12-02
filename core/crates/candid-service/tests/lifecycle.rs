@@ -125,6 +125,9 @@ fn lifecycle_three_days_through_the_real_worker() {
     assert!(steps("block") >= 2, "{read}");
     assert!(mains.iter().any(|m| m.starts_with("和张三约评审会、催报价单")), "{mains:?}");
     assert!(mains.iter().any(|m| m == "阅读梯度压缩综述"), "{mains:?}");
+    // Block names for the timeline: the reading's own title, or the main line's first words when it gave none.
+    let titles: Vec<String> = read["items"].as_array().unwrap().iter().filter_map(|b| b["title"].as_str().map(String::from)).collect();
+    assert!(titles.contains(&"约评审会催报价单".to_string()) && titles.contains(&"阅读梯度压缩综述".to_string()), "{titles:?}");
 
     // The Today page's glance needs no model: the day's prompts written to AI and mails received.
     let app = s.internal_client("SYNTHETIC App", &ClientScope::unbounded()).unwrap();

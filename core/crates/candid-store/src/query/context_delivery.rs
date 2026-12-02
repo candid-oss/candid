@@ -64,6 +64,10 @@ impl TimelineStore {
                         let glance = scope.text;
                         self.delivery_today(client, args, calendar, scope.max_result_bytes, glance)
                     }
+                    "day_timeline" => {
+                        let scope = access.scope();
+                        self.delivery_day_timeline(client, args, scope.max_result_bytes, scope.text)
+                    }
                     "now" => self.delivery_now(client),
                     "loops" => self.delivery_loop_list(access, args),
                     "attention" => self.delivery_attention(client, calendar),
@@ -237,6 +241,44 @@ impl TimelineStore {
             out["activity_blocks"] = blocks;
         }
         Ok(out)
+    }
+
+    /// The day's blocks for the timeline (docs/specs/query.md#local-channel): every block of the local date in
+    /// one compact page when it fits (names, main lines and sentences, no references), each with the window it
+    /// spent most time in and its top apps when the caller may read window text, and how far organizing has read.
+    fn delivery_day_timeline(&self, client: &str, args: &Map<String, Value>, max_bytes: i64, text: bool) -> Result<Value> {
+        let clock = &self.clock;
+        let now = clock.now_ms();
+        let date = required(args, "date")?;
+        let day = clock.zone.local(clock.parse(date, false)?).date();
+        let start = clock.zone.day_start(day);
+        let end = clock.zone.day_start(day.succ_opt().ok_or_else(|| invalid("date outside supported range"))?);
+        let cursor = args.get("cursor").and_then(Value::as_str).map(str::to_string);
+        let request = DayBlocksRequest { date: day.to_string(), limit: Some(96), cursor };
+        let (spans, titles) = if text {
+            let Some((ctx, false)) = self.load_client(client)? else { return Err(TimelineError::Denied("out_of_scope".into())) };
+            let seen = end.min(now.max(start));
+            let (_, spans) = self.today_glance(&ctx, start, seen)?;
+            (spans, self.window_titles(&ctx, start, seen)?)
+        } else {
+            (Vec::new(), Vec::new())
+        };
+        let mut page = self.day_blocks_timeline_within(&request, client, max_bytes - 512, |block| {
+            let (Some(s), Some(e)) = (block["start"].as_i64(), block["end"].as_i64()) else { return };
+            if let Some((label, apps)) = super::today_glance::block_label(&spans, &titles, s, e) {
+                block["label"] = json!(label);
+                block["apps"] = json!(apps);
+            }
+        })?;
+        let organized = self.db.first(
+            "SELECT MAX(b.end_ms) FROM blocks b JOIN block_revisions r ON r.block_id=b.block_id AND r.rev=b.current_rev
+             WHERE r.invalidated=0 AND r.reading_json IS NOT NULL AND b.start_ms<? AND b.end_ms>?",
+            &[crate::db::int(end), crate::db::int(start)],
+            |r| crate::db::RowExt::opt_int(r, 0),
+        )?.flatten();
+        page["date"] = json!(day.to_string());
+        page["organized_until"] = json!(organized);
+        Ok(page)
     }
 
     fn delivery_now(&self, client: &str) -> Result<Value> {

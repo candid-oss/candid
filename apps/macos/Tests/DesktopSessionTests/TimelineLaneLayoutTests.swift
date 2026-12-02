@@ -92,9 +92,12 @@ import Testing
         #expect(TimelineLaneLayout.next(after: 0) == 70 && TimelineLaneLayout.next(after: 70) == 190 && TimelineLaneLayout.next(after: 190) == 0)
         let tall = TimelineLaneLayout(grow: 190, collapsed: [])
         #expect(tall.showsFilmstrip && tall.showsPromptText)
-        let compact = TimelineLaneLayout(grow: 0, collapsed: [.audio])
-        #expect(!compact.showsFilmstrip && compact.height(.audio) == 0)   // hidden lanes take no space
+        // A day organizing has not read hides the organizing lane, like a collapsed lane.
+        let compact = TimelineLaneLayout(grow: 0, collapsed: [.audio, .blocks])
+        #expect(!compact.showsFilmstrip && compact.height(.audio) == 0 && compact.height(.blocks) == 0)   // hidden lanes take no space
         #expect(compact.top(.ai) == compact.height(.screen) + compact.height(.shots))
+        let organized = TimelineLaneLayout(grow: 0, collapsed: [])
+        #expect(organized.top(.blocks) == 0 && organized.height(.blocks) == 44 && organized.top(.screen) == 44)
     }
 
     @Test func closePromptsGroupAndLeaveRoomForLabels() {

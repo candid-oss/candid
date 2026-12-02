@@ -71,6 +71,14 @@ import Foundation
             window.setContentSize(NSSize(width: window.frame.width, height: 2400))
             return true
         }
+        // A named size (「size 1440x900」) for comparing a page with its mockup at the same window size.
+        if line.hasPrefix("size "), let window = mainWindow {
+            let parts = line.dropFirst(5).split(separator: "x").compactMap { Double($0) }
+            if parts.count == 2 {
+                window.setContentSize(NSSize(width: max(parts[0], window.contentMinSize.width), height: max(parts[1], window.contentMinSize.height)))
+                return true
+            }
+        }
         guard ProcessInfo.processInfo.arguments.contains("--mock"), let window = mainWindow else { return false }
         let key: (characters: String, code: UInt16)
         switch line {

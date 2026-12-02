@@ -35,13 +35,16 @@ final class DesktopSession {
     }
     var selectedObservationID: String? { didSet { if oldValue != selectedObservationID { selectedScreenshotID = nil }; loadSelectedImage() } }
     var selectedScreenshotID: String? { didSet { loadSelectedImage() } }
-    var searchText = "" { didSet { scheduleReload() } }
-    var selectedDate = Date() { didSet { scheduleReload() } }
+    var searchText = "" { didSet { if oldValue != searchText { queryGeneration &+= 1 }; scheduleReload() } }
+    var selectedDate = Date() { didSet { if !Calendar.current.isDate(oldValue, inSameDayAs: selectedDate) { queryGeneration &+= 1 }; scheduleReload() } }
     private(set) var isRecording = false
     private(set) var screenshotsEnabled = false
     private(set) var statusText = L("已暂停")
     private(set) var statusDetail = L("记录由你开启，所有资料保存在本机。")
     private(set) var error: String?
+    /// The day (its start) whose records the last successful read returned; until it matches the selected day the
+    /// timeline is still reading, not empty.
+    private(set) var loadedDay: Date?
     private(set) var notice: String?
     private(set) var statistics = DesktopStatistics()
     @ObservationIgnored private var statisticsLoaded: Date?
@@ -134,6 +137,8 @@ final class DesktopSession {
     @ObservationIgnored private var draining = false
     @ObservationIgnored private var generation: UInt64 = 0
     @ObservationIgnored private var queryGeneration: UInt64 = 0
+    @ObservationIgnored private var reloadRunning = false
+    @ObservationIgnored private var reloadQueued = false
     @ObservationIgnored private var consecutiveFailures = 0
     @ObservationIgnored private var cooldownUntil = Date.distantPast
     @ObservationIgnored private let runID = UUID().uuidString
@@ -1261,7 +1266,7 @@ final class DesktopSession {
     }
     private func loadObservationPage(eventID: String, before: String?, after: String?) {
         guard !observationPageLoading, let store else { return }
-        observationPageLoading = true; queryGeneration &+= 1
+        observationPageLoading = true
         observationPageGeneration &+= 1; let generation = observationPageGeneration
         observationPageTask = Task {
             defer { if observationPageGeneration == generation { observationPageLoading = false; observationPageTask = nil } }
@@ -1344,27 +1349,42 @@ final class DesktopSession {
     private func scheduleReload() {
         reloadTask?.cancel(); reloadTask = Task { try? await Task.sleep(for: .milliseconds(180)); guard !Task.isCancelled else { return }; await reload() }
     }
+    /// Reads the selected day. A read already running is never discarded for a newer request of the same day: on a
+    /// busy day one read takes seconds while deliveries arrive every second, and discarding would starve the page
+    /// (nothing on screen at first, a frozen timeline while recording). The newer request runs once the current one
+    /// lands. Only a change of day, search or visibility drops a result (`queryGeneration`).
     private func reload() async {
+        guard timelineVisible, store != nil, core.channel != nil else { return }
+        if reloadRunning { reloadQueued = true; return }
+        reloadRunning = true
+        repeat { reloadQueued = false; await readDay() } while reloadQueued && timelineVisible
+        reloadRunning = false
+    }
+    private func readDay() async {
         guard timelineVisible, let store, core.channel != nil else { return }
         while observationPageLoading, let task = observationPageTask { await task.value }
-        queryGeneration &+= 1; let expected = queryGeneration
+        let query = queryGeneration
         let day = Calendar.current.startOfDay(for: selectedDate), end = Calendar.current.date(byAdding: .day, value: 1, to: day)!
         do {
             samplingDiagnostics.listReloads += 1
-            let loaded = try await store.activities(from: day, to: end, query: searchText)
-            let items = loaded.0
-            let stats = loaded.1
+            let (items, stats) = try await store.activities(from: day, to: end, query: searchText)
+            guard timelineVisible, queryGeneration == query else { return }
             let selection = items.contains { $0.id == selectedID } ? selectedID : items.first?.id
-            var detail: DesktopTimelineEvent?
-            if let id = selection { detail = try await store.activity(id: id, around: id == selectedID ? selectedObservationID : nil) }
-            guard timelineVisible, queryGeneration == expected else { return }
+            let around = selection == selectedID ? selectedObservationID : nil
             applyingList = true
             // Unchanged lists are not reassigned, so views drawn from them do not rebuild on every delivery.
             if items != timelineEvents { timelineEvents = items }
-            if detail != selectedDetail { selectedDetail = detail }
+            if loadedDay != day { loadedDay = day }
             updateLoadedRecords(); statisticsLoaded = Date(); if stats != statistics { statistics = stats }
             selectedID = selection
             applyingList = false
+            // The list is on screen; the selected activity's observations follow.
+            guard let id = selection else { if selectedDetail != nil { selectedDetail = nil }; loadSelectedImage(); return }
+            let detail = observationPageGeneration
+            let fresh = try await store.activity(id: id, around: around)
+            guard timelineVisible, queryGeneration == query, observationPageGeneration == detail, selectedID == id else { return }
+            if fresh != selectedDetail { selectedDetail = fresh }
+            updateLoadedRecords()
             loadSelectedImage()
         } catch { applyingList = false; fail(error) }
     }

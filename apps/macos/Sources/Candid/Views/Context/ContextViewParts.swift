@@ -314,3 +314,24 @@ struct TodayStats: View {
         }
     }
 }
+
+/// A stretch a source could not cover, with the fix when the user can make one.
+struct ContextGapRow: View {
+    let gap: ContextGap
+    var openSources: (() -> Void)?
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
+            if let source = gap.source { Text(contextSourceTitle(source)).typography(.headline) }
+            Text(ContextDates.timestamp(gap.start), format: .dateTime.hour().minute()).typography(.secondary, digits: true)
+            if let end = gap.end {
+                Text("–").accessibilityHidden(true)
+                Text(ContextDates.timestamp(end), format: .dateTime.hour().minute()).typography(.secondary, digits: true)
+            }
+            Text(contextGapReason(gap.reasonCode)).typography(.secondary).foregroundStyle(.secondary)
+            if gap.needsUserAction == true, let openSources {
+                QuietButton(title: L("查看记录设置"), emphasized: true, action: openSources)
+            }
+        }
+    }
+}

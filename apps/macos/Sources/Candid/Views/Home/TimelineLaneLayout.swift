@@ -2,18 +2,20 @@ import CoreGraphics
 import CandidLocalization
 import Foundation
 
-/// The lanes of the home timeline, top to bottom. Calendar joins when its data does.
+/// The lanes of the home timeline, top to bottom. The organizing lane shows once organizing has read a block of the
+/// day. Calendar joins when its data does.
 enum TimelineLane: String, CaseIterable, Identifiable, Sendable {
-    case screen, shots, ai, audio
+    case blocks, screen, shots, ai, audio
     var id: String { rawValue }
     var title: String {
-        switch self { case .screen: L("屏幕"); case .shots: L("截图"); case .ai: "AI"; case .audio: L("录音") }
+        switch self { case .blocks: L("整理"); case .screen: L("屏幕"); case .shots: L("截图"); case .ai: "AI"; case .audio: L("录音") }
     }
     var systemImage: String {
-        switch self { case .screen: "display"; case .shots: "photo"; case .ai: "sparkle"; case .audio: "waveform" }
+        switch self { case .blocks: "text.alignleft"; case .screen: "display"; case .shots: "photo"; case .ai: "sparkle"; case .audio: "waveform" }
     }
     var help: String {
         switch self {
+        case .blocks: L("整理后的每一段：段名与主线；单击定位到那一段")
         case .screen: L("用过的应用和窗口；单击定位，再点一次打开")
         case .shots: L("截图；悬停逐张预览，单击定位到那一张")
         case .ai: L("发给 AI 的指令和工作时段；单击展开")
@@ -38,7 +40,8 @@ struct TimelineLaneLayout: Equatable {
     func height(_ lane: TimelineLane) -> CGFloat {
         if collapsed.contains(lane) { return 0 }
         switch lane {
-        case .screen: return 58
+        case .blocks: return 44
+        case .screen: return 50
         case .shots: return (20 + grow * 0.5).rounded()
         case .ai: return (30 + grow * 0.1).rounded()
         case .audio: return (26 + grow * 0.12).rounded()

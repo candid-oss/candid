@@ -37,7 +37,7 @@
     {"step": "items", "when": [],
      "reply": {"ops": []}},
     {"step": "block", "when": ["评审会"],
-     "reply": {"main": {"statement": "和张三约评审会、催报价单。张三约周四下午三点评审，要你周三前发报价单。", "refs": ["e1"]},
+     "reply": {"title": "约评审会催报价单", "main": {"statement": "和张三约评审会、催报价单。张三约周四下午三点评审，要你周三前发报价单。", "refs": ["e1"]},
        "steps": [{"statement": "答应张三周三上午发报价单", "refs": ["e1"]}],
        "links": [], "outputs": [], "side": [], "pending": [], "new": []}},
     {"step": "block", "when": ["梯度压缩"],
@@ -45,6 +45,6 @@
        "steps": [{"statement": "读了量化、稀疏化与误差反馈三部分", "refs": ["e1"]}],
        "links": [], "outputs": [], "side": [], "pending": [], "new": []}},
     {"step": "block", "when": [],
-     "reply": {"main": null, "steps": [], "links": [], "outputs": [], "side": [], "pending": [], "new": []}}
+     "reply": {"title": null, "main": null, "steps": [], "links": [], "outputs": [], "side": [], "pending": [], "new": []}}
   ]
 }

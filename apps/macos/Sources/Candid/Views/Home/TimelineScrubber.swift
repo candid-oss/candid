@@ -9,6 +9,8 @@ enum TimelineTarget: Hashable {
     case prompt(String)
     /// A span with screenshots; opening it opens its episode at that moment.
     case shot(String)
+    /// An organized block on the organizing lane.
+    case block(String)
 }
 
 /// An AI instruction, work stretch or note on the AI lane.
@@ -28,12 +30,21 @@ struct TimelinePromptMark: Identifiable, Equatable {
     var workRunning = false
     var hasWork: Bool { workEnd != nil || workRunning }
 
+    /// A prompt as a person reads it: markup a harness wraps around pasted text (`<pasted_content id=…>`,
+    /// `</…>`) is dropped and spaces are collapsed; nothing left means no preview (the lane then says 「AI 指令」).
+    static func readablePreview(_ text: String) -> String? {
+        let stripped = text.replacingOccurrences(of: #"</?[A-Za-z][A-Za-z0-9_:-]*(\s[^<>]*)?/?>"#, with: " ", options: .regularExpression)
+            .replacingOccurrences(of: #"</?[A-Za-z][A-Za-z0-9_:-]*(\s[^<>]*)?$"#, with: " ", options: .regularExpression)
+        let words = stripped.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return words.isEmpty ? nil : words
+    }
+
     /// Instructions with their session's name (its title, or its first instruction today), their place in that
     /// session, and the work stretch that followed each. Built when the AI entries change, never per frame.
     static func build(entries: [AIInteractionTimeline.Entry], sources: [String: AIInteractionTimeline.PromptSource]) -> [TimelinePromptMark] {
         let items = entries.compactMap { entry -> (AIInteractionTimeline.Item, String?, Date)? in
             guard let event = entry.event, let date = event.date else { return nil }
-            return (event, entry.preview, date)
+            return (event, entry.preview.flatMap(readablePreview), date)
         }.sorted { $0.2 < $1.2 }
         let works = items.filter { $0.0.kind == "ai.work" }
         var firstInThread: [String: String] = [:], counts: [String: Int] = [:]
@@ -74,6 +85,8 @@ struct TimelineScrubber: View {
     let isToday: Bool
     let cache: TimelineMediaCache
     var prompts: [TimelinePromptMark] = []
+    /// Organized blocks of the day; without any, the organizing lane is hidden.
+    var blocks: [TimelineBlockMark] = []
     /// What the stage currently shows opened, highlighted on its lane.
     var opened: TimelineTarget?
     /// Bumped by the home view when the playhead was moved on purpose (jump, step, now); the view then follows.
@@ -122,7 +135,11 @@ struct TimelineScrubber: View {
     /// Pointer position when it was last over the lanes, read in actions and menus (never tracked).
     private var hover: CGPoint? { cursor.latestHover }
     private var layout: TimelineLaneLayout { TimelineLaneLayout(grow: CGFloat(grow), collapsed: collapsed) }
-    private var collapsed: Set<TimelineLane> { Set(collapsedRaw.split(separator: ",").compactMap { TimelineLane(rawValue: String($0)) }) }
+    private var collapsed: Set<TimelineLane> {
+        var set = Set(collapsedRaw.split(separator: ",").compactMap { TimelineLane(rawValue: String($0)) })
+        if blocks.isEmpty { set.insert(.blocks) }
+        return set
+    }
     private var trackHeight: CGFloat { layout.lanesHeight + TimelineLaneLayout.axisHeight }
 
     var body: some View {
@@ -251,7 +268,7 @@ struct TimelineScrubber: View {
         Section(L("显示的轨道")) {
             ForEach(TimelineLane.allCases) { lane in
                 Toggle(lane.title, isOn: Binding(get: { !collapsed.contains(lane) }, set: { setVisible(lane, $0) }))
-                    .disabled(lane == .screen)
+                    .disabled(lane == .screen || (lane == .blocks && blocks.isEmpty))
             }
         }
         Section(L("高度")) {
@@ -296,6 +313,10 @@ struct TimelineScrubber: View {
                     .allowsHitTesting(false)
             }
             PlayheadFrontLayer(scene: scene, cursor: cursor, viewport: shown, layout: layout, collapsed: collapsed, items: items)
+            if !collapsed.contains(.blocks) {
+                BlockLaneLayer(marks: blocks, cursor: cursor, viewport: shown, width: width,
+                               top: layout.top(.blocks), height: layout.height(.blocks), hovered: hovered)
+            }
             screenOverlays(items: items, icons: icons, layout: layout)
             if !collapsed.contains(.shots) { shotOverlays(frames: frames, frameHeight: frameHeight, layout: layout, width: width) }
             if !collapsed.contains(.ai) { promptOverlays(groups: groups, layout: layout) }
@@ -378,7 +399,7 @@ struct TimelineScrubber: View {
         for lane in TimelineLane.allCases {
             let top = layout.top(lane), height = layout.height(lane)
             if lane != .audio { context.fill(Path(CGRect(x: 0, y: top + height - 0.5, width: size.width, height: 0.5)), with: .color(Surface.hairline)) }
-            if collapsed.contains(lane) {
+            if collapsed.contains(lane), lane != .blocks {
                 var path = Path(); path.move(to: CGPoint(x: 0, y: top + height / 2)); path.addLine(to: CGPoint(x: size.width, y: top + height / 2))
                 context.stroke(path, with: .color(Surface.selected.color), style: StrokeStyle(lineWidth: 1, dash: [2, 4]))
             }
@@ -708,6 +729,8 @@ struct TimelineScrubber: View {
                     if let span = scene.spans.first(where: { $0.id == id }) { ShotPeek(span: span, cache: cache) }
                 case .prompt(let id):
                     if let mark = prompts.first(where: { $0.id == id }) { PromptPeek(mark: mark) }
+                case .block(let id):
+                    if let mark = blocks.first(where: { $0.id == id }) { BlockPeek(mark: mark) }
                 }
             }
             .frame(width: cardWidth)
@@ -732,6 +755,9 @@ struct TimelineScrubber: View {
     private func hit(_ point: CGPoint, layout: TimelineLaneLayout, items: [TimelineLaneLayout.ScreenItem], icons: [TimelineLaneLayout.Icon],
                      frames: [TimelineLaneLayout.ShotBucket], groups: [TimelineLaneLayout.PromptGroup]) -> TimelineTarget? {
         switch lane(at: point.y, layout: layout) {
+        case .blocks:
+            let date = viewport.date(atX: point.x)
+            return blocks.first { date >= $0.start && date < $0.end }.map { .block($0.id) }
         case .screen:
             let barY = layout.top(.screen) + layout.height(.screen) - 11
             if point.y < barY - 4, let icon = icons.min(by: { abs($0.x - point.x) < abs($1.x - point.x) }), abs(icon.x - point.x) < 13 {
@@ -802,6 +828,8 @@ struct TimelineScrubber: View {
             if let first = episodes.first, let last = episodes.last { zoomTo(first.start, last.end) }
         case .prompt:
             onOpen(target)
+        case .block:
+            onLocate(target)
         case .episode, .shot:
             // With a detail open, clicks switch it; otherwise the first click locates and a second one opens.
             if opened != nil || isLocated(target) { onOpen(target) } else { onLocate(target) }
@@ -883,6 +911,71 @@ struct TimelineScrubber: View {
 /// Colors of the AI mark; the gradient itself lives in Palette.ai.
 enum AIGradient {
     static let colors = [Color(red: 0.42, green: 0.4, blue: 1), Color(red: 0.86, green: 0.36, blue: 0.86), Color(red: 1, green: 0.55, blue: 0.4)]
+}
+
+/// The organizing lane: each block as a rounded card on the time axis, with its name from 56 pt and one line of its
+/// main line from 110 pt (docs/plans/release-recovery.md#timeline-sizes). The block under the playhead is raised. Its
+/// own layer, so a playhead move redraws only this lane.
+private struct BlockLaneLayer: View {
+    let marks: [TimelineBlockMark]
+    let cursor: TimelineCursor
+    let viewport: TimelineViewport
+    let width: CGFloat
+    let top: CGFloat
+    let height: CGFloat
+    let hovered: TimelineTarget?
+
+    var body: some View {
+        let playhead = cursor.playhead
+        ZStack(alignment: .topLeading) {
+            ForEach(marks) { mark in
+                let x0 = viewport.x(mark.start), x1 = viewport.x(mark.end)
+                if x1 >= -4, x0 <= width + 4 {
+                    let w = max(4, x1 - x0 - 3)
+                    let on = playhead >= mark.start && playhead < mark.end
+                    let hover = hovered == .block(mark.id)
+                    card(mark, width: w, on: on, hover: hover)
+                        .frame(width: w, height: height - 6)
+                        .offset(x: x0 + 1, y: top + 3)
+                }
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
+    private func card(_ mark: TimelineBlockMark, width: CGFloat, on: Bool, hover: Bool) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Radius.small, style: .continuous)
+        let detail = TimelineBlockMark.detail(width: width)
+        return VStack(alignment: .leading, spacing: 0) {
+            if detail != .block {
+                Text(mark.title).typography(.caption, .semibold).lineLimit(1)
+                if detail == .titleAndLine, let line = mark.line {
+                    Text(line).typography(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+        }
+        .padding(.horizontal, detail == .block ? 0 : 7).padding(.vertical, 3)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .background(shape.fill(on ? Surface.selected.color : hover ? Surface.hover.color : Surface.wash.color))
+        .overlay(shape.strokeBorder(on ? Color.secondary.opacity(0.5) : Surface.hairline, lineWidth: Surface.hairlineWidth))  // style-exempt: lane card edge
+        .clipShape(shape)
+    }
+}
+
+/// Hover card for a block: its name, time and main line.
+struct BlockPeek: View {
+    let mark: TimelineBlockMark
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(mark.title).typography(.headline).lineLimit(1)
+            Text("\(mark.start.clockText) – \(mark.end.clockText)").typography(.caption, digits: true).foregroundStyle(.secondary)
+            if let line = mark.line { Text(line).typography(.secondary).lineLimit(2) }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .peekSurface()
+    }
 }
 
 /// Brief hover card: latest screenshot, title, app and time range.
