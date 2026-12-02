@@ -48,7 +48,6 @@ struct GeneralSettingsPage: View {
 
 struct DiagnosticsSettingsPage: View {
     let session: DesktopSession
-    var deviceSettings: AnyView?
     let route: String
     @ViewState private var workflows = WorkflowControlModel()
     @ViewState private var models = ModelSettingsModel()
@@ -74,9 +73,8 @@ struct DiagnosticsSettingsPage: View {
                     ModelUsageView(model: models)
                 }
                 HairlineDivider()
-                FoldRow(title: L("组件与语音服务"), initiallyOpen: route == "components" || route == "console") {
+                FoldRow(title: L("组件与语音服务"), initiallyOpen: route == "components") {
                     ComponentsSettingsView(isDemo: session.isDemo)
-                    if let deviceSettings { deviceSettings }
                 }
                 HairlineDivider()
                 SettingRow(title: L("日志")) {

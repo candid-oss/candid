@@ -271,7 +271,7 @@
 | `/local/agents/query` | POST | 以 App 身份现读 AI 会话（同 `agent` 工具） |
 | `/local/connectors` | GET / POST | 连接器管理（列出、授权、更新、撤销、同步、密钥、分级） |
 | `/local/power` | POST | 电源状态上报、「后台处理」档位、状态查询、平台层后台工作的许可与记账（见[模型](models.md#power)） |
-| `/local/media` | POST | 媒体管理命令（App） |
+| `/local/media` | POST | 媒体管理命令（App）；资料卡见[资料库](library.md) |
 | `/local/jobs` | POST | 作业管理命令（App） |
 | `/local/records` | POST | 记录管理；带令牌时只允许 `action=query` |
 | `/local/models` | POST | 模型设置命令。金额上限见[模型调用](models.md#budget) |

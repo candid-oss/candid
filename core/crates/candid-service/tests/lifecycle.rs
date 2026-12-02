@@ -153,6 +153,10 @@ fn lifecycle_three_days_through_the_real_worker() {
     let items = texts("SELECT kind||'|'||owner||'|'||title FROM items ORDER BY title");
     assert_eq!(items.len(), 5, "{items:?}");
     assert!(items.contains(&"event|self|和张三开评审会".to_string()), "{items:?}");
+    // The meeting also leaves what it settled and what it left open, kept with its conversation for the library.
+    let points = texts("SELECT value FROM store_meta WHERE key GLOB 'items.meeting/1:rec:*'");
+    assert_eq!(points.len(), 1, "{points:?}");
+    assert!(points[0].contains("一万五") && points[0].contains("\"open\""), "{points:?}");
 
     // 7. MCP: what an external agent reads, through the MCP shell itself.
     let shell = mcp_shell(&store, &client);

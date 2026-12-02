@@ -26,6 +26,7 @@ pub mod recording_speakers;
 pub mod speech_settings;
 pub use recording_speakers::RECORDING_JOB;
 mod media_processing;
+mod media_library;
 pub use speakers::{MATCH_MARGIN, MATCH_THRESHOLD, MAYBE_BELOW};
 mod desktop;
 mod error;
