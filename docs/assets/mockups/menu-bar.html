@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>菜单栏样张</title>
+<link rel="stylesheet" href="surfaces-base.css">
+<style>
+.mb{position:absolute;left:0;right:0;top:0;height:24px;background:var(--menubar);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);display:flex;align-items:center;justify-content:flex-end;gap:2px;padding:0 10px;font-size:13px;font-weight:500;color:var(--t1);box-shadow:0 .5px 0 var(--line)}
+.mb .it{height:22px;display:flex;align-items:center;gap:4px;padding:0 6px;border-radius:5px}
+.mb .it.on{background:var(--fill2)}
+.mb .clock{padding:0 4px 0 8px;font-variant-numeric:tabular-nums}
+.mb .rt{font-size:13px;font-weight:500;font-variant-numeric:tabular-nums}
+.big{position:absolute;left:0;right:0;top:34px;bottom:0;display:flex;align-items:center;justify-content:center}
+.big .it{display:flex;align-items:center;gap:12px;padding:6px 18px;border-radius:14px;background:var(--menubar);box-shadow:0 0 0 .5px var(--line2)}
+.pop{position:absolute;top:32px;width:300px}
+.pop .arrow{position:absolute;top:-6px;width:14px;height:14px;background:var(--float);transform:rotate(45deg);box-shadow:-.5px -.5px 0 0 var(--line2);border-radius:2px}
+.pop .body{position:relative;padding:12px;display:flex;flex-direction:column;gap:10px}
+.status{display:flex;align-items:center;gap:7px;font-size:13px;min-height:22px}
+.status b{font-weight:600}
+.status .t2{white-space:nowrap}
+.status.warn b{color:var(--wait)}
+.tiles4{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.tl{height:52px;border-radius:9px;background:var(--fill);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:11.5px;font-weight:500;cursor:default}
+.tl:hover{background:var(--fill2)}
+.tl.recon{background:rgba(255,59,48,.11);color:var(--rec)}
+.tl.act{background:var(--accent);color:var(--onaccent)}
+.row{display:flex;align-items:center;gap:8px;min-height:28px;padding:0 6px;margin:0 -6px;border-radius:7px;font-size:12.5px}
+.row:hover{background:var(--hover)}
+.row b{font-weight:600}
+.row .r{margin-left:auto;flex:none;color:var(--t2);font-size:12px;display:flex;align-items:center;gap:4px}
+.kbd{font-size:11.5px;color:var(--t3);font-variant-numeric:tabular-nums;letter-spacing:.5px}
+.blk{display:flex;flex-direction:column;gap:3px}
+.blk .h{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--t2)}
+.blk .h .apps{margin-left:auto;display:flex;gap:3px}
+.blk .tt{font-size:13px;font-weight:600}
+.blk .ml{font-size:12px;line-height:1.5;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+/* B：原生菜单 */
+.menu{position:absolute;top:26px;width:272px;padding:5px;border-radius:10px;background:var(--float);box-shadow:var(--float-shadow);font-size:13px}
+.menu .hd{padding:5px 9px 6px}
+.menu .hd b{font-weight:600}
+.menu .hd .s{font-size:12px;color:var(--t2);margin-top:2px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.menu .sep{height:.5px;background:var(--line2);margin:5px 9px}
+.menu .mi{height:24px;display:flex;align-items:center;gap:8px;padding:0 9px;border-radius:5px}
+.menu .mi.hl{background:var(--accent);color:var(--onaccent)}
+.menu .mi.hl .kbd,.menu .mi.hl .t2{color:inherit;opacity:.75}
+.menu .mi .kbd{margin-left:auto}
+.menu .mi .chev{margin-left:auto;color:var(--t2)}
+.menu .mi.dim{color:var(--t3)}
+/* C：迷你轨 */
+.rail{position:relative;height:30px;border-radius:6px;background:var(--fill);overflow:hidden}
+.rail .b{position:absolute;top:4px;bottom:4px;border-radius:3px;background:var(--t3);opacity:.55}
+.rail .b.sel{background:var(--t1);opacity:1}
+.rail .b.rec{box-shadow:inset 0 -3px 0 var(--rec)}
+.rail .todo{position:absolute;top:4px;bottom:4px;border-radius:3px;background:repeating-linear-gradient(135deg,var(--line3) 0 2px,transparent 2px 5px)}
+.rail .fut{position:absolute;top:4px;bottom:4px;border-radius:3px;box-shadow:inset 0 0 0 1px var(--line3)}
+.rail .now{position:absolute;top:0;bottom:0;width:1.5px;background:var(--rec)}
+.ticks{position:relative;height:12px;font-size:10px;color:var(--t3);font-variant-numeric:tabular-nums;margin-top:2px}
+.ticks span{position:absolute;transform:translateX(-50%)}
+.acts4{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
+.acts4 .a{height:28px;border-radius:7px;background:var(--fill);display:flex;align-items:center;justify-content:center;gap:4px;font-size:11.5px;font-weight:500}
+.acts4 .a.recon{background:rgba(255,59,48,.11);color:var(--rec)}
+.acts4 .a.act{background:var(--accent);color:var(--onaccent)}
+.legend{display:flex;gap:10px;font-size:10.5px;color:var(--t3)}
+.legend i{display:inline-block;width:10px;height:7px;border-radius:2px;margin-right:3px;vertical-align:0}
+.foot{max-width:1320px;margin:22px auto 0;font-size:12px;color:var(--t2);display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:8px 24px}
+.foot b{color:var(--t1);font-weight:600}
+.foot ul{margin:4px 0 0;padding-left:16px}.foot li{margin:2px 0}
+h2{max-width:1320px;margin:22px auto 10px;font-size:13px;font-weight:600}
+</style>
+</head>
+<body>
+<div class="meta"></div>
+<div class="why"></div>
+<h2 style="margin-top:0">图标（三版共用）</h2>
+<div class="board" id="icons"></div>
+<h2>面板</h2>
+<div class="board" id="board"></div>
+<div class="foot">
+  <div><b>三版共同的规则</b><ul>
+    <li>图标四种状态只靠形状和一个颜色区分：灰点在记录、红点加时长在录音、两条竖线暂停、琥珀空心环有问题。红色只给录音。</li>
+    <li>状态一句话来自核心（记录状态 + 整理进度），面板不自己拼。</li>
+    <li>「接下来」最多一条：30 分钟内的会优先，其次等你回复的人；都没有就不显示这一行。</li>
+    <li>「最近一段」是整理层的段名和主线；整理没跑时写应用和窗口名，不显示原始流水。</li>
+  </ul></div>
+  <div><b>和现在相比</b><ul>
+    <li>现在只有状态和「暂停记录 / 打开 Candid」两个按钮；加回录音、截图、记一笔和两行信息。</li>
+    <li>不回到旧版的「窗口活动流水」，不放计数，不以待办为中心。</li>
+    <li>暂停：点一下暂停到手动继续；按住或点右边小箭头选 30 分钟 / 1 小时 / 到明天（沿用现有 <code>RecordingControl.resumeAt</code>）。</li>
+  </ul></div>
+  <div><b>实现</b><ul>
+    <li>A、C 沿用现在的 <code>NSPopover</code> + SwiftUI（<code>MenuBarPanel</code>），宽 300pt。</li>
+    <li>B 改成原生 <code>NSMenu</code>，头部和「最近一段」用自定义视图行，其余是系统菜单项（自带键盘导航和快捷键显示）。</li>
+    <li>C 的迷你轨要核心给一份当天块的精简列表（起止、段名、是否录音），已有 <code>day_blocks</code>，只取摘要字段。</li>
+  </ul></div>
+</div>
+<script src="surfaces-base.js"></script>
+<script>
+// 合成数据：12 月 2 日周三 15:32。
+const wifi = '<svg viewBox="0 0 24 24" style="width:16px;height:16px"><path d="M2.5 9a14 14 0 0 1 19 0M5.5 12.3a9.5 9.5 0 0 1 13 0M8.6 15.5a5 5 0 0 1 6.8 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="19" r="1.6" fill="currentColor"/></svg>';
+const batt = '<svg viewBox="0 0 28 14" style="width:25px;height:13px"><rect x=".75" y=".75" width="23" height="12.5" rx="3.5" fill="none" stroke="currentColor" stroke-opacity=".45" stroke-width="1.2"/><rect x="2.6" y="2.6" width="15" height="8.8" rx="2" fill="currentColor"/><path d="M25.6 4.8v4.4" stroke="currentColor" stroke-opacity=".45" stroke-width="1.6" stroke-linecap="round"/></svg>';
+const ITEM = {
+  rec: () => mark('idle', 18, 'var(--t1)'),
+  audio: () => `${mark('rec', 18, 'var(--t1)')}<span class="rt">47:12</span>`,
+  pause: () => mark('pause', 18, 'var(--t1)'),
+  alert: () => mark('alert', 18, 'var(--t1)'),
+};
+// 菜单栏：Candid 在 x 处（右缘对齐用 itemRight）
+const menubar = (state, on) => `<div class="mb"><span class="it ${on ? 'on' : ''}" id="ci">${ITEM[state]()}</span><span class="it">${wifi}</span><span class="it">${batt}</span><span class="clock">12月2日 周三 15:32</span></div>`;
+
+document.getElementById('icons').innerHTML = [
+  ['在记录', '灰点 · 平常的样子', 'rec'], ['在录音', '红点 + 时长', 'audio'], ['暂停', '两条竖线', 'pause'], ['有问题', '琥珀空心环 · 点开看原因', 'alert'],
+].map(([l, s, k]) => cell(l, s, 310, 120, menubar(k) + `<div class="big"><div class="it" style="transform:scale(2.4);transform-origin:center">${ITEM[k]()}</div></div>`)).join('');
+
+const S = {
+  rec: { dot: 'var(--t3)', label: '记录中', sub: '整理到 15:20' },
+  audio: { dot: 'var(--rec)', label: '录音中 47:12', sub: '屏幕也在记录' },
+  pause: { dot: 'var(--t3)', label: '已暂停', sub: '16:30 自动继续' },
+  alert: { dot: 'var(--wait)', label: '截图停了', sub: '需要屏幕录制授权', warn: true },
+};
+const status = k => { const s = S[k]; return `<div class="status ${s.warn ? 'warn' : ''}">${s.warn ? `<span style="color:var(--wait)">${ico('warn', 14)}</span>` : `<span class="dot" style="background:${s.dot}"></span>`}<b>${s.label}</b><span class="t2">· ${s.sub}</span>${s.warn ? '<span class="btn pri" style="margin-left:auto;height:24px">去授权</span>' : ''}</div>`; };
+const next = k => k === 'audio'
+  ? `<div class="row">${ico('reply', 14)}<span class="ell"><b>周夏</b> 等你回复：定价表第二版</span><span class="r">2 小时 ${ico('chev', 11)}</span></div>`
+  : `<div class="row">${ico('cal', 14)}<span class="ell"><b>16:00 设计评审</b> · 林舟、周夏</span><span class="r">28 分钟后 ${ico('chev', 11)}</span></div>`;
+const block = () => `<div class="blk"><div class="h"><span>最近一段 · 14:40–15:20</span><span class="apps">${appIcon('Figma', 14)}${appIcon('Chrome', 14)}${appIcon('微信', 14)}</span></div><div class="tt">改定价页文案</div><div class="ml">对比三档价格后把专业版改成 68 元，给周夏发了第二版定价表草稿。</div></div>`;
+const openRow = `<div class="row">${ico('open', 14)}<span>打开 Candid</span><span class="r kbd">⌘O</span></div>`;
+const hair = '<div class="hair"></div>';
+const popover = (inner, left) => `<div class="pop float" style="left:${left}px"><span class="arrow" style="left:calc(50% - 7px)"></span><div class="body">${inner}</div></div>`;
+const CW = 390, ICONX = 170; // Candid 图标在格子里的中心（菜单栏右对齐时）
+
+const V = {
+  A: {
+    name: 'A 状态 + 四键 + 两行',
+    why: '一句状态、四个大按钮、接下来一件事、最近一段的主线；信息和动作都一眼可见，代价是面板约 330pt 高，比现在高出一倍多。',
+    panel(k) {
+      const t = [
+        k === 'audio' ? `<div class="tl recon">${ico('stop', 14)}<span>停止</span></div>` : `<div class="tl" title="录音 ⌥⌘R">${ico('rec', 17)}<span>录音</span></div>`,
+        `<div class="tl" title="截图 ⌥⌘S">${ico('shot', 17)}<span>截图</span></div>`,
+        `<div class="tl" title="记一笔 ⌥⌘N">${ico('note', 17)}<span>记一笔</span></div>`,
+        k === 'pause' ? `<div class="tl act">${ico('play', 15)}<span>继续</span></div>` : `<div class="tl" title="暂停（按住选时长）">${ico('pause', 17)}<span>暂停</span></div>`,
+      ];
+      return status(k) + `<div class="tiles4">${t.join('')}</div>` + hair + next(k) + hair + block() + hair + openRow;
+    },
+    h: 350,
+  },
+  B: {
+    name: 'B 原生菜单',
+    why: '做成系统菜单：头部两行信息，下面是带快捷键的菜单项；最像 Mac、键盘最快，代价是没有大按钮和卡片层次，信息只能一行一行排。',
+    panel(k) { return null; },
+    h: 340,
+  },
+  C: {
+    name: 'C 今天的迷你轨',
+    why: '在 A 的基础上，把今天的时间线缩成一条轨放进面板：看到今天的几段、哪段在录音、整理落后多少、下一场会在哪。',
+    beyond: {
+      solves: '不打开 App 也能扫一眼「今天去哪了」和「整理跟上没有」（斜线部分是还没整理的）；点任意一段直接打开那一段。',
+      costs: '面板再高约 60pt；轨上的段太窄写不下名字，只能悬停或点选看；核心要多给菜单栏一份当天块的精简数据。'
+    },
+    h: 410,
+  },
+};
+
+// B：原生菜单的内容
+function menuB(k, sub) {
+  const hd = `<div class="hd">${k === 'alert' ? `<b style="color:var(--wait)">截图停了</b> <span class="t2">· 需要屏幕录制授权</span>` : `<b>${S[k].label}</b> <span class="t2">· ${S[k].sub}</span>`}
+    <div class="s">最近：改定价页文案 — 专业版改成 68 元，给周夏发了第二版定价表</div></div>`;
+  const items = [
+    k === 'alert' ? `<div class="mi hl">${ico('lock', 15)}<span>去授权屏幕录制…</span></div><div class="sep"></div>` : '',
+    k === 'audio' ? `<div class="mi">${ico('stop', 15)}<span>停止录音</span><span class="kbd">⌥⌘R</span></div>` : `<div class="mi ${sub || k === 'alert' ? '' : 'hl'}">${ico('rec', 15)}<span>开始录音</span><span class="kbd">⌥⌘R</span></div>`,
+    `<div class="mi">${ico('shot', 15)}<span>截图</span><span class="kbd">⌥⌘S</span></div>`,
+    `<div class="mi">${ico('note', 15)}<span>记一笔</span><span class="kbd">⌥⌘N</span></div>`,
+    k === 'pause' ? `<div class="mi">${ico('play', 15)}<span>继续记录</span><span class="kbd">⌥⌘P</span></div>` : `<div class="mi ${sub ? 'hl' : ''}">${ico('pause', 15)}<span>暂停记录</span><span class="chev">${ico('chev', 11)}</span></div>`,
+    '<div class="sep"></div>',
+    k === 'audio' ? `<div class="mi">${ico('reply', 15)}<span>周夏等你回复</span><span class="kbd" style="letter-spacing:0">2 小时</span></div>` : `<div class="mi">${ico('cal', 15)}<span>16:00 设计评审</span><span class="kbd" style="letter-spacing:0">28 分钟后</span></div>`,
+    '<div class="sep"></div>',
+    `<div class="mi">${ico('open', 15)}<span>打开 Candid</span><span class="kbd">⌘O</span></div>`,
+  ];
+  return hd + '<div class="sep"></div>' + items.join('');
+}
+const subB = `<div class="menu" style="top:178px;left:${ICONX - 30 + 266}px;width:150px"><div class="mi">30 分钟</div><div class="mi hl">1 小时</div><div class="mi">到明天早上</div><div class="sep"></div><div class="mi">直到我继续</div></div>`;
+
+// C：迷你轨
+const M = s => (+s.slice(0, 2)) * 60 + (+s.slice(3));
+const DAY = [['08:41', '09:08', '早上的消息和邮件'], ['09:10', '10:15', '写定价方案初稿'], ['10:22', '11:05', '产品周会'], ['11:05', '11:50', '竞品价格调研'],
+  ['13:08', '13:55', '定价方案讨论', 'rec'], ['14:00', '14:35', '回消息'], ['14:40', '15:20', '改定价页文案', 'sel']];
+const R0 = M('08:30'), R1 = M('18:00'), RW = 276;
+const X = m => (m - R0) / (R1 - R0) * RW;
+function rail(k) {
+  const now = M('15:32');
+  const blocks = DAY.map(([a, b, n, f]) => `<span class="b ${f || ''}" title="${a}–${b} ${n}" style="left:${X(M(a))}px;width:${X(M(b)) - X(M(a)) - 1}px"></span>`).join('');
+  const live = k === 'audio' ? `<span class="b rec" style="left:${X(M('14:45'))}px;width:${X(now) - X(M('14:45'))}px;opacity:.25"></span>` : '';
+  return `<div><div class="rail">${blocks}${live}<span class="todo" style="left:${X(M('15:20'))}px;width:${X(now) - X(M('15:20'))}px"></span><span class="fut" style="left:${X(M('16:00'))}px;width:${X(M('16:45')) - X(M('16:00'))}px"></span><span class="now" style="left:${X(now)}px"></span></div>
+    <div class="ticks">${[9, 12, 15, 18].map(h => `<span style="left:${Math.min(RW - 8, X(h * 60))}px">${h}</span>`).join('')}</div></div>`;
+}
+function panelC(k) {
+  const a = [
+    k === 'audio' ? `<div class="a recon">${ico('stop', 12)}停止</div>` : `<div class="a">${ico('rec', 13)}录音</div>`,
+    `<div class="a">${ico('shot', 13)}截图</div>`, `<div class="a">${ico('note', 13)}记一笔</div>`,
+    k === 'pause' ? `<div class="a act">${ico('play', 12)}继续</div>` : `<div class="a">${ico('pause', 13)}暂停</div>`,
+  ];
+  return status(k) + rail(k) +
+    `<div class="blk"><div class="h"><span>14:40–15:20 · 选中的一段</span><span class="apps">${appIcon('Figma', 14)}${appIcon('Chrome', 14)}${appIcon('微信', 14)}</span></div><div class="tt">改定价页文案</div><div class="ml">对比三档价格后把专业版改成 68 元，给周夏发了第二版定价表草稿。</div></div>` +
+    `<div class="legend"><span><i style="background:var(--t1)"></i>选中</span><span><i style="box-shadow:inset 0 -3px 0 var(--rec);background:var(--t3);opacity:.6"></i>有录音</span><span><i style="background:repeating-linear-gradient(135deg,var(--line3) 0 2px,transparent 2px 4px)"></i>还没整理</span><span><i style="box-shadow:inset 0 0 0 1px var(--line3)"></i>日程</span></div>` +
+    hair + `<div class="acts4">${a.join('')}</div>` + hair + next(k) + hair + openRow;
+}
+
+const LABEL = { rec: ['记录中', '平常的样子'], audio: ['录音中', '录音键变停止；接下来换成等回复的人'], pause: ['已暂停', '暂停键变继续'], alert: ['有问题', '原因和处理放在状态行'] };
+function render(v) {
+  const ver = V[v];
+  document.getElementById('board').innerHTML = ['rec', 'audio', 'pause', 'alert'].map(k => {
+    let inner;
+    if (v === 'B') inner = menubar(k, true) + `<div class="menu" style="left:${ICONX - 30}px">${menuB(k)}</div>`;
+    else inner = menubar(k, true) + popover(v === 'A' ? ver.panel(k) : panelC(k), ICONX - 150);
+    return cell(LABEL[k][0], LABEL[k][1], CW, ver.h, inner);
+  }).join('') + (v === 'B' ? cell('暂停的子菜单', '选时长', 600, 340, menubar('rec', true) + `<div class="menu" style="left:${ICONX - 30}px">${menuB('rec', true)}</div>` + subB) : '');
+  // 弹出框对准 Candid 图标（按图标的实际位置摆放）
+  document.querySelectorAll('#board .desk').forEach(d => {
+    const ci = d.querySelector('#ci'); if (!ci) return;
+    const r = ci.getBoundingClientRect(), dr = d.getBoundingClientRect();
+    const z = document.body.classList.contains('zoom2') ? 2 : 1;
+    const cx = (r.left + r.width / 2 - dr.left) / z, left = (r.left - dr.left) / z;
+    const pop = d.querySelector('.pop');
+    if (pop) { const pl = Math.max(8, Math.min(CW - 308, cx - 150)); pop.style.left = pl + 'px'; pop.querySelector('.arrow').style.left = (cx - pl - 7) + 'px'; }
+    const W = d.clientWidth / z, menus = d.querySelectorAll('.menu');
+    if (menus[0]) {
+      const ml = Math.min(left - 5, W - 280 - (menus[1] ? 150 : 0)); menus[0].style.left = ml + 'px';
+      if (menus[1]) { const hl = menus[0].querySelector('.mi.hl'); menus[1].style.left = (ml + 268) + 'px'; menus[1].style.top = (26 + hl.offsetTop - 5) + 'px'; }
+    }
+  });
+}
+setupPage({ key: 'candid-menubar', title: '菜单栏样张', versions: Object.entries(V).map(([id, x]) => ({ id, name: x.name, why: x.why, beyond: x.beyond })), render });
+</script>
+</body>
+</html>
