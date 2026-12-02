@@ -28,6 +28,11 @@ fn main() {
     // (`lab.localhost` is not in a typical proxy exception list). The lab proxy itself forwards directly.
     // SAFETY: set before any thread starts.
     unsafe { std::env::set_var("CANDID_PROXY", "direct") };
+    // Trials against a cloud model should not queue for hours: 16 remote jobs at once unless the caller says otherwise.
+    if std::env::var_os("CANDID_REMOTE_PARALLEL").is_none() {
+        // SAFETY: set before any thread starts.
+        unsafe { std::env::set_var("CANDID_REMOTE_PARALLEL", "16") };
+    }
     let args: Vec<String> = std::env::args().collect();
     let a = |i: usize| args.get(i).map(String::as_str).unwrap_or_else(|| { eprintln!("missing argument {i}; see the header of candid-lab/src/main.rs"); std::process::exit(2) });
     match a(1) {
