@@ -36,7 +36,7 @@ An ordinary question in Today uses the selected local day as its default search 
 
 Settings → AI → Let Candid Organize shows the value confirmed by the core. If you choose Record Only for Now in the guide, Start Recording first pauses automatic organization. Continuing through the guide with a configured model keeps the library’s current setting. The app rereads the setting from the core after a failed save.
 
-The core provides activity blocks for the selected day and published threads and insights. While live deliveries are unavailable, Today shows the existing agenda and activity blocks, and the floating panel says its prompts are unavailable. Failed reads offer a retry. The app rereads evidence from the core using the reference’s revision, fingerprint and span. It shows the source as unavailable if access has changed or the exact revision can no longer be read.
+The core provides activity blocks for the selected day and published threads and insights. While live deliveries are unavailable, Today shows the existing agenda and activity blocks. Failed reads offer a retry. The app rereads evidence from the core using the reference’s revision, fingerprint and span. It shows the source as unavailable if access has changed or the exact revision can no longer be read.
 
 <a id="styles"></a>
 
@@ -223,13 +223,33 @@ Principle: looking and locating are separate; one action gives one result and ta
 
 ### 12.2 Menu bar panel
 
-Click the menu bar icon to toggle the panel. It shows capture status and active audio recording, with actions to pause or resume capture and open Candid. Clicking outside, switching apps, pressing Esc, or opening Candid closes the panel. It uses an `NSStatusItem` with a transient `NSPopover` (`StatusItemController`).
+The menu bar icon has four states, told apart by shape and one color: a grey dot while recording the screen, a red dot plus the time while recording audio, two bars while paused, an amber ring for a problem. Audio recording wins over a problem, and a problem over recording or paused. The mark is `CandidMark`, shared with the floating ball.
 
-Only Open Floating Ball (⌥Space) and Help Me Write (⇧⌘J) have global shortcuts by default. When the persistent ball is off, the shortcut opens it and its composer temporarily. Both disappear when the panel closes. Voice input starts from the ball. Run Mark This Moment, Capture Region, and Capture Allowed Window from the shortcut controls in Settings.
+Clicking the icon toggles the panel (the owner's pick A, [mockup](../assets/mockups/menu-bar.html)). From top to bottom:
 
-The collapsed floating control uses the same Candid mark as the menu bar. Its outline state marks something that needs attention, and its recording state marks active capture. The mark stays still at rest. Dragging to either edge docks the control with its full hit area inside the screen. The panel opens inward, aligns near the top of the control and scrolls its lower content when needed.
+- **One status line**: "Recording · Organized up to 15:20", "Recording 47:12 · Screen is recording too", "Paused · resumes at 16:30". With a problem it becomes an amber "Screenshots stopped · needs Screen Recording access" with one fix button. "Organized up to" comes from the core's `status_glance` (see [organizing](memory-runtime.en.md#status-glance)); the panel does not assemble it.
+- **Four actions**: record (stop while recording), screenshot a region, note, pause (resume while paused). Right-click pause for 30 minutes, 1 hour or until tomorrow morning. Note opens the floating panel's note field.
+- **The next thing**: a meeting starting within 30 minutes (or begun within 10) first, else the latest person waiting for your reply. The row is absent when there is neither.
+- **The latest block**: its time, the top three apps' icons, its name and main line (two lines). An unorganized block is named "App · window" and has no main line.
+- **Open Candid** (⌘O).
 
-The input is the main area in the expanded panel. The header shows recording status, start or pause, More and Close. More contains audio recording, Search, Note, Help me write and floating settings. The microphone in the input starts dictation, as does holding the floating control. Listening shows a waveform and text, transcription shows progress, errors appear next to the input and recognized text becomes an editable draft. Send and Close support the keyboard. Closing keeps the draft.
+Clicking outside, switching apps or pressing Esc closes the panel; so do any action and Open Candid. The panel reads the core once when it opens and again when the core's data changes while it is open; nothing polls. It uses an `NSStatusItem` with a transient `NSPopover` (`StatusItemController`, `MenuBarPanel`); its state comes from `SurfaceStatus`.
+
+Only Open Floating Ball (⌥Space) and Help Me Write (⇧⌘J) have global shortcuts by default. When the persistent ball is off, the shortcut shows the ball and its panel temporarily; both disappear when the panel closes. Run Mark This Moment and Capture Allowed Window from the shortcut controls in Settings.
+
+<a id="floating-ball"></a>
+
+### 12.3 Floating ball
+
+The owner's pick B, "the capsule that stretches" ([mockup](../assets/mockups/floating-ball.html)). Shown by default for new users; it can be turned off in Settings.
+
+- **At rest** it is a quiet 48 pt ball with the Candid mark, in the same state as the menu bar; it does not move.
+- **When something is happening it stretches inward into a capsule**, the ball staying at the screen edge, saying one thing at a time, most urgent first: voice input (bars on a dark ball, the latest words scrolling in the capsule, at most 320 pt wide; a failure is written in place and dismissed with a click); a meeting starting (below); something to fix (one reason such as "Screenshots stopped: allow access", which opens the panel); recording audio (red dot and time, a stop key on hover); a short notice such as "Saved" (2.5 seconds).
+- **Meetings**: about 2 seconds after a call app starts using the microphone the capsule asks "Record this meeting?" ("Record Design review?" when the core's next thing is a meeting going on now), with Record and a close button. It withdraws after 20 seconds without an answer, or when the call app lets go of the microphone. With the persistent ball off, the ball appears just for this question. Detection is unchanged (`CallRecordingReminder`); there is no separate top-right window any more.
+- **Click** opens the panel, **hold** to talk (on release the words go into the panel's field; Return asks), **drag** to move, and letting go at an edge docks it. Buttons on the capsule act on their own; click, hold and drag only work on the ball itself.
+- **The panel** grows out of the capsule with the ball in its top corner (while recording audio, an hourly ring around the minutes); clicking the ball closes it. The panel has only a field (type, or hold the microphone to talk), three actions (record, screenshot, note) and at most one next thing. An answer appears under a question asked here; a problem adds one line with its fix. There is no capture switch (it is in the menu bar), no spinner, no explanatory text, no More menu and no ball settings. Note saves the field as a note when it has text; with an empty field it switches the field to taking a note, and Return saves it.
+- The speech model is chosen only in Settings → AI.
+- With Reduce Motion on, the capsule changes without animation.
 
 <a id="list-detail"></a>
 
@@ -266,7 +286,8 @@ Listed as components in this document but not inside `DesignSystem/`: `SwitchRow
 | UI text localization | `script/localize_sources.py`: `--check` checks that every literal containing Chinese is wrapped in `L(...)` and has an English entry; English is in `Resources/Localizable.en.json` | `test.sh` calls `--check`; `Tests/CandidLocalizationTests` |
 | Timeline geometry (section 12) | `Views/Home/TimelineLaneLayout.swift` | `Tests/DesktopSessionTests/TimelineLaneLayoutTests.swift` |
 | Floating panel layout and docking | `FloatingBall.swift`, `FloatingControl.swift`, `FloatingPanelPlacement.swift` | `Tests/DesktopSessionTests/FloatingPanelPlacementTests.swift` and mock window review |
-| Menu bar panel (section 12.2) | `StatusItemController` in `CandidApp.swift` | None (unverified) |
+| Menu bar panel (section 12.2) | `StatusItemController` in `CandidApp.swift`, `Views/Home/MenuBarPanel.swift`, `SurfaceStatus.swift` | `menushot`, `iconshot` and `menu state …` renders, real-copy smoke |
+| Floating capsule and meeting question (section 12.3) | `FloatingBall.swift`, `FloatingAssistant.swift`, `Recording/CallRecordingReminder.swift` | `ballshot`, `callshot` and `ball state …` renders, real-copy smoke |
 
 How the rules of `check_style.sh` map to this document (it scans only `Sources/Candid/`, excluding `DesignSystem/` and lines with `// style-exempt:`):
 

@@ -1,70 +1,193 @@
+import CandidClient
 import CandidLocalization
 import SwiftUI
 
-/// Attention states used by the status item and floating ball.
-struct StatusAlert {
-    let id: String
-    let text: String
-}
-
-@MainActor enum StatusAlerts {
-    static func current(session: DesktopSession, media: MediaWorkspaceStore) -> [StatusAlert] {
-        var alerts: [StatusAlert] = []
-        if let error = session.error { alerts.append(.init(id: "error", text: error)) }
-        if let error = media.error { alerts.append(.init(id: "media-error", text: error)) }
-        if let draft = media.draft {
-            alerts.append(.init(id: "draft", text: draft.kind == "audio" ? L("录音已就绪，等你保存") : L("截图已就绪，等你保存")))
-        }
-        if !session.isDemo, let text = session.storageBudget.message { alerts.append(.init(id: "storage", text: text)) }
-        if !session.isDemo, session.screenshotsEnabled, !session.screenPermission {
-            alerts.append(.init(id: "screen", text: L("窗口截图需要屏幕录制授权")))
-        }
-        if !session.isDemo, session.textEnabled, !session.accessibilityPermission {
-            alerts.append(.init(id: "ax", text: L("读取文字需要辅助功能授权")))
-        }
-        return alerts
-    }
-}
-
-/// Transient menu-bar popover for checking and changing recording state.
+/// The menu bar panel (owner's pick A, docs/specs/design-system.md#menu-bar-panel): one status line, four actions (record, screenshot,
+/// note, pause), the one next thing, the latest block's name and main line, and 打开 Candid. The status line and the
+/// two rows come from `SurfaceStatus` (the core's glance); nothing here reads raw records.
 struct MenuBarPanel: View {
-    @Bindable var session: DesktopSession
+    let session: DesktopSession
     let media: MediaWorkspaceStore
+    var close: () -> Void = {}
     var openApp: () -> Void = {}
+    private var status: SurfaceStatus { .shared }
+    static let width: CGFloat = 300
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.s) {
-            HStack(spacing: Space.xs) {
-                Circle().fill(session.isRecording || media.isRecording ? Color.red : Color.secondary)
-                    .frame(width: 6, height: 6).accessibilityHidden(true)
-                Text(statusLine).typography(.body, .semibold)
-                Spacer(minLength: Space.xs)
-                if let clock = media.recordingClock {
-                    Text(clock).typography(.secondary, digits: true).foregroundStyle(.secondary)
-                }
+        VStack(alignment: .leading, spacing: Space.s - 2) {
+            statusRow
+            actions
+            if let next = status.glance?.next {
+                HairlineDivider()
+                GlanceNextRow(next: next, open: openApp)
+            }
+            if let latest = status.glance?.latest {
+                HairlineDivider()
+                latestBlock(latest)
             }
             HairlineDivider()
-            HStack {
-                SecondaryButton(title: session.isRecording ? L("暂停记录") : L("开始记录")) {
-                    if session.isRecording { session.pauseRecording() } else { session.startRecording() }
-                }
-                .disabled(session.isDemo)
-                Spacer(minLength: Space.xs)
-                PrimaryButton(title: L("打开 Candid"), action: openApp)
-            }
+            openRow
         }
-        .padding(Space.m)
-        .frame(width: 294)
+        .padding(Space.s)
+        .frame(width: Self.width, alignment: .leading)
         .accessibilityIdentifier("candid.menu-bar")
     }
 
-    private var statusLine: String {
-        if session.isDemo { return L("合成样例") }
-        let capture = session.isRecording ? L("正在记录") : L("已暂停")
-        if media.isRecording { return L("%@，正在录音", capture) }
-        if !session.isRecording, let resume = RecordingControl.shared.resumeAt {
-            return capture + " · " + L("%@ 自动继续", resume.clockText)
+    // MARK: Status
+
+    private var statusRow: some View {
+        HStack(spacing: Space.xs - 1) {
+            if let problem = status.capture == .problem ? status.problem : nil {
+                Image(systemName: "exclamationmark.triangle.fill").typography(.secondary).foregroundStyle(Color(nsColor: CandidMark.amber))
+                Text(status.title).typography(.body, .semibold).foregroundStyle(Color(nsColor: CandidMark.amber))
+                Text("· " + problem.detail).typography(.body).foregroundStyle(.secondary).lineLimit(1)
+                Spacer(minLength: Space.xxs)
+                if let action = problem.actionTitle, problem.fix != nil {
+                    PrimaryButton(title: action) { status.fix(problem) }
+                }
+            } else {
+                Circle().fill(status.capture == .audio ? Color(nsColor: CandidMark.coral) : Color.secondary.opacity(0.6))
+                    .frame(width: 7, height: 7).accessibilityHidden(true)
+                Text(status.title).typography(.body, .semibold)
+                if let detail = status.detail {
+                    Text("· " + detail).typography(.body, digits: true).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
         }
-        return capture
+        .frame(minHeight: 22)
+        .accessibilityElement(children: .combine)
+    }
+
+    // MARK: Four actions
+
+    private var actions: some View {
+        let audio = status.audioRecording
+        let paused = !status.screenRecording
+        return HStack(spacing: Space.xxs + 2) {
+            SurfaceTile(symbol: audio ? "stop.fill" : "record.circle", title: audio ? L("停止") : L("录音"),
+                        help: L("录音（⌥⌘R）"), tone: audio ? .recording : .plain) { toggleAudio() }
+                .disabled(status.isDemo || media.recordingFinishing || (!media.isRecording && !media.canCapture))
+            SurfaceTile(symbol: "viewfinder", title: L("截图"), help: L("框选截图（⌥⌘S）")) {
+                close()
+                Task { await media.captureRegion() }
+            }
+            .disabled(status.isDemo || !media.canCapture)
+            SurfaceTile(symbol: "square.and.pencil", title: L("记一笔"), help: L("记一笔（⌥⌘N）")) {
+                close()
+                FloatingControl.shared.openNote(session: session, media: media)
+            }
+            .disabled(status.isDemo)
+            SurfaceTile(symbol: paused ? "play.fill" : "pause", title: paused ? L("继续") : L("暂停"),
+                        help: paused ? L("继续记录") : L("暂停记录（右键选时长）"), tone: paused ? .active : .plain) {
+                Task { if paused { _ = await RecordingControl.shared.start() } else { _ = await RecordingControl.shared.pause() } }
+            }
+            .contextMenu {
+                if !paused {
+                    Button(L("暂停 30 分钟")) { Task { _ = await RecordingControl.shared.pause(minutes: 30) } }
+                    Button(L("暂停 1 小时")) { Task { _ = await RecordingControl.shared.pause(minutes: 60) } }
+                    Button(L("暂停到明天早上")) { Task { _ = await RecordingControl.shared.pause(minutes: Self.minutesUntilMorning()) } }
+                }
+            }
+            .disabled(status.isDemo)
+        }
+    }
+
+    private func toggleAudio() {
+        Task {
+            if media.isRecording { await media.stopRecording() } else { await media.startRecording() }
+        }
+    }
+
+    /// Minutes until 8:00 tomorrow.
+    static func minutesUntilMorning(now: Date = Date(), calendar: Calendar = .current) -> Int {
+        let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) ?? now
+        let morning = calendar.date(bySettingHour: 8, minute: 0, second: 0, of: tomorrow) ?? tomorrow
+        return max(1, Int(morning.timeIntervalSince(now) / 60))
+    }
+
+    // MARK: Latest block
+
+    private func latestBlock(_ latest: ContextStatusGlance.Latest) -> some View {
+        Button(action: openApp) {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: Space.xxs + 2) {
+                    Text(L("最近一段 · %@–%@", SurfaceStatus.clock(latest.start), SurfaceStatus.clock(latest.end)))
+                        .typography(.caption, digits: true).foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                    HStack(spacing: 3) {
+                        ForEach(latest.apps, id: \.name) { AppIconView(name: $0.name, bundle: $0.bundle, size: 14) }
+                    }
+                }
+                if let title = latest.title { Text(title).typography(.headline).lineLimit(1) }
+                if let main = latest.main {
+                    Text(main).typography(.secondary).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var openRow: some View {
+        Button(action: openApp) {
+            HStack(spacing: Space.xs) {
+                Image(systemName: "macwindow").typography(.secondary).foregroundStyle(.secondary).frame(width: 16)
+                Text(L("打开 Candid")).typography(.secondary)
+                Spacer()
+                Text("⌘O").typography(.caption, digits: true).foregroundStyle(.tertiary)
+            }
+            .frame(minHeight: 28).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .keyboardShortcut("o", modifiers: .command)
+    }
+}
+
+/// A square action key with an icon over a short label, shared by the menu bar panel and the floating ball's panel.
+struct SurfaceTile: View {
+    enum Tone { case plain, recording, active }
+    let symbol: String
+    let title: String
+    let help: String
+    var tone: Tone = .plain
+    var height: CGFloat = 52
+    let action: () -> Void
+    @ViewState private var hovering = false
+    @Environment(\.isEnabled) private var enabled
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: Space.xxs) {
+                Image(systemName: symbol).typography(.section, .regular)
+                Text(title).typography(.caption, digits: true).lineLimit(1)
+            }
+            .foregroundStyle(foreground)
+            .frame(maxWidth: .infinity).frame(height: height)
+            .background(RoundedRectangle(cornerRadius: Radius.medium, style: .continuous).fill(fill))
+            .contentShape(RoundedRectangle(cornerRadius: Radius.medium, style: .continuous))
+            .opacity(enabled ? 1 : 0.45)
+        }
+        .buttonStyle(.plain)
+        .help(help)
+        .onHover { hovering = $0 }
+        .accessibilityLabel(title)
+    }
+
+    private var foreground: Color {
+        switch tone {
+        case .plain: .primary
+        case .recording: Palette.recording
+        case .active: Palette.onAccent
+        }
+    }
+
+    private var fill: Color {
+        switch tone {
+        case .plain: hovering && enabled ? Surface.hover.color : Surface.fill.color
+        case .recording: Palette.recording.opacity(hovering ? 0.16 : 0.11)
+        case .active: Palette.accent.opacity(hovering ? 0.85 : 1)
+        }
     }
 }

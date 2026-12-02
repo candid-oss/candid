@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 实机冒烟：把真实资料库拷成副本，在副本上起独立核心和 App，截今天、回看、关于我、设置四页（外加最小窗口的今天），
-# 出主链计数，写 report.md。真实资料库只被读（SQLite 只读备份 + APFS 写时复制）；App 用单独的 bundle ID、
+# 以及悬浮球、菜单栏和球上会议提问的各个状态（ball-*、menu-*、icon-*、call），出主链计数，写 report.md。真实资料库只被读（SQLite 只读备份 + APFS 写时复制）；App 用单独的 bundle ID、
 # 临时用户目录（CFFIXED_USER_HOME）和自己的 CANDID_RUN_DIR，不碰用户的运行目录、偏好、AI 配置和采集设置。
 # 规则见 AGENTS.md「真实数据」与 docs/engineering.md#real-data。
 #
@@ -174,7 +174,7 @@ fi
 ls -d "$TMP"/candid-timeline-demo-* 2>/dev/null >"$DEMO_BEFORE" || true
 echo "smoke: 起 App（QA 实例，不采集）"
 env CFFIXED_USER_HOME="$WORK/home" CANDID_RUN_DIR="$CANDID_RUN_DIR" CANDID_CORE_BIN="$CORE" \
-  "$QA_APP/Contents/MacOS/Candid" --qa-snapshot-dir "$QA" --media-profile "$WORK/media-profile" \
+  "$QA_APP/Contents/MacOS/Candid" --qa-snapshot-dir "$QA" --media-profile "$WORK/media-profile" --floating-ball \
   >"$WORK/app.log" 2>&1 &
 APP_PID=$!
 
@@ -198,6 +198,35 @@ for page in general capture connections ai privacy data; do
   shoot --name "settings-$page" --command "size tall" --command "page settings" --command "settings $page"
 done
 shoot --name today-minimum --command "size minimum" --command "page today"
+# 悬浮球、菜单栏和会议提问：「state …」只在 QA 实例里画出这个状态，不真的录音、不碰麦克风。
+shoot_kind() { local kind="$1"; shift; python3 "$HELPER" shoot --qa "$QA" --timeout "$TIMEOUT" --min 1.5 --interval 0.8 --kind "$kind" --log "$OUT/shots.json" "$@" || true; }
+for state in recording audio paused problem; do
+  shoot_kind menushot --name "menu-$state" --command "menu state $state"
+  shoot_kind iconshot --name "icon-$state" --command "menu state $state"
+done
+shoot_kind ballshot --name ball-idle --command "ball state clear" --command "ball close"
+shoot_kind ballshot --name ball-audio --command "ball state audio"
+shoot_kind ballshot --name ball-problem --command "ball state problem"
+shoot_kind ballshot --name ball-voice --command "ball state clear" --command "ball voice listening 帮我把刚才会上定的三档价格整理成一段话，发给周夏"
+shoot_kind ballshot --name ball-voice-failed --command "ball voice failed"
+shoot_kind callshot --name call --command "ball voice clear"
+shoot_kind ballshot --name ball-open --command "ball call clear" --command "ball voice clear" --command "ball open"
+shoot_kind ballshot --name ball-open-audio --command "ball state audio"
+shoot_kind ballshot --name ball-open-note --command "ball state clear" --command "ball close" --command "ball note"
+shoot_kind ballshot --name ball-voice-result --command "ball close" --command "ball voice result 帮我把刚才会上定的三档价格整理成一段话，发给周夏"
+shoot_kind ballshot --name ball-dock-left --command "ball close" --command "ball dock left" --command "ball state audio"
+send_line() { python3 - "$QA" "$1" <<'PY'
+import os, sys, time
+from pathlib import Path
+qa, line = Path(sys.argv[1]), sys.argv[2]
+r = qa / "request"
+for _ in range(100):
+    if not r.exists(): break
+    time.sleep(0.1)
+(qa / ".request.tmp").write_text(line + "\n"); os.replace(qa / ".request.tmp", r)
+PY
+}
+send_line "ball state clear"; send_line "ball dock right"; send_line "menu state clear"
 for f in "$QA"/*.png; do [[ "$(basename "$f")" == _probe.png ]] || mv "$f" "$OUT/"; done
 python3 - "$OUT/shots.json" "$QA" "$OUT" <<'PY'
 import json, sys

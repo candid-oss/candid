@@ -14,13 +14,13 @@ enum FloatingPanelPlacement {
         return NSPoint(x: x, y: y)
     }
 
-    /// Open toward the interior with a gap from the hit area, and clamp to the current screen.
-    static func panelFrame(around ball: NSRect, in visible: NSRect, size: CGSize) -> NSRect {
+    /// The panel takes the ball's place: its outer top corner on the ball's (the ball sits in that corner of the
+    /// panel), growing toward the screen's middle, clamped to the current screen.
+    static func panelFrame(over ball: NSRect, in visible: NSRect, size: CGSize, anchoredRight: Bool) -> NSRect {
         let bounds = visible.insetBy(dx: Space.xs, dy: Space.xs)
         let width = min(size.width, bounds.width)
         let height = min(size.height, bounds.height)
-        let openLeft = ball.minX - bounds.minX > bounds.maxX - ball.maxX
-        let x = openLeft ? ball.minX - Space.xs - width : ball.maxX + Space.xs
+        let x = anchoredRight ? ball.maxX - width : ball.minX
         let y = ball.maxY - height
         return NSRect(x: min(max(x, bounds.minX), bounds.maxX - width),
                       y: min(max(y, bounds.minY), bounds.maxY - height), width: width, height: height)

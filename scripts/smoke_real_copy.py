@@ -186,10 +186,10 @@ def send(qa: Path, line: str, wait: float = 10) -> None:
     os.replace(tmp, request)
 
 
-def probe(qa: Path, name: str, wait: float = 10) -> bytes | None:
+def probe(qa: Path, name: str, wait: float = 10, kind: str = "shot") -> bytes | None:
     target = qa / f"{name}.png"
     target.unlink(missing_ok=True)
-    send(qa, f"shot {name}")
+    send(qa, f"{kind} {name}")
     deadline = time.monotonic() + wait
     last = -1
     while time.monotonic() < deadline:
@@ -202,8 +202,9 @@ def probe(qa: Path, name: str, wait: float = 10) -> bytes | None:
     return None
 
 
-def shoot(qa: Path, name: str, commands: list[str], minimum: float, timeout: float, interval: float) -> dict:
-    """发命令后反复截图，连续两张完全相同（且已过最短等待）算页面加载完；超过时限按「超时」记，保留最后一张。"""
+def shoot(qa: Path, name: str, commands: list[str], minimum: float, timeout: float, interval: float, kind: str = "shot") -> dict:
+    """发命令后反复截图，连续两张完全相同（且已过最短等待）算页面加载完；超过时限按「超时」记，保留最后一张。
+    kind 选截哪个：shot 主窗口，ballshot 悬浮球与面板，menushot 菜单栏面板，iconshot 菜单栏图标，callshot 球上的会议提问。"""
     for line in commands:
         send(qa, line)
     t0 = time.monotonic()
@@ -211,7 +212,7 @@ def shoot(qa: Path, name: str, commands: list[str], minimum: float, timeout: flo
     shots = 0
     state = "超时"
     while True:
-        data = probe(qa, "_probe")
+        data = probe(qa, "_probe", kind=kind)
         elapsed = time.monotonic() - t0
         if data is None:
             state = "没截到"
@@ -317,7 +318,7 @@ def main() -> None:
     a = sub.add_parser("shoot"); a.add_argument("--qa", required=True); a.add_argument("--name", required=True)
     a.add_argument("--command", action="append", default=[]); a.add_argument("--min", type=float, default=3)
     a.add_argument("--timeout", type=float, default=30); a.add_argument("--interval", type=float, default=1.5)
-    a.add_argument("--log", required=True)
+    a.add_argument("--log", required=True); a.add_argument("--kind", default="shot", choices=["shot", "ballshot", "menushot", "iconshot", "callshot"])
     a = sub.add_parser("status"); a.add_argument("--qa", required=True); a.add_argument("--timeout", type=float, default=60); a.add_argument("--out", required=True)
     a = sub.add_parser("report"); a.add_argument("--out", required=True)
     args = p.parse_args()
@@ -339,7 +340,7 @@ def main() -> None:
     elif args.cmd == "queries":
         Path(args.out).write_text(json.dumps(queries(args.socket, args.date), ensure_ascii=False, indent=1))
     elif args.cmd == "shoot":
-        result = shoot(Path(args.qa), args.name, args.command, args.min, args.timeout, args.interval)
+        result = shoot(Path(args.qa), args.name, args.command, args.min, args.timeout, args.interval, args.kind)
         log = Path(args.log)
         items = json.loads(log.read_text()) if log.exists() else []
         log.write_text(json.dumps(items + [result], ensure_ascii=False, indent=1))

@@ -2,66 +2,197 @@ import AppKit
 import CandidLocalization
 import SwiftUI
 
-// What the floating ball and its panel draw. Window handling and mouse input live in FloatingControl.swift.
-
-extension FloatingBallState {
-    var title: String {
-        switch self {
-        case .recording: L("正在记录")
-        case .recordingAudio: L("正在录音")
-        case .paused: L("已暂停")
-        case .problem: L("需要处理")
-        }
-    }
-}
+// What the floating ball and its panel draw (owner's pick B, 「会伸长的胶囊」, docs/specs/design-system.md#floating-ball). Window
+// handling and mouse input live in FloatingControl.swift.
 
 // MARK: Ball
 
+/// A quiet 48 pt ball; when something is happening it stretches inward into a capsule that says it: the recording
+/// time, the words being spoken, 「录这场会？」, or the one problem. The ball itself stays at the end as the knob.
 struct FloatingBallView: View {
     let assistant: FloatingAssistant
+    /// The capsule's natural width, so the window can follow it.
+    var resized: (CGFloat) -> Void = { _ in }
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let state = assistant.state
-        let phase = assistant.voice.phase
-        let mark = CandidMark.state(recordingScreen: assistant.screenRecording, recordingAudio: assistant.audioRecording,
-                                   alerting: state.problem != nil || assistant.pendingCount > 0 || phase.hasError)
-        let captureTitle = assistant.audioRecording ? FloatingBallState.recordingAudio.title : state.title
-        let status = phase.statusText ?? captureTitle
-        Group {
-            switch phase {
-            case .listening:
-                VoiceBars(levels: Array(assistant.voice.levels.suffix(5)), height: 15)
-            case .transcribing:
-                ProgressView().controlSize(.small)
-            default:
-                Image(nsImage: CandidMark.menuBarImage(mark))
-                    .resizable().frame(width: 20, height: 20)
+        content
+            .fixedSize()
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { resized($0) }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: assistant.anchoredRight ? .trailing : .leading)
+            .padding(FloatingControl.margin)
+            .animation(reduceMotion ? nil : Motion.snappy, value: assistant.capsule)
+            .visualStyleFromSettings()
+    }
+
+    @ViewBuilder private var content: some View {
+        switch assistant.capsule {
+        case .idle:
+            CandidMarkView(state: assistant.status.mark, size: 22)
+                .frame(width: FloatingControl.ballSize, height: FloatingControl.ballSize)
+                .floatingSurface(radius: FloatingControl.ballSize / 2, castsShadow: false)
+                .help(assistant.voiceEnabled ? L("Candid：点按打开，按住说话") : L("Candid：点按打开"))
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(L("Candid 悬浮球，%@", assistant.status.title))
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction { FloatingControl.shared.togglePanel() }
+        case .recording(let clock):
+            BallCapsule(anchoredRight: assistant.anchoredRight, knob: knob(screenMark)) { RecordingCapsule(clock: clock, stop: assistant.toggleAudio) }
+        case .problem(let problem):
+            BallCapsule(anchoredRight: assistant.anchoredRight, knob: knob(.attention)) {
+                Text(problem.short).typography(.body, .medium).lineLimit(1)
+                    .contentShape(Rectangle())
+                    .onTapGesture { FloatingControl.shared.openPanel(focus: false) }
+                    .help(problem.title + " · " + problem.detail)
+            }
+        case .voice:
+            BallCapsule(anchoredRight: assistant.anchoredRight, width: FloatingControl.capsuleMaxWidth, knob: AnyView(voiceKnob)) {
+                VoiceCapsuleText(voice: assistant.voice)
+            }
+        case .call(let offer):
+            BallCapsule(anchoredRight: assistant.anchoredRight, knob: AnyView(knob(screenMark).overlay(Halo(animated: !reduceMotion)))) {
+                CallCapsule(offer: offer, accept: assistant.acceptCall, dismiss: { assistant.withdrawCall() })
+            }
+        case .notice(let text):
+            BallCapsule(anchoredRight: assistant.anchoredRight, knob: knob(screenMark)) {
+                Text(text).typography(.body, .medium).lineLimit(1)
             }
         }
-        .frame(width: FloatingControl.ballSize, height: FloatingControl.ballSize)
-        .floatingSurface(radius: Radius.large, castsShadow: false)
-        .frame(width: FloatingControl.windowSize, height: FloatingControl.windowSize)
-        .help(state.problem ?? (assistant.voiceEnabled ? L("Candid：点按打开，按住说话") : L("Candid：点按打开")))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(L("Candid 悬浮球，%@", status) + (assistant.pendingCount > 0 ? L("，%@ 条待确认", String(assistant.pendingCount)) : ""))
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAction { FloatingControl.shared.togglePanel() }
-        .visualStyleFromSettings()
+    }
+
+    private var screenMark: CandidMark.State { assistant.status.screenRecording ? .recording : .paused }
+
+    private func knob(_ state: CandidMark.State) -> AnyView {
+        AnyView(CandidMarkView(state: state, size: 20)
+            .frame(width: BallMetrics.knob, height: BallMetrics.knob)
+            .background(Circle().fill(Surface.fill.color)))
+    }
+
+    private var voiceKnob: some View {
+        VoiceBars(levels: Array(assistant.voice.levels.suffix(5)), height: 17, color: Palette.onAccent)
+            .frame(width: BallMetrics.knob, height: BallMetrics.knob)
+            .background(Circle().fill(Palette.accent))
     }
 }
 
-private extension VoiceInputController.Phase {
-    var hasError: Bool {
-        if case .failed = self { return true }
-        return false
-    }
-    var statusText: String? {
-        switch self {
-        case .idle: nil
-        case .listening: L("正在听")
-        case .transcribing: L("正在识别…")
-        case .failed: L("语音识别失败")
+private enum BallMetrics {
+    /// The ball inside a capsule or the panel.
+    static let knob: CGFloat = 40
+}
+
+/// The stretched ball: content on the inner side, the knob (the ball) at the screen edge.
+private struct BallCapsule<Content: View>: View {
+    let anchoredRight: Bool
+    var width: CGFloat?
+    let knob: AnyView
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        HStack(spacing: Space.xs) {
+            if !anchoredRight { knob }
+            content.frame(maxWidth: width == nil ? nil : .infinity, alignment: .leading)
+            if anchoredRight { knob }
         }
+        .padding(.leading, anchoredRight ? 14 : 4).padding(.trailing, anchoredRight ? 4 : 14)
+        .frame(width: width, height: FloatingControl.ballSize)
+        .frame(maxWidth: FloatingControl.capsuleMaxWidth)
+        .floatingSurface(radius: FloatingControl.ballSize / 2, castsShadow: false)
+    }
+}
+
+/// Recording: red dot and the time; hovering shows the stop key.
+private struct RecordingCapsule: View {
+    let clock: String
+    let stop: () -> Void
+    @ViewState private var hovering = false
+
+    var body: some View {
+        HStack(spacing: Space.xs) {
+            Circle().fill(Palette.recording).frame(width: 8, height: 8).accessibilityHidden(true)
+            Text(clock).typography(.section, digits: true).monospacedDigit()
+            if hovering {
+                ChromeButton(systemImage: "stop.fill", help: L("停止录音"), action: stop)
+                    .transition(.opacity)
+            }
+        }
+        .onHover { hovering = $0 }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(L("录音中 %@", clock))
+    }
+}
+
+/// The words while speaking, newest at the end, the beginning fading out.
+private struct VoiceCapsuleText: View {
+    let voice: VoiceInputController
+
+    var body: some View {
+        HStack(spacing: 1) {
+            Text(text).typography(.body).foregroundStyle(failed ? Palette.danger : .primary)
+                .lineLimit(1).truncationMode(.head)
+            if voice.phase == .listening { Caret() }
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.1)], startPoint: .leading, endPoint: .trailing))
+        .contentShape(Rectangle())
+        .onTapGesture { if failed { voice.dismissError() } }
+        .accessibilityLabel(text)
+    }
+
+    private var failed: Bool { if case .failed = voice.phase { true } else { false } }
+
+    private var text: String {
+        switch voice.phase {
+        case .failed(let why): why
+        case .transcribing: voice.partial.isEmpty ? L("正在转成文字…") : voice.partial
+        default: voice.partial.isEmpty ? L("在听…") : voice.partial
+        }
+    }
+}
+
+private struct Caret: View {
+    @ViewState private var on = true
+    var body: some View {
+        Rectangle().fill(Color.primary).frame(width: 1.5, height: 14)
+            .opacity(on ? 1 : 0)
+            .onAppear { withAnimation(.easeInOut(duration: 0.5).repeatForever()) { on = false } }
+            .accessibilityHidden(true)
+    }
+}
+
+/// 「录设计评审？ [录下来] ×」 on the capsule; replaces the old top-right window.
+struct CallCapsule: View {
+    let offer: CallOffer
+    let accept: () -> Void
+    let dismiss: () -> Void
+
+    var body: some View {
+        HStack(spacing: Space.xs) {
+            AppIconView(name: offer.appName, bundle: offer.bundleID, size: 22)
+            Text(offer.meeting.map { L("录%@？", $0) } ?? L("录这场会？")).typography(.body, .semibold).lineLimit(1)
+                .help(L("%@ 在用麦克风。录双方声音，会议结束自动停。", offer.appName))
+            Button(action: accept) {
+                Text(L("录下来")).typography(.body, .semibold).foregroundStyle(Palette.onAccent)
+                    .padding(.horizontal, Space.s).frame(height: 28)
+                    .background(Capsule().fill(Palette.accent))
+            }
+            .buttonStyle(.plain)
+            .keyboardShortcut(.defaultAction)
+            ChromeButton(systemImage: "xmark", help: L("不用"), action: dismiss)
+        }
+    }
+}
+
+/// The coral ring that pulses twice around the knob when a meeting starts.
+private struct Halo: View {
+    let animated: Bool
+    @ViewState private var grown = false
+    var body: some View {
+        Circle().strokeBorder(Color(nsColor: CandidMark.coral).opacity(0.55), lineWidth: 1.5)
+            .padding(-3)
+            .scaleEffect(grown ? 1.08 : 0.92)
+            .opacity(grown ? 0.6 : 1)
+            .onAppear { if animated { withAnimation(.easeOut(duration: 1.6).repeatCount(2, autoreverses: false)) { grown = true } } }
+            .accessibilityHidden(true)
     }
 }
 
@@ -69,11 +200,12 @@ private extension VoiceInputController.Phase {
 struct VoiceBars: View {
     let levels: [Float]
     var height: CGFloat = 22
+    var color: Color = Palette.accent
     var body: some View {
-        HStack(alignment: .center, spacing: 2) {
+        HStack(alignment: .center, spacing: 2.5) {
             ForEach(Array(levels.enumerated()), id: \.offset) { _, level in
-                Capsule().fill(Palette.accent)
-                    .frame(width: 3, height: max(3, CGFloat(level) * height))
+                Capsule().fill(color)
+                    .frame(width: 3, height: max(4, CGFloat(level) * height))
             }
         }
         .frame(height: height)
@@ -84,49 +216,162 @@ struct VoiceBars: View {
 
 // MARK: Panel
 
+/// The capsule grown into a panel, the ball staying in its corner: a field (type or hold to talk), three actions
+/// (record, screenshot, note) and at most one next thing. No capture switch, no spinner, no explanations.
 struct FloatingPanelView: View {
     @Bindable var assistant: FloatingAssistant
     let resized: (CGFloat) -> Void
     @FocusState private var focused: Bool
     @ViewState private var detailHeight: CGFloat = 0
+    private var status: SurfaceStatus { .shared }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.s) {
-            header
-            if !assistant.showingSettings { input }
-            if hasDetails { details }
+        let right = assistant.anchoredRight
+        VStack(alignment: .leading, spacing: Space.s - 2) {
+            HStack(spacing: Space.xs) {
+                if !right { knob }
+                input
+                if right { knob }
+            }
+            VStack(alignment: .leading, spacing: Space.s - 2) {
+                tiles
+                if hasDetails { details }
+                if let next = status.glance?.next {
+                    HairlineDivider()
+                    GlanceNextRow(next: next, showsPeople: false, open: assistant.openToday)
+                }
+            }
+            .padding(right ? .trailing : .leading, 6)
         }
-        .padding(Space.m)
+        .padding(.top, 6).padding(.bottom, Space.s)
+        .padding(right ? .trailing : .leading, 6).padding(right ? .leading : .trailing, Space.s)
         .frame(width: FloatingControl.panelWidth, alignment: .topLeading)
         .fixedSize(horizontal: false, vertical: true)
-        .floatingSurface(castsShadow: false)
+        .floatingSurface(radius: FloatingControl.ballSize / 2, castsShadow: false)
         .background(GeometryReader { geometry in Color.clear.preference(key: FloatingPanelHeight.self, value: geometry.size.height) })
         .onPreferenceChange(FloatingPanelHeight.self) { resized($0) }
         .frame(maxHeight: .infinity, alignment: .top)
         .onChange(of: assistant.focusRequest) { _, _ in focused = true }
-        .onChange(of: assistant.showingSettings) { _, showing in if !showing { focused = true } }
         .onAppear { focused = true }
+        .onKeyPress(.escape) {
+            if assistant.noteMode { assistant.noteMode = false; return .handled }
+            return .ignored
+        }
     }
 
-    private var contextContent: FloatingContextContent { FloatingContextContent(assistant: assistant) }
+    // MARK: Knob
+
+    /// The ball in its corner: the recording ring and minutes while recording audio. Clicking it closes the panel.
+    private var knob: some View {
+        Button { FloatingControl.shared.closePanel() } label: {
+            Group {
+                if status.audioRecording, let clock = status.audioClock {
+                    RecordingRing(clock: clock)
+                } else {
+                    CandidMarkView(state: status.mark, size: 20)
+                        .frame(width: BallMetrics.knob, height: BallMetrics.knob)
+                        .background(Circle().fill(Surface.fill.color))
+                }
+            }
+            .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .help(L("收起"))
+        .keyboardShortcut(.cancelAction)
+        .accessibilityLabel(L("收起"))
+    }
+
+    // MARK: Field
+
+    @ViewBuilder private var input: some View {
+        let voice = assistant.voice
+        HStack(alignment: .center, spacing: Space.xxs) {
+            switch voice.phase {
+            case .listening:
+                VoiceBars(levels: Array(voice.levels.suffix(5)), height: 16)
+                Text(voice.partial.isEmpty ? L("在听…") : voice.partial).typography(.body).lineLimit(3)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                ChromeButton(systemImage: "stop.fill", help: L("结束说话"), active: true) { assistant.endVoice() }
+                    .disabled(assistant.session.isDemo)
+            case .transcribing:
+                Text(voice.partial.isEmpty ? L("正在转成文字…") : voice.partial).typography(.body).foregroundStyle(.secondary).lineLimit(3)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            default:
+                let prompt = assistant.noteMode ? L("记一笔…") : L("问 Candid…")
+                TextField("", text: $assistant.draft, axis: .vertical)
+                    .textFieldStyle(.plain).typography(.body).lineLimit(1...5)
+                    .focused($focused).focusEffectDisabled()
+                    .accessibilityLabel(prompt)
+                    .accessibilityIdentifier("candid.floating.composer")
+                    .overlay(alignment: .leading) {
+                        if assistant.draft.isEmpty {
+                            Text(prompt).typography(.body).foregroundStyle(Palette.inputPrompt)
+                                .allowsHitTesting(false).accessibilityHidden(true)
+                        }
+                    }
+                    .onSubmit { Task { await assistant.submit() } }
+                if assistant.voiceEnabled {
+                    HoldToTalk(begin: assistant.beginVoice, end: assistant.endVoice)
+                        .disabled(assistant.session.isDemo)
+                }
+                if !assistant.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    ChromeButton(systemImage: assistant.noteMode ? "checkmark" : "arrow.up",
+                                 help: assistant.noteMode ? L("记下（回车）") : L("发送（回车）"), prominent: true) {
+                        Task { await assistant.submit() }
+                    }
+                    .disabled(assistant.ai.turnRunning && !assistant.noteMode)
+                }
+            }
+        }
+        .padding(.leading, Space.s - 2).padding(.trailing, Space.xxs)
+        .frame(minHeight: 32)
+        .fieldSurface(focused: focused && !voice.isActive, radius: Radius.medium)
+    }
+
+    // MARK: Three actions
+
+    private var tiles: some View {
+        let audio = status.audioRecording
+        return HStack(spacing: Space.xxs + 2) {
+            SurfaceTile(symbol: audio ? "stop.fill" : "record.circle",
+                        title: audio ? L("停止 · %@", status.audioClock ?? "") : L("录音"),
+                        help: audio ? L("停止录音") : L("录音（⌥⌘R）"), tone: audio ? .recording : .plain, height: 50) { assistant.toggleAudio() }
+                .disabled(assistant.session.isDemo || assistant.media.recordingFinishing || (!assistant.media.isRecording && !assistant.media.canCapture))
+            SurfaceTile(symbol: "viewfinder", title: L("截图"), help: L("框选截图（⌥⌘S）"), height: 50) { assistant.screenshot() }
+                .disabled(assistant.session.isDemo || !assistant.media.canCapture)
+            SurfaceTile(symbol: "square.and.pencil", title: L("记一笔"), help: L("记一笔（⌥⌘N）"),
+                        tone: assistant.noteMode ? .active : .plain, height: 50) { Task { await assistant.noteTapped() } }
+                .disabled(assistant.session.isDemo)
+        }
+    }
+
+    // MARK: Details (only when there is something)
 
     private var hasDetails: Bool {
-        assistant.showingSettings || assistant.exchange != nil || assistant.pendingCount > 0
-            || !assistant.problems.isEmpty || assistant.notice != nil || contextContent.isAvailable
+        assistant.voiceFailure != nil || status.problem != nil || assistant.exchange != nil || assistant.notice != nil
     }
 
     private var details: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Space.s) {
-                if assistant.showingSettings {
-                    FloatingSettingsView(voice: assistant.voice) { assistant.showingSettings = false }
-                } else {
-                    ForEach(assistant.problems.prefix(2), id: \.self) { InlineMessage(kind: .warning, text: $0) }
-                    if let exchange = assistant.exchange { answer(exchange.question, exchange.answer) }
-                    contextContent
-                    if assistant.pendingCount > 0 { pending }
-                    if let notice = assistant.notice { InlineMessage(kind: .note, text: notice) }
+            VStack(alignment: .leading, spacing: Space.xs) {
+                if let why = assistant.voiceFailure {
+                    HStack(alignment: .top, spacing: Space.xs) {
+                        InlineMessage(kind: .error, text: why)
+                        Spacer(minLength: 0)
+                        QuietButton(title: L("知道了")) { assistant.voice.dismissError(); focused = true }.fixedSize()
+                    }
                 }
+                if let problem = status.problem {
+                    HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
+                        InlineMessage(kind: .warning, text: problem.title + " · " + problem.detail)
+                        Spacer(minLength: 0)
+                        if let action = problem.actionTitle, problem.fix != nil {
+                            QuietButton(title: action, emphasized: true) { status.fix(problem) }.fixedSize()
+                        }
+                    }
+                }
+                if let exchange = assistant.exchange { answer(exchange.question, exchange.answer) }
+                if let notice = assistant.notice { InlineMessage(kind: .note, text: notice) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { detailHeight = $0 }
@@ -134,202 +379,89 @@ struct FloatingPanelView: View {
         .frame(height: min(detailHeight, FloatingControl.detailHeightLimit))
     }
 
-    // MARK: Header
-
-    private var header: some View {
-        let audio = assistant.audioRecording
-        let recording = assistant.screenRecording
-        return HStack(spacing: Space.xs) {
-            Image(systemName: audio ? "waveform" : recording ? "record.circle.fill" : "pause.fill")
-                .typography(.caption, .semibold).foregroundStyle(audio || recording ? Palette.recording : .secondary)
-                .accessibilityHidden(true)
-            Text(audio ? L("正在录音") : recording ? L("正在记录") : L("已暂停"))
-                .typography(.secondary, .medium)
-            if audio, let clock = assistant.media.recordingClock {
-                Text(clock).typography(.secondary, digits: true).foregroundStyle(.secondary)
-            }
-            QuietButton(title: recording ? L("暂停记录") : L("开始记录")) { assistant.toggleRecording() }
-                .disabled(assistant.session.isDemo)
-            Spacer(minLength: 0)
-            actions
-            ChromeButton(systemImage: "xmark", help: L("收起")) { FloatingControl.shared.closePanel() }
-                .keyboardShortcut(.cancelAction)
-        }
-    }
-
-    private var actions: some View {
-        ChromeMenu(systemImage: "ellipsis", help: L("更多")) {
-            Button {
-                if assistant.draftFromVoice { Task { await assistant.saveNote() } } else { assistant.quick(.note) }
-            } label: { Label(L("记一笔"), systemImage: "square.and.pencil") }
-            Button { assistant.compose() } label: { Label(L("帮我写"), systemImage: "pencil.line") }
-            Button { assistant.quick(.search) } label: { Label(L("搜索"), systemImage: "magnifyingglass") }
-            Divider() // style-exempt: system menu separator
-            Button {
-                Task {
-                    if assistant.media.isRecording { await assistant.media.stopRecording() }
-                    else { await assistant.media.startRecording() }
-                }
-            } label: {
-                Label(assistant.audioRecording ? L("停止录音") : L("开始录音"),
-                      systemImage: assistant.audioRecording ? "stop.fill" : "waveform")
-            }
-            .disabled(assistant.session.isDemo || assistant.media.recordingFinishing
-                      || (!assistant.media.isRecording && !assistant.media.canCapture))
-            Button { assistant.showingSettings.toggle() } label: { Label(L("悬浮球设置"), systemImage: "gearshape") }
-        }
-    }
-
-    // MARK: Input
-
-    @ViewBuilder private var input: some View {
-        let voice = assistant.voice
-        HStack(alignment: .bottom, spacing: Space.xxs) {
-            switch voice.phase {
-            case .listening:
-                HStack(alignment: .center, spacing: Space.xs) {
-                    VoiceBars(levels: Array(voice.levels.suffix(6)), height: 18)
-                    VStack(alignment: .leading, spacing: Space.xxs) {
-                        Text(voice.phase.statusText ?? "").typography(.secondary, .semibold)
-                        if !voice.partial.isEmpty { Text(voice.partial).typography(.body).lineLimit(4) }
-                    }
-                    Spacer(minLength: 0)
-                }
-                .frame(minHeight: ControlHeight.field)
-                ChromeButton(systemImage: "stop.fill", help: L("结束说话"), active: true) { assistant.endVoice() }
-                    .disabled(assistant.session.isDemo)
-            case .transcribing:
-                HStack(spacing: Space.xs) {
-                    ProgressView().controlSize(.small)
-                    Text(voice.phase.statusText ?? "").typography(.body).foregroundStyle(.secondary)
-                    Spacer(minLength: 0)
-                }
-                .frame(minHeight: ControlHeight.field)
-            default:
-                let prompt = L("问 Candid…")
-                TextField("", text: $assistant.draft, axis: .vertical)
-                    .textFieldStyle(.plain).typography(.body).lineLimit(1...5)
-                    .focused($focused).focusEffectDisabled()
-                    .accessibilityLabel(prompt)
-                    .accessibilityIdentifier("candid.floating.composer")
-                    .padding(.vertical, Space.xs)
-                    .overlay(alignment: .leading) {
-                        if assistant.draft.isEmpty {
-                            Text(prompt).typography(.body).foregroundStyle(Palette.inputPrompt)
-                                .padding(.leading, 2)
-                                .allowsHitTesting(false).accessibilityHidden(true)
-                        }
-                    }
-                    .onSubmit { Task { await assistant.ask() } }
-                    .onChange(of: assistant.draft) { _, value in if value.isEmpty { assistant.draftFromVoice = false } }
-                if assistant.voiceEnabled {
-                    ChromeButton(systemImage: "mic", help: L("开始听写")) { assistant.beginVoice() }
-                        .disabled(assistant.session.isDemo)
-                }
-                if !assistant.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    ChromeButton(systemImage: "arrow.up", help: L("发送（回车）"), prominent: true) {
-                        Task { await assistant.ask() }
-                    }
-                    .disabled(assistant.ai.turnRunning)
-                }
-            }
-        }
-        .padding(.leading, Space.s).padding(.trailing, Space.xxs)
-        .padding(.vertical, Space.xxs)
-        .fieldSurface(focused: focused && !voice.isActive, radius: Radius.medium)
-        if case .failed(let why) = voice.phase {
-            HStack(alignment: .top, spacing: Space.xs) {
-                InlineMessage(kind: .error, text: why)
-                Spacer(minLength: 0)
-                QuietButton(title: L("知道了")) { voice.dismissError(); focused = true }.fixedSize()
-            }
-        }
-    }
-
-    // MARK: Answer
-
     private func answer(_ question: AIChatMessage, _ reply: AIChatMessage?) -> some View {
         let ai = assistant.ai
-        let running = ai.turnRunning && reply == ai.conversation.messages.last
+        let running = ai.turnRunning && (reply == nil || reply == ai.conversation.messages.last)
         return VStack(alignment: .leading, spacing: Space.xs) {
             Text(question.text).typography(.secondary, .medium).foregroundStyle(.secondary).lineLimit(2)
             if let reply, !reply.text.isEmpty {
                 FloatingConversationReply(message: reply, model: ai)
             } else if ai.turnRunning {
-                HStack(spacing: Space.xs) {
-                    ProgressView().controlSize(.small)
-                    Text(ai.liveCall.map { PiToolResult.live($0.tool, arguments: $0.arguments) } ?? L("正在想…"))
-                        .typography(.secondary).foregroundStyle(.secondary)
-                }
+                Text(ai.liveCall.map { PiToolResult.live($0.tool, arguments: $0.arguments) } ?? L("正在想…"))
+                    .typography(.secondary).foregroundStyle(.secondary)
             }
-            HStack(spacing: Space.xxs) {
-                if running || (reply == nil && ai.turnRunning) { QuietButton(title: L("停止")) { assistant.stopAnswer() } }
-                Spacer(minLength: 0)
-                QuietButton(title: L("在今天继续"), emphasized: true) { assistant.continueInAI() }
+            if running {
+                HStack { Spacer(minLength: 0); QuietButton(title: L("停止")) { assistant.stopAnswer() } }
             }
         }
         .padding(Space.s)
         .background(RoundedRectangle(cornerRadius: Radius.medium, style: .continuous).fill(Surface.wash.color))
     }
-
-    // MARK: Pending
-
-    private var pending: some View {
-        let ai = assistant.ai
-        let items = Array(ai.items.prefix(3))
-        let proposals = Array(assistant.proposals.prefix(max(0, 3 - items.count)))
-        return VStack(alignment: .leading, spacing: Space.xs) {
-            HStack {
-                Text(L("待确认 %@", String(assistant.pendingCount))).typography(.secondary, .semibold)
-                Spacer()
-                if assistant.pendingCount > items.count + proposals.count {
-                    QuietButton(title: L("全部")) { assistant.openToday() }
-                }
-            }
-            ForEach(items) { item in
-                PendingRow(symbol: item.isEvent ? "calendar" : "checklist", title: item.title, detail: item.origin,
-                           confirm: item.isEvent ? L("加到日历") : L("加到提醒"), working: ai.working.contains("item:" + item.id),
-                           problem: ai.problems["item:" + item.id],
-                           onConfirm: { Task { await ai.add(item) } }, onIgnore: { Task { await ai.ignore(item) } })
-            }
-            ForEach(proposals) { proposal in
-                PendingRow(symbol: proposal.kind.contains("calendar") ? "calendar" : "checklist", title: proposal.title, detail: proposal.what,
-                           confirm: L("批准"), working: ai.working.contains("proposal:" + proposal.id),
-                           problem: ai.problems["proposal:" + proposal.id],
-                           onConfirm: { Task { await ai.approve(proposal) } }, onIgnore: { Task { await ai.reject(proposal) } })
-            }
-        }
-    }
-
 }
 
-private struct PendingRow: View {
-    let symbol: String
-    let title: String
-    let detail: String
-    let confirm: String
-    let working: Bool
-    let problem: String?
-    let onConfirm: () -> Void
-    let onIgnore: () -> Void
+/// The knob while recording audio: a ring filling once an hour around the minutes.
+private struct RecordingRing: View {
+    let clock: String
+    var body: some View {
+        let minutes = Self.minutes(clock)
+        ZStack {
+            Circle().stroke(Surface.hairline, lineWidth: 2.5)
+            Circle().trim(from: 0, to: CGFloat(minutes % 60) / 60)
+                .stroke(Palette.recording, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+            (Text("\(minutes)").typography(.headline, digits: true) + Text("′").typography(.caption).foregroundStyle(.secondary))
+        }
+        .padding(1.25)
+        .frame(width: BallMetrics.knob, height: BallMetrics.knob)
+        .accessibilityLabel(L("录音中 %@", clock))
+    }
+
+    /// "47:12" → 47, "1:02:05" → 62.
+    static func minutes(_ clock: String) -> Int {
+        let parts = clock.split(separator: ":").compactMap { Int($0) }
+        return parts.count == 3 ? parts[0] * 60 + parts[1] : parts.count == 2 ? parts[0] : 0
+    }
+}
+
+/// The microphone in the field: hold to talk, release to put the words in the field.
+private struct HoldToTalk: View {
+    let begin: () -> Void
+    let end: () -> Void
+    @ViewState private var pressing = false
+    @ViewState private var hovering = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.xxs) {
-            HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
-                Image(systemName: symbol).typography(.secondary).foregroundStyle(.secondary)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(title).typography(.body).lineLimit(2)
-                    if !detail.isEmpty { Text(detail).typography(.caption).foregroundStyle(.secondary).lineLimit(1) }
-                }
-                Spacer(minLength: Space.xxs)
-                if working {
-                    ProgressView().controlSize(.small)
-                } else {
-                    QuietButton(title: L("忽略"), action: onIgnore)
-                    QuietButton(title: confirm, emphasized: true, action: onConfirm)
-                }
+        Image(systemName: "mic").typography(.headline, .medium).foregroundStyle(pressing ? .primary : .secondary)
+            .frame(width: ControlHeight.field - 4, height: ControlHeight.field - 4)
+            .background(Circle().fill(pressing ? Surface.selected.color : hovering ? Surface.hover.color : .clear))
+            .contentShape(Circle())
+            .onHover { hovering = $0 }
+            .gesture(DragGesture(minimumDistance: 0)
+                .onChanged { _ in if !pressing { pressing = true; begin() } }
+                .onEnded { _ in pressing = false; end() })
+            .help(L("按住说话"))
+            .accessibilityLabel(L("按住说话"))
+            .accessibilityAddTraits(.isButton)
+    }
+}
+
+/// Inline answer with the same live citation lookup as Today.
+struct FloatingConversationReply: View {
+    let message: AIChatMessage
+    let model: AIPageModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.xs) {
+            Text(AIMarkdown.inline(AIMarkdown.citations(message.replyMarkdown, label: model.recordLabel)))
+                .typography(.body).foregroundStyle(message.role == .note ? Palette.danger : .primary)
+                .lineLimit(12).textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+                .environment(\.openURL, OpenURLAction { url in
+                    ConversationEvidence.openLink(url, using: model) ? .handled : .systemAction
+                })
+            if let problem = model.citationProblem {
+                InlineMessage(kind: .warning, text: problem)
             }
-            if let problem { InlineMessage(kind: .error, text: problem) }
         }
     }
 }
@@ -337,4 +469,8 @@ private struct PendingRow: View {
 private struct FloatingPanelHeight: PreferenceKey {
     static let defaultValue: CGFloat = 0
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
+extension FloatingAssistant {
+    var voiceFailure: String? { if case .failed(let why) = voice.phase { why } else { nil } }
 }

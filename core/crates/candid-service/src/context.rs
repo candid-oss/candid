@@ -109,6 +109,7 @@ pub(crate) fn handle(core: &Core, request: &HttpRequest) -> HttpResponse {
         action,
         "today"
             | "now"
+            | "status_glance"
             | "loops"
             | "attention"
             | "collaboration_profile"

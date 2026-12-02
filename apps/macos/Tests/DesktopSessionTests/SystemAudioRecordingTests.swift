@@ -128,9 +128,9 @@ import Testing
         guard let directory = ProcessInfo.processInfo.environment["CANDID_AUDIO_RENDER_DIR"] else { return }
         let root = URL(fileURLWithPath: directory)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        let media = MediaWorkspaceStore(profile: root)
         for dark in [false, true] {
-            let view = CallRecordingPrompt(appName: "腾讯会议", media: media, start: {}, dismiss: {})
+            let offer = CallOffer(appName: "腾讯会议", bundleID: "com.tencent.meeting", meeting: nil, start: {}, dismiss: {})
+            let view = CallCapsule(offer: offer, accept: {}, dismiss: {}).padding(Space.s)
                 .environment(\.colorScheme, dark ? .dark : .light)
             let renderer = ImageRenderer(content: view)
             renderer.scale = 2

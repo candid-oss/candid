@@ -92,6 +92,10 @@ extension ContextRead where Response == ContextNow {
     public static var now: Self { Self(action: "now") }
 }
 
+extension ContextRead where Response == ContextStatusGlance {
+    public static var glance: Self { Self(action: "status_glance") }
+}
+
 extension ContextRead where Response == ContextColdStart {
     public static var coldStart: Self { Self(action: "coldstart") }
 }

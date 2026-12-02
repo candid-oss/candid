@@ -126,11 +126,17 @@ private let clip = VoiceClip(samples: Array(repeating: 0.1, count: 16_000))
     #expect(!FloatingPreferences.voiceEnabled(defaults))
 }
 
-@MainActor @Test func floatingBallStateShowsProblemsFirst() {
-    #expect(FloatingStatus.state(recording: true, recordingAudio: false, problems: []) == .recording)
-    #expect(FloatingStatus.state(recording: false, recordingAudio: false, problems: []) == .paused)
-    #expect(FloatingStatus.state(recording: true, recordingAudio: true, problems: []) == .recordingAudio)
-    #expect(FloatingStatus.state(recording: true, recordingAudio: false, problems: ["窗口截图需要屏幕录制授权"]) == .problem("窗口截图需要屏幕录制授权"))
+@MainActor @Test func glanceTimesReadLikeAPerson() {
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+    let ms = { (offset: TimeInterval) in Int64((now.timeIntervalSince1970 + offset) * 1000) }
+    #expect(SurfaceStatus.relative(.init(kind: "meeting", title: "SYNTHETIC review", start: ms(28 * 60)), now: now) == "28 分钟后")
+    #expect(SurfaceStatus.relative(.init(kind: "meeting", title: "SYNTHETIC review", start: ms(-60)), now: now) == "已开始")
+    #expect(SurfaceStatus.relative(.init(kind: "reply", title: "SYNTHETIC draft", who: "SYNTHETIC", since: ms(-2 * 3600 - 60)), now: now) == "2 小时")
+    #expect(SurfaceStatus.relative(.init(kind: "reply", title: "SYNTHETIC draft", who: "SYNTHETIC", since: ms(-20)), now: now) == "1 分钟")
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(identifier: "Asia/Shanghai")!
+    let evening = calendar.date(from: DateComponents(year: 2027, month: 1, day: 15, hour: 22))!
+    #expect(MenuBarPanel.minutesUntilMorning(now: evening, calendar: calendar) == 10 * 60)
 }
 
 @MainActor @Test func floatingShortcutStartsOnOptionSpaceAndPreservesAnExplicitOff() throws {

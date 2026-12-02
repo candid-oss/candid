@@ -65,6 +65,7 @@ impl TimelineStore {
                         self.delivery_today(client, args, calendar, scope.max_result_bytes, glance)
                     }
                     "now" => self.delivery_now(client),
+                    "status_glance" => self.delivery_status_glance(client, calendar),
                     "loops" => self.delivery_loop_list(access, args),
                     "attention" => self.delivery_attention(client, calendar),
                     "collaboration_profile" => self.delivery_profile(client),
@@ -274,7 +275,7 @@ impl TimelineStore {
         )
     }
 
-    fn delivery_loops(&self, client: &str, owner: Option<&str>) -> Result<Vec<Value>> {
+    pub(super) fn delivery_loops(&self, client: &str, owner: Option<&str>) -> Result<Vec<Value>> {
         let output = self.items(
             &ItemsRequest {
                 owner: owner.map(str::to_string),
@@ -352,7 +353,7 @@ impl TimelineStore {
         Ok(json!({"items":rows,"next_cursor":next}))
     }
 
-    fn delivery_schedule(
+    pub(super) fn delivery_schedule(
         &self,
         client: &str,
         calendar: &[CalendarOccurrence],

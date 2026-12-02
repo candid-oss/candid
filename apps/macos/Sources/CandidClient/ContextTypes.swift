@@ -141,6 +141,48 @@ public struct ContextNow: Decodable, Sendable {
     public let gaps: [ContextGap]?
 }
 
+/// The menu bar and floating ball at a glance (`status_glance`): how far organizing has got today, the one next thing
+/// and the latest block. Already readable; the App only formats the times.
+public struct ContextStatusGlance: Decodable, Equatable, Sendable {
+    public let organizedUntil: Int64?
+    public let next: Next?
+    public let latest: Latest?
+
+    public struct Next: Decodable, Equatable, Sendable {
+        /// `meeting` (within 30 minutes) or `reply` (someone waiting on you).
+        public let kind: String
+        public let title: String?
+        public let start: Int64?
+        public let people: [String]?
+        public let who: String?
+        public let since: Int64?
+        public init(kind: String, title: String?, start: Int64? = nil, people: [String]? = nil, who: String? = nil, since: Int64? = nil) {
+            self.kind = kind; self.title = title; self.start = start; self.people = people; self.who = who; self.since = since
+        }
+    }
+
+    public struct Latest: Decodable, Equatable, Sendable {
+        public let start: Int64
+        public let end: Int64
+        public let title: String?
+        public let main: String?
+        public let apps: [App]
+        public init(start: Int64, end: Int64, title: String?, main: String?, apps: [App]) {
+            self.start = start; self.end = end; self.title = title; self.main = main; self.apps = apps
+        }
+    }
+
+    public struct App: Decodable, Equatable, Sendable {
+        public let name: String
+        public let bundle: String?
+        public init(name: String, bundle: String?) { self.name = name; self.bundle = bundle }
+    }
+
+    public init(organizedUntil: Int64?, next: Next?, latest: Latest?) {
+        self.organizedUntil = organizedUntil; self.next = next; self.latest = latest
+    }
+}
+
 public struct ContextSchedule: Decodable, Identifiable, Sendable {
     public let id: String
     public let title: String

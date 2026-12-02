@@ -24,6 +24,7 @@ pub const READ_ACTIONS: &[&str] = &[
     "attention",
     "ledger",
     "coldstart",
+    "status_glance",
 ];
 pub const WRITE_ACTIONS: &[&str] = &[
     "note",
