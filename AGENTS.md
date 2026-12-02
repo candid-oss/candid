@@ -95,6 +95,8 @@ scripts/check.sh
 | `services/voice/` | `.venv-asr-mlx/bin/python -m pytest -q services/voice/tests` |
 | 任何 Markdown | `python3 scripts/check_docs.py`（链接、锚点、双语成对、索引、规格长度） |
 
+改界面或数据层的提交，合并前还要在真实资料库副本上跑实机冒烟：`scripts/smoke_real_copy.sh`（拷副本、起独立核心和 App、截四页图、出主链计数，见[工程规范](docs/engineering.md#smoke)）。`scripts/check.sh` 不包含它；汇报里附截图路径和 `report.md` 的计数。
+
 ## 全流程测试与快照
 
 - `core/crates/candid-service/tests/lifecycle.rs`：在固定的三天假数据（`core/fixtures/lifecycle/world.json`）上，

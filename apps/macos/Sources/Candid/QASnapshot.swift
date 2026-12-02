@@ -60,12 +60,15 @@ import Foundation
     }
 
     private static func handleMockWindow(_ line: String) -> Bool {
+        // Any QA instance may shrink its own window (the real-copy smoke run shoots Today at minimum size);
+        // synthetic key presses stay mock-only.
+        if line == "size minimum" || line == "window minimum", let window = mainWindow {
+            window.setContentSize(window.contentMinSize)
+            return true
+        }
         guard ProcessInfo.processInfo.arguments.contains("--mock"), let window = mainWindow else { return false }
         let key: (characters: String, code: UInt16)
         switch line {
-        case "size minimum", "window minimum":
-            window.setContentSize(window.contentMinSize)
-            return true
         case "key tab": key = ("\t", 48)
         case "key return": key = ("\r", 36)
         default: return false
