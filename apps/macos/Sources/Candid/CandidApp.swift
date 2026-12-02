@@ -23,6 +23,8 @@ struct CandidApp: App {
         // Slim overlay scroll bars that appear while scrolling, in this app only: the system's always-visible
         // legacy bars (a grey track) clash with the app's surfaces. Set before any scroll view exists.
         UserDefaults.standard.set("WhenScrolling", forKey: "AppleShowScrollBars")
+        // The floating ball is on unless the user turned it off (owner's decision 2026-12-02).
+        UserDefaults.standard.register(defaults: [FloatingPreferences.ballKey: true])
         let args = ProcessInfo.processInfo.arguments
         forceDark = args.contains("--dark")
         let dataIndex = args.firstIndex(of: "--data-dir")
@@ -145,6 +147,7 @@ private struct DesktopRootView: View {
         reopenMainWindow = openMainWindow
         FloatingControl.shared.reopenMainWindow = openMainWindow
         guard statusItem == nil, let session, let media else { return }
+        SurfaceStatus.shared.attach(session: session, media: media)
         statusItem = StatusItemController(session: session, media: media, openMainWindow: openMainWindow)
         QASnapshot.statusItem = statusItem
         RecordingControl.shared.attach(session: session, media: media)
@@ -156,7 +159,7 @@ private struct DesktopRootView: View {
         // A login launch stays in the menu bar; the window opens from the icon or the Dock.
         if launchedAtLogin { NSApp.windows.filter { $0.identifier?.rawValue.hasPrefix("desktop") == true }.forEach { $0.close() } }
         if !session.isDemo && !QASnapshot.isActive {
-            callReminder = CallRecordingReminder(media: media)
+            callReminder = CallRecordingReminder(session: session, media: media)
             callReminder?.start()
         }
     }
@@ -202,38 +205,51 @@ private struct DesktopRootView: View {
 }
 
 /// Menu bar icon whose panel is an `NSPopover` with transient behaviour (closes on any outside click, app switch or
-/// Esc). The icon follows the session through observation tracking; nothing polls.
-@MainActor final class StatusItemController: NSObject {
+/// Esc). The icon follows `SurfaceStatus` through observation tracking; nothing polls. Four looks (docs/specs/design-system.md#menu-bar-panel):
+/// grey dot recording the screen, coral dot plus the time recording audio, two bars paused, amber ring for a problem.
+@MainActor final class StatusItemController: NSObject, NSPopoverDelegate {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let popover = NSPopover()
     private let session: DesktopSession
     private let media: MediaWorkspaceStore
+    private let openMainWindow: () -> Void
 
     init(session: DesktopSession, media: MediaWorkspaceStore, openMainWindow: @escaping () -> Void) {
-        self.session = session; self.media = media
+        self.session = session; self.media = media; self.openMainWindow = openMainWindow
         super.init()
         popover.behavior = .transient
         popover.animates = true
-        let close: () -> Void = { [weak popover] in popover?.performClose(nil) }
-        popover.contentViewController = NSHostingController(rootView: MenuBarPanel(session: session, media: media, openApp: {
-            close(); openMainWindow(); NSApp.activate(ignoringOtherApps: true)
-        }).visualStyleFromSettings())
+        popover.delegate = self
+        popover.contentViewController = NSHostingController(rootView: panel(live: true).visualStyleFromSettings())
         item.button?.target = self
         item.button?.action = #selector(toggle(_:))
         item.button?.imagePosition = .imageLeading
         updateLabel()
     }
 
+    private func panel(live: Bool) -> MenuBarPanel {
+        let close: () -> Void = { [weak popover] in popover?.performClose(nil) }
+        let open = openMainWindow
+        return MenuBarPanel(session: session, media: media, close: close, openApp: {
+            close(); open(); NSApp.activate(ignoringOtherApps: true)
+        })
+    }
+
     @objc private func toggle(_ sender: NSStatusBarButton) {
         if popover.isShown { popover.performClose(sender); return }
+        SurfaceStatus.shared.opened("menu")
         popover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
         popover.contentViewController?.view.window?.makeKey()
     }
 
-    func snapshot(to url: URL) {
-        let model = MenuBarPanel(session: session, media: media)
-        let host = NSHostingController(rootView: model.background(Color(nsColor: .windowBackgroundColor)))
-        let size = host.sizeThatFits(in: CGSize(width: 294, height: 300))
+    func popoverDidClose(_ notification: Notification) { SurfaceStatus.shared.closed("menu") }
+
+    /// QA (`menushot NAME`): the panel as it would open now, rendered off screen.
+    func snapshot(to url: URL) async {
+        await SurfaceStatus.shared.refresh()
+        let host = NSHostingController(rootView: panel(live: false).visualStyleFromSettings()
+            .background(Color(nsColor: .windowBackgroundColor)))
+        let size = host.sizeThatFits(in: CGSize(width: MenuBarPanel.width, height: 600))
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless],
                               backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -242,24 +258,18 @@ private struct DesktopRootView: View {
         QASnapshot.write(view: host.view, to: url)
     }
 
-    /// QA only: the call-recording prompt, rendered off screen like `snapshot(to:)`.
-    func callPromptSnapshot(to url: URL) {
-        let host = NSHostingController(rootView: CallRecordingPrompt(appName: L("腾讯会议"), media: media, start: {}, dismiss: {}))
-        let size = host.view.fittingSize
-        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        defer { window.close() }
-        window.contentViewController = host
-        QASnapshot.write(view: host.view, to: url)
+    /// QA (`iconshot NAME`): the menu bar icon as drawn now, at 4x on a menu-bar-like strip.
+    func iconSnapshot(to url: URL) {
+        guard let button = item.button else { return }
+        QASnapshot.write(view: button, to: url)
     }
 
     private func updateLabel() {
         withObservationTracking {
-            let alerting = !StatusAlerts.current(session: session, media: media).isEmpty || !HealthMonitor.shared.problems.isEmpty
-            let state = CandidMark.state(recordingScreen: session.isRecording, recordingAudio: media.isRecording, alerting: alerting)
-            item.button?.image = CandidMark.menuBarImage(state)
-            item.button?.title = media.recordingClock.map { " " + $0 } ?? ""
-            item.button?.setAccessibilityLabel(media.isRecording ? L("Candid 正在录音") : session.isRecording ? L("Candid 正在记录") : L("Candid 已暂停"))
+            let status = SurfaceStatus.shared
+            item.button?.image = CandidMark.image(status.mark)
+            item.button?.title = status.capture == .audio ? (status.audioClock.map { " " + $0 } ?? "") : ""
+            item.button?.setAccessibilityLabel("Candid " + status.title)
         } onChange: { [weak self] in
             Task { @MainActor in self?.updateLabel() }
         }

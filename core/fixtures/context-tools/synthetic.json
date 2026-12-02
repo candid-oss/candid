@@ -15,7 +15,8 @@
     {"action": "context_reference", "id": "synthetic-event", "kind": "screen.text", "revision": 1},
     {"action": "attention"},
     {"action": "ledger", "date": "today"},
-    {"action": "coldstart"}
+    {"action": "coldstart"},
+    {"action": "status_glance"}
   ],
   "writes": [
     {"action": "note", "kind": "statement", "content": "SYNTHETIC user note", "target": "A2"},

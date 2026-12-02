@@ -165,15 +165,17 @@ enum CallAudioActivity {
     }
 }
 
-/// Lives with the application delegate, including when the main window is closed.
+/// Lives with the application delegate, including when the main window is closed. Detects a call app holding the
+/// microphone and asks on the floating ball (「录这场会？」, docs/specs/design-system.md#floating-ball); the ball withdraws the
+/// question after 20 seconds or when the call app lets go.
 @MainActor final class CallRecordingReminder {
     private var task: Task<Void, Never>?
-    private var panel: NSPanel?
     private var offered: CallAudioProcess?
     private var gate = CallReminderGate()
     private var stopGate = CallRecordingStopGate()
+    private let session: DesktopSession
     private let media: MediaWorkspaceStore
-    init(media: MediaWorkspaceStore) { self.media = media }
+    init(session: DesktopSession, media: MediaWorkspaceStore) { self.session = session; self.media = media }
     func start() {
         guard #available(macOS 15, *), task == nil, !media.isDemo else { return }
         task = Task { [weak self] in
@@ -190,10 +192,10 @@ enum CallAudioActivity {
                     }
                     if let processes { self.update(processes); callAudio = !processes.isEmpty }
                 } else { self.close() }
-                // While a call app holds the microphone, a call is recorded or the prompt is up, the timing rules above
+                // While a call app holds the microphone, a call is recorded or the question is up, the timing rules above
                 // (how long the microphone has been in use, when a call ended) need a look every 2 s. Otherwise
                 // nothing runs until some process starts or stops using audio input.
-                if callAudio || self.media.callRecordingTarget != nil || self.panel != nil {
+                if callAudio || self.media.callRecordingTarget != nil || self.offered != nil {
                     try? await Task.sleep(for: .seconds(2))
                 } else {
                     watch.refresh()
@@ -206,60 +208,21 @@ enum CallAudioActivity {
     private func update(_ processes: [CallAudioProcess]) {
         if media.isRecording || !media.callRecordingReminders || (offered.map { !processes.contains($0) } ?? false) { close() }
         let candidate = gate.update(processes, now: ProcessInfo.processInfo.systemUptime,
-                                    canOffer: panel == nil && media.canCapture && media.callRecordingReminders)
+                                    canOffer: offered == nil && media.canCapture && media.callRecordingReminders)
         if let candidate { show(candidate) }
     }
-    private func close() { panel?.orderOut(nil); panel = nil; offered = nil }
+    private func close() {
+        guard offered != nil else { return }
+        offered = nil
+        FloatingControl.shared.withdrawCall()
+    }
     private func show(_ process: CallAudioProcess) {
         offered = process
         let name = NSRunningApplication(processIdentifier: process.pid)?.localizedName ?? process.bundleID
-        let panel = NSPanel(contentRect: .zero, styleMask: [.titled, .nonactivatingPanel], backing: .buffered, defer: false)
-        panel.title = L("Candid · 通话录音")
-        panel.level = .floating; panel.hidesOnDeactivate = false; panel.isReleasedWhenClosed = false
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        let view = CallRecordingPrompt(appName: name, media: media, start: { [weak self] in
+        let offer = CallOffer(appName: name, bundleID: process.bundleID, start: { [weak self] in
             guard let self else { return }
-            Task { await self.media.startRecording(input: .systemAndMicrophone, call: process); if self.media.isRecording { self.close() } }
-        }, dismiss: { [weak self] in self?.close() })
-        let host = NSHostingController(rootView: view)
-        panel.contentViewController = host
-        let size = host.view.fittingSize
-        panel.setContentSize(size)
-        let screen = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
-        panel.setFrameTopLeftPoint(NSPoint(x: screen.maxX - size.width - 24, y: screen.maxY - 24))
-        self.panel = panel
-        panel.orderFrontRegardless()
-    }
-}
-
-struct CallRecordingPrompt: View {
-    let appName: String
-    let media: MediaWorkspaceStore
-    let start: () -> Void
-    let dismiss: () -> Void
-    var body: some View {
-        VStack(alignment: .leading, spacing: Space.m) {
-            Label(L("%@ 正在使用麦克风", appName), systemImage: "phone.badge.waveform").typography(.body, .semibold)
-            Text(L("开始后录制所有系统声音和麦克风。请先告知通话参与者。"))
-                .typography(.secondary).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            if media.autoStopCallRecording {
-                Text(L("通话结束后自动停止录音")).typography(.caption).foregroundStyle(.secondary)
-            }
-            if let error = media.error {
-                Text(error).typography(.secondary).foregroundStyle(Palette.warning).fixedSize(horizontal: false, vertical: true)
-                if error.contains("麦克风权限") || error.contains("屏幕录制权限") {
-                    QuietButton(title: L("打开权限设置"), emphasized: true) {
-                        let pane = error.contains("麦克风权限") ? "Privacy_Microphone" : "Privacy_ScreenCapture"
-                        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?" + pane) { NSWorkspace.shared.open(url) }
-                    }
-                }
-            }
-            HStack {
-                QuietButton(title: L("本次忽略"), action: dismiss).disabled(media.busy).keyboardShortcut(.cancelAction)
-                Spacer()
-                PrimaryButton(title: media.busy ? L("正在开启…") : L("开始内录"), action: start).disabled(!media.canCapture)
-            }
-        }
-        .padding(Space.m).frame(width: 360).background(.regularMaterial)
+            Task { await self.media.startRecording(input: .systemAndMicrophone, call: process) }
+        }, dismiss: { [weak self] in self?.offered = nil })
+        FloatingControl.shared.offerCall(offer, session: session, media: media)
     }
 }

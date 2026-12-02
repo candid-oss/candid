@@ -223,6 +223,13 @@ fn mixed_desktop_and_mail_get_one_model_call_and_both_day_views() {
             [("context.cut", 1), ("context.read", 1)]
         );
         assert!(ledger.iter().all(|(_, _, cpu)| cpu.is_some()));
+        // The glance reads the same block: organized up to its end, its main line as the latest.
+        let app = s.internal_client("SYNTHETIC App", &ClientScope::unbounded()).unwrap();
+        let glance = s
+            .context_delivery(&context_tools::ContextRequest::from_local(json!({"action":"status_glance"})).unwrap(), &app, &[])
+            .unwrap();
+        assert_eq!(glance["latest"]["main"], "SYNTHETIC wrote and sent the report", "{glance}");
+        assert_eq!(glance["organized_until"], json!(blocks[0]["end"].as_i64().unwrap().min(now.load(Ordering::SeqCst))), "{glance}");
         eprintln!("I1a lifecycle kind,count,CPU-ms {ledger:?}");
         assert_eq!(
             s.raw_db()
@@ -349,6 +356,17 @@ fn busy_day_fits_today_and_point_gaps_stay_on_their_day() {
     assert!(rows.iter().all(|b| b.get("refs").is_none() && b["read"] == false && b["title"].is_null()), "{:?}", rows[0]);
     assert!(rows.iter().all(|b| b["label"].as_str().is_some_and(|l| l.starts_with("SYNTHETIC app"))), "{:?}", rows[0]);
     assert!(timeline["organized_until"].is_null(), "nothing has been read yet");
+    // The menu bar and floating ball glance: no reading yet, so nothing is organized and the latest block is named
+    // after its app and window; no calendar and no open commitments, so no next thing.
+    let glance = s
+        .context_delivery(&context_tools::ContextRequest::from_local(json!({"action":"status_glance"})).unwrap(), &client, &[])
+        .unwrap();
+    assert!(glance["organized_until"].is_null(), "{glance}");
+    assert!(glance["next"].is_null(), "{glance}");
+    let latest = &glance["latest"];
+    assert!(latest["title"].as_str().is_some_and(|t| t.starts_with("SYNTHETIC app") && t.contains(" · SYNTHETIC window")), "{glance}");
+    assert!(latest["main"].is_null() && latest["end"].as_i64() > latest["start"].as_i64(), "{glance}");
+    assert!(latest["apps"][0]["name"].as_str().is_some_and(|n| n.starts_with("SYNTHETIC app")), "{glance}");
     let narrow = s
         .internal_client("SYNTHETIC narrow", &ClientScope { sources: vec![desktop.clone()], ..ClientScope::unbounded() })
         .unwrap();
@@ -364,6 +382,11 @@ fn busy_day_fits_today_and_point_gaps_stay_on_their_day() {
         .context_delivery(&context_tools::ContextRequest::from_local(json!({"action":"today","date":date.to_string()})).unwrap(), &blind, &[]);
     if let Ok(hidden) = hidden {
         assert_eq!(hidden["glance"]["screen_seconds"].as_i64().unwrap_or(0), 0, "no app time from sources outside the scope");
+    }
+    let hidden = s
+        .context_delivery(&context_tools::ContextRequest::from_local(json!({"action":"status_glance"})).unwrap(), &blind, &[]);
+    if let Ok(hidden) = hidden {
+        assert!(hidden["latest"].is_null(), "no block from sources outside the scope: {hidden}");
     }
 
     let next = date.succ_opt().unwrap().to_string();

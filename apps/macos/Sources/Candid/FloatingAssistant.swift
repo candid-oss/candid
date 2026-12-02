@@ -5,33 +5,28 @@ import CandidLocalization
 import Observation
 import SwiftUI
 
-// MARK: Status
+/// The floating ball's own switches, kept in user defaults next to the existing `candid.floating`. The speech
+/// engine keys are read by voice input until the voice-engine work moves model choice into Settings → AI; the ball
+/// no longer shows a picker for them.
+enum FloatingPreferences {
+    /// The ball as a whole (the key the old floating toolbar used). On unless the user turned it off.
+    static let ballKey = "candid.floating"
+    /// Voice input: holding the ball or the panel's microphone.
+    static let voiceKey = "candid.floating.voice"
+    static let engineKey = "candid.voice.engine"
+    static let cloudProviderKey = "candid.voice.cloud.provider"
+    static let cloudModelKey = "candid.voice.cloud.model"
+    static let positionKey = "candid.floating.position"
+    static let defaultCloudModel = "whisper-1"
 
-/// Capture and attention states shown on the ball.
-enum FloatingBallState: Equatable {
-    case recording
-    case recordingAudio
-    case paused
-    case problem(String)
-    var problem: String? { if case .problem(let text) = self { text } else { nil } }
-}
-
-@MainActor enum FloatingStatus {
-    /// Problems from elsewhere (the onboarding health check, once merged): each returns lines to show, empty when fine.
-    static var healthChecks: [@MainActor () -> [String]] = []
-
-    static func problems(session: DesktopSession, media: MediaWorkspaceStore, core: TimelineService.Phase) -> [String] {
-        // Drafts waiting to be saved are not problems; errors, lost permissions and a full disk are.
-        var lines = StatusAlerts.current(session: session, media: media).filter { $0.id != "draft" }.map(\.text)
-        if case .failed(let why) = core { lines.append(L("核心没连上：%@", why)) }
-        for check in healthChecks { lines += check() }
-        return lines
+    static func voiceEnabled(_ defaults: UserDefaults = .standard) -> Bool { defaults.object(forKey: voiceKey) as? Bool ?? true }
+    static func engine(_ defaults: UserDefaults = .standard) -> VoiceEngineChoice {
+        VoiceEngineChoice(rawValue: defaults.string(forKey: engineKey) ?? "") ?? .automatic
     }
-
-    static func state(recording: Bool, recordingAudio: Bool, problems: [String]) -> FloatingBallState {
-        if let first = problems.first { return .problem(first) }
-        if recordingAudio { return .recordingAudio }
-        return recording ? .recording : .paused
+    static func cloudProvider(_ defaults: UserDefaults = .standard) -> String { defaults.string(forKey: cloudProviderKey) ?? "" }
+    static func cloudModel(_ defaults: UserDefaults = .standard) -> String {
+        let model = defaults.string(forKey: cloudModelKey)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return model.isEmpty ? defaultCloudModel : model
     }
 }
 
@@ -144,7 +139,7 @@ enum FloatingBallState: Equatable {
     func dismissError() { if case .failed = phase { phase = .idle } }
 
     /// Render the actual listening views without opening a recorder or speech engine.
-    fileprivate func preview(_ phase: Phase, partial: String = "") {
+    func preview(_ phase: Phase, partial: String = "") {
         self.phase = phase
         self.partial = partial
         levels = [0.24, 0.49, 0.66, 0.87, 0.57, 0.36]
@@ -159,8 +154,19 @@ enum FloatingBallState: Equatable {
 
 // MARK: The assistant behind the ball
 
-/// The floating ball's model: the shared AI conversation (the same `AIPageModel` Today shows), the input
-/// field, voice, and what the ball shows. One per app.
+/// A call app started using the microphone: the ball asks 「录这场会？」 next to itself for 20 seconds.
+struct CallOffer: Equatable {
+    let appName: String
+    let bundleID: String
+    /// The calendar meeting going on now, when the core's glance has one: 「录设计评审？」.
+    var meeting: String?
+    let start: () -> Void
+    let dismiss: () -> Void
+    static func == (a: CallOffer, b: CallOffer) -> Bool { a.appName == b.appName && a.bundleID == b.bundleID && a.meeting == b.meeting }
+}
+
+/// The floating ball's model: the shared AI conversation (the same `AIPageModel` Today shows), the input field,
+/// voice, the call offer, and what the ball shows. One per app.
 @MainActor @Observable final class FloatingAssistant {
     private static var instance: FloatingAssistant?
     let session: DesktopSession
@@ -173,18 +179,20 @@ enum FloatingBallState: Equatable {
     enum MainWindowTarget: Equatable { case today, conversation, quickAction(QuickAction) }
     var mainWindowTarget: MainWindowTarget?
 
-    private var previewCapture: FloatingBallState?
     var expanded = false
-    var showingSettings = false
     var draft = ""
-    /// The draft came from voice: offer 记一笔 and 帮我写 next to 发送.
-    var draftFromVoice = false
+    /// 记一笔 was chosen with an empty field: the field takes a note and Return saves it.
+    var noteMode = false
     /// Bumped to move typing focus into the input field.
     private(set) var focusRequest = 0
     /// The question asked from the ball, so its answer can be shown under it.
     private(set) var askedAt: UUID?
     private(set) var notice: String?
-    private var noticeTask: Task<Void, Never>?
+    private(set) var callOffer: CallOffer?
+    /// Which side the ball grows toward: true when it sits on the right half of its screen.
+    var anchoredRight = true
+    @ObservationIgnored private var noticeTask: Task<Void, Never>?
+    @ObservationIgnored private var callTask: Task<Void, Never>?
 
     /// The one AI page model, shared with Today so both show the same conversation.
     static func shared(session: DesktopSession, media: MediaWorkspaceStore) -> FloatingAssistant {
@@ -210,14 +218,30 @@ enum FloatingBallState: Equatable {
 
     // MARK: What the ball shows
 
-    var problems: [String] { FloatingStatus.problems(session: session, media: media, core: TimelineService.shared.phase) }
-    var screenRecording: Bool { previewCapture.map { $0 == .recording } ?? session.isRecording }
-    var audioRecording: Bool { previewCapture.map { $0 == .recordingAudio } ?? media.isRecording }
-    var state: FloatingBallState { FloatingStatus.state(recording: screenRecording, recordingAudio: audioRecording, problems: problems) }
-    /// Proposals the App can carry out, waiting for a yes.
-    var proposals: [AgendaProposal] { ai.waiting.filter(\.executable) }
-    /// Dates and reminders found in conversations plus proposals: the badge number.
-    var pendingCount: Int { ai.items.count + proposals.count }
+    /// The ball is a quiet circle unless something is happening; then it stretches into a capsule that says it
+    /// (docs/specs/design-system.md#floating-ball). One at a time, most urgent first.
+    enum Capsule: Equatable {
+        case idle
+        case voice
+        case call(CallOffer)
+        case problem(SurfaceStatus.Problem)
+        case recording(String)
+        case notice(String)
+    }
+
+    var status: SurfaceStatus { .shared }
+
+    var capsule: Capsule {
+        switch voice.phase {
+        case .listening, .transcribing, .failed: return .voice
+        case .idle: break
+        }
+        if let callOffer { return .call(callOffer) }
+        if let problem = status.problem { return .problem(problem) }
+        if status.audioRecording { return .recording(status.audioClock ?? "") }
+        if !expanded, let notice { return .notice(notice) }
+        return .idle
+    }
 
     /// The question asked from the ball and its answer (nil until something was asked here).
     var exchange: (question: AIChatMessage, answer: AIChatMessage?)? {
@@ -230,10 +254,6 @@ enum FloatingBallState: Equatable {
 
     // MARK: Actions
 
-    func toggleRecording() {
-        if session.isRecording { session.pauseRecording() } else { session.startRecording() }
-    }
-
     /// 问 Candid: through Today's conversation (Pi, `agent_chat`), saved and recorded like any other turn.
     func ask() async {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -241,37 +261,44 @@ enum FloatingBallState: Equatable {
         let originalDraft = draft
         guard let sent = await ai.sendFromFloating(text) else { return }
         askedAt = sent
-        if draft == originalDraft { draft = ""; draftFromVoice = false }
+        if draft == originalDraft { draft = "" }
     }
 
     func stopAnswer() { ai.stopTurn() }
 
-    /// 记一笔 with the draft as the note.
+    /// Return in the field: saves the note in note mode, otherwise asks.
+    func submit() async {
+        if noteMode { await saveNote() } else { await ask() }
+    }
+
+    /// 记一笔: with words in the field they become the note; an empty field switches to note mode.
+    func noteTapped() async {
+        if draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { noteMode.toggle(); requestFocus() } else { await saveNote() }
+    }
+
     func saveNote() async {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         note.target = nil
         note.text = text
-        if await note.save() { draft = ""; draftFromVoice = false; flash(L("已记下")) } else { flash(note.error ?? L("笔记未保存，可重试")) }
+        if await note.save() { draft = ""; noteMode = false; flash(L("已记下")) } else { flash(note.error ?? L("笔记未保存，可重试")) }
     }
 
-    /// 口述给帮我写: the draft becomes the instruction.
-    func compose() {
-        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        draft = ""; draftFromVoice = false
-        expanded = false
+    func toggleAudio() {
+        Task {
+            if media.isRecording { await media.stopRecording() } else if media.canCapture { await media.startRecording() }
+        }
+    }
+
+    func screenshot() {
         FloatingControl.shared.closePanel()
-        ComposePanel.shared.show(instruction: text.isEmpty ? nil : text)
+        Task { await media.captureRegion() }
     }
 
-    func continueInAI() { openMain(.conversation) }
-
-    /// 「全部」 under 待确认 opens the main window's Today page.
+    /// The next row and the latest block open Today in the main window.
     func openToday() { openMain(.today) }
 
     func requestFocus() { focusRequest += 1 }
-
-    func quick(_ action: QuickAction) { openMain(.quickAction(action)) }
 
     private func openMain(_ target: MainWindowTarget) {
         FloatingControl.shared.closePanel()
@@ -280,13 +307,46 @@ enum FloatingBallState: Equatable {
         NSApp.activate(ignoringOtherApps: true)
     }
 
+    // MARK: Call offer
+
+    /// Shown next to the ball; withdrawn after 20 seconds without an answer.
+    func offer(_ offer: CallOffer) {
+        var offer = offer
+        if offer.meeting == nil, let next = status.glance?.next, next.kind == "meeting",
+           let start = next.start, abs(Double(start) / 1000 - Date().timeIntervalSince1970) < 10 * 60 {
+            offer.meeting = next.title
+        }
+        callOffer = offer
+        callTask?.cancel()
+        callTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(20))
+            guard !Task.isCancelled, let self, self.callOffer == offer else { return }
+            self.withdrawCall(answered: false)
+        }
+    }
+
+    func acceptCall() {
+        guard let offer = callOffer else { return }
+        callTask?.cancel()
+        callOffer = nil
+        offer.start()
+    }
+
+    /// The offer goes away: the user said no, it timed out, or the call app let go of the microphone.
+    func withdrawCall(answered: Bool = true) {
+        guard let offer = callOffer else { return }
+        callTask?.cancel()
+        callOffer = nil
+        offer.dismiss()
+    }
+
     // MARK: Voice
 
     var voiceEnabled: Bool { FloatingPreferences.voiceEnabled() }
 
+    /// Hold the ball (or the panel's microphone): the words show live in the capsule.
     func beginVoice() {
         guard voiceEnabled, !session.isDemo else { return }
-        FloatingControl.shared.openPanel()
         Task { await voice.begin() }
     }
 
@@ -297,24 +357,28 @@ enum FloatingBallState: Equatable {
         }
     }
 
+    /// Released: the words go into the panel's field; Return asks.
     private func acceptTranscript(_ text: String) {
         draft = draft.isEmpty ? text : draft + " " + text
-        draftFromVoice = true
-        if expanded { FloatingControl.shared.openPanel(focus: true) }
+        FloatingControl.shared.openPanel(focus: true)
     }
 
+    // MARK: QA previews (mock launches and `--qa-snapshot-dir`)
+
+    static var canPreview: Bool { QASnapshot.isActive || ProcessInfo.processInfo.arguments.contains("--mock") }
+
     func previewVoice(_ phase: VoiceInputController.Phase, text: String = "") {
-        guard session.isDemo else { return }
+        guard Self.canPreview else { return }
         voice.preview(phase, partial: text)
         if phase == .idle && !text.isEmpty { acceptTranscript(text) }
     }
 
-    func previewRecording(_ state: FloatingBallState?) {
-        guard session.isDemo else { return }
-        previewCapture = state
+    func previewCall(app: String, bundle: String, meeting: String?) {
+        guard Self.canPreview else { return }
+        offer(CallOffer(appName: app, bundleID: bundle, meeting: meeting, start: {}, dismiss: {}))
     }
 
-    private func flash(_ text: String) {
+    func flash(_ text: String) {
         notice = text
         noticeTask?.cancel()
         noticeTask = Task { try? await Task.sleep(for: .seconds(2.5)); if !Task.isCancelled { notice = nil } }

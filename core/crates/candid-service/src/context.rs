@@ -110,6 +110,7 @@ pub(crate) fn handle(core: &Core, request: &HttpRequest) -> HttpResponse {
         "today"
             | "day_timeline"
             | "now"
+            | "status_glance"
             | "loops"
             | "attention"
             | "collaboration_profile"

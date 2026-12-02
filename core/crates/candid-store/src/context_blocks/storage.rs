@@ -320,6 +320,32 @@ impl TimelineStore {
         )
     }
 
+    /// The latest current blocks overlapping `[start, end)` that `ctx` may read, newest end first, at most `max`:
+    /// (start, end, reading). For the menu bar and floating ball glance (docs/specs/memory-runtime.md#status-glance).
+    pub(crate) fn recent_blocks(&self, ctx: &ClientContext, start: i64, end: i64, max: usize) -> Result<Vec<(i64, i64, Option<Value>)>> {
+        if !(ctx.scope.derived && ctx.scope.text) {
+            return Ok(Vec::new());
+        }
+        let ids = self.db.query(
+            "SELECT block_id FROM blocks WHERE current_rev IS NOT NULL AND start_ms<? AND end_ms>? ORDER BY end_ms DESC,block_id LIMIT 40",
+            &[int(end), int(start)],
+            |r| r.text(0),
+        )?;
+        let mut out = Vec::new();
+        for id in ids {
+            let Some(block) = self.context_current(&id)? else { continue };
+            let refs = all_events(&block.draft);
+            if refs.is_empty() || !self.context_may_read(ctx, &refs)? {
+                continue;
+            }
+            out.push((block.draft.time.start_ms, block.draft.time.end_ms, block.reading));
+            if out.len() >= max {
+                break;
+            }
+        }
+        Ok(out)
+    }
+
     pub fn day_blocks(&self, req: &DayBlocksRequest, client_id: &str) -> Result<Value> {
         self.read_day_blocks(req, client_id, "blocks", None, |block| Ok(projection(block)))
     }

@@ -23,14 +23,6 @@ import Testing
                                  openReview: { _, _ in }, openProfile: {}),
                 to: base.appendingPathExtension("about.png"), dark: dark, sample: sample, after: ["about_me"]
             )
-            try await capture(
-                ContextFloatingView(channel: sample.channel, evidence: sample.evidence,
-                                    recordingStarted: scenario.recordingStarted, modelConfigured: scenario.modelConfigured,
-                                    openModel: {}, openSources: {}, startRecording: {}, openThread: { _ in })
-                    .padding(Space.m),
-                to: base.appendingPathExtension("ball.png"), dark: dark, sample: sample, after: ["now"],
-                size: CGSize(width: FloatingControl.panelWidth, height: 280)
-            )
         }
         let sample = ContextSamples(.gap)
         let item = try #require(try await sample.channel.read(.loops(owner: .me)).items.first)
@@ -38,12 +30,6 @@ import Testing
         try await capture(
             ContextReviewEvidenceView(ref: ref, evidence: sample.evidence, returnToOrigin: {}).padding(Space.page),
             to: directory.appendingPathComponent("review-evidence.png"), dark: dark, sample: sample, after: ["evidence"]
-        )
-        try await capture(
-            ContextAttentionView(channel: sample.channel, evidence: sample.evidence, openReview: nil, close: {})
-                .padding(Space.xs),
-            to: directory.appendingPathComponent("ball-question.png"), dark: dark, sample: sample, after: ["attention"],
-            size: CGSize(width: FloatingControl.panelWidth, height: 280)
         )
     }
 
