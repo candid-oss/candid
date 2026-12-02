@@ -54,7 +54,7 @@ Apple-silicon Macs only; elsewhere the download button is disabled and only exte
 
 - A model's server starts the first time it is needed, on a random loopback port; reading the ready line from stdout completes start-up, and no ready line within 5 minutes is a failure (`speech_start_failed`).
 - At most two stay resident; when full, the least-recently-used idle one stops. A server idle for 10 minutes stops (one deadline wait per server, no polling).
-- For background transcription the server runs at low priority (nice 10); floating-ball voice input has the user waiting and runs at normal priority.
+- For background transcription the server runs at low priority (nice 10); priority is set when a process starts: one started by background transcription stays low until it idles out and later voice input reuses it (seen on a real run; voice input takes about 50–150 ms per request, so the effect is small, and per-request switching is not built).
 - `DYLD_*` variables are removed when starting a server. When the core exits it asks servers to exit and kills them after 5 seconds.
 - After each request the child's CPU time is read and recorded in the job's `cpu_ms`.
 

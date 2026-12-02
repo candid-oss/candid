@@ -101,6 +101,10 @@ fn run(e: &Engine, c: &Catalog, m: &Model, cancel: &AtomicBool, r: &mut Reporter
     let client = client()?;
     let staging = e.dir.join("downloads");
     std::fs::create_dir_all(&staging).map_err(|_| "无法写入语音模型目录".to_string())?;
+    // Two models downloading together must not both fetch the runtime into the same archive: one at a time, and
+    // whoever comes second finds it ready.
+    static RUNTIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _runtime = RUNTIME.lock().unwrap_or_else(|p| p.into_inner());
     if !e.runtime_ready(c) {
         let archive = staging.join("runtime.tar.gz");
         fetch(&client, &c.runtime.url, &archive, c.runtime.size, &c.runtime.sha256, cancel, r)?;
@@ -109,6 +113,7 @@ fn run(e: &Engine, c: &Catalog, m: &Model, cancel: &AtomicBool, r: &mut Reporter
         let _ = std::fs::remove_file(&archive);
         r.state("downloading");
     }
+    drop(_runtime);
     let dir = e.model_dir(m);
     std::fs::create_dir_all(&dir).map_err(|_| "无法写入语音模型目录".to_string())?;
     let _ = std::fs::remove_file(dir.join(".verified"));
