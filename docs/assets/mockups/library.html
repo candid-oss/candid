@@ -1,0 +1,297 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>资料样张</title>
+<link rel="stylesheet" href="surfaces-base.css">
+<style>
+:root{--s1:#1d1d1f;--s1f:#fff;--s2:#7c7c82;--s2f:#fff;--s3:#bdbdc2;--s3f:#1d1d1f}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--s1:#f2f2f4;--s1f:#1d1d1f;--s2:#9a9aa1;--s2f:#1d1d1f;--s3:#5a5a61;--s3f:#f2f2f4}}
+:root[data-theme=dark]{--s1:#f2f2f4;--s1f:#1d1d1f;--s2:#9a9aa1;--s2f:#1d1d1f;--s3:#5a5a61;--s3f:#f2f2f4}
+.win{width:1200px;height:760px;background:var(--win);border-radius:12px;box-shadow:var(--win-shadow);overflow:hidden;display:flex;flex-direction:column;position:relative}
+.tool{height:52px;flex:none;display:flex;align-items:center;padding:0 14px;gap:8px;background:var(--bar);border-bottom:.5px solid var(--line)}
+.lights{display:flex;gap:8px;margin-right:22px}.lights i{width:12px;height:12px;border-radius:50%}
+.lights i:nth-child(1){background:#ff5f57}.lights i:nth-child(2){background:#febc2e}.lights i:nth-child(3){background:#28c840}
+.tabs{display:flex;gap:2px}.tabs span{padding:5px 12px;border-radius:7px;color:var(--t2);font-weight:500;font-size:13px}
+.tabs span.on{background:var(--sel);color:var(--t1);font-weight:600}
+.recpill{display:flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:8px;border:.5px solid var(--line2);background:var(--win);font-weight:500;font-size:12px}
+.subh{height:48px;flex:none;display:flex;align-items:center;gap:10px;padding:0 18px;border-bottom:.5px solid var(--line)}
+.seg2{display:inline-flex;background:var(--fill);border-radius:8px;padding:2px}
+.seg2 span{font-size:12px;padding:3px 12px;border-radius:6px;color:var(--t2)}
+.seg2 span.on{background:var(--win);color:var(--t1);font-weight:600;box-shadow:0 0 0 .5px var(--line2),0 1px 2px rgba(0,0,0,.06)}
+.search{display:flex;align-items:center;gap:6px;width:230px;height:28px;border-radius:8px;background:var(--fill);padding:0 9px;color:var(--t3);font-size:12px}
+.body{flex:1;min-height:0;display:flex}
+.list{width:380px;flex:none;border-right:.5px solid var(--line);overflow:hidden;padding:4px 10px}
+.sect{font-size:11px;font-weight:600;color:var(--t2);padding:12px 6px 5px}
+.card{display:grid;grid-template-columns:34px minmax(0,1fr);gap:11px;padding:10px;border-radius:10px;cursor:default}
+.card:hover{background:var(--hover)}
+.card.on{background:var(--sel)}
+.gl{width:34px;height:34px;border-radius:8px;background:var(--fill);display:grid;place-items:center;color:var(--t2);overflow:hidden}
+.c1{display:flex;align-items:baseline;gap:8px}
+.c1 .tt{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.c1 .tm{margin-left:auto;font-size:11px;color:var(--t3);flex:none;font-variant-numeric:tabular-nums}
+.c2{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--t2);margin-top:2px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.c2 .st{margin-left:auto;display:flex;align-items:center;gap:4px;color:var(--t3);font-size:11px}
+.c3{font-size:12px;color:var(--t2);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:8px}
+.avs{display:inline-flex}.avs .av+.av{margin-left:-4px}
+.pbar{width:110px;height:4px;border-radius:2px;background:var(--fill2);overflow:hidden;flex:none}.pbar i{display:block;height:100%;background:var(--t1);border-radius:2px}
+.detail{flex:1;min-width:0;overflow:hidden;display:flex;flex-direction:column}
+.dh{padding:18px 24px 12px}
+.dt{display:flex;align-items:center;gap:8px}
+.dt h2{margin:0;font-size:20px;font-weight:600;letter-spacing:-.2px}
+.dt .pen{color:var(--t3);opacity:.9}
+.dt .sp{flex:1}
+.dm{font-size:12px;color:var(--t2);margin-top:3px;font-variant-numeric:tabular-nums}
+.sum{font-size:13px;line-height:1.55;margin-top:10px;max-width:720px}
+.player{margin:0 24px;border:.5px solid var(--line2);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+.prow{display:flex;align-items:center;gap:10px}
+.pbtn{width:32px;height:32px;border-radius:50%;background:var(--accent);color:var(--onaccent);display:grid;place-items:center;flex:none}
+.wf{flex:1;height:36px;display:flex;align-items:center;gap:1px;position:relative;min-width:0}
+.wf i{flex:1;border-radius:1px;min-width:1px}
+.wf .head{position:absolute;top:-2px;bottom:-2px;width:1.5px;background:var(--rec);border-radius:1px}
+.ptime{font-size:12px;font-variant-numeric:tabular-nums;color:var(--t2);flex:none}
+.ptime b{color:var(--t1);font-weight:600}
+.spk{display:flex;gap:6px;flex-wrap:wrap}
+.chip{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 9px 0 4px;border-radius:12px;background:var(--fill);font-size:12px}
+.chip .t2{font-variant-numeric:tabular-nums}
+.tr{flex:1;min-height:0;overflow:hidden;padding:8px 14px 0 14px;margin-top:4px}
+.trh{display:flex;align-items:center;gap:8px;padding:6px 10px 6px;font-size:11px;font-weight:600;color:var(--t2)}
+.trh .sp{flex:1}
+.ln{display:grid;grid-template-columns:44px 52px minmax(0,1fr);gap:10px;padding:6px 10px;border-radius:8px;font-size:13px;line-height:1.55}
+.ln:hover{background:var(--hover)}
+.ln.cur{background:var(--fill)}
+.ln .ts{font-size:12px;color:var(--t2);font-variant-numeric:tabular-nums;padding-top:1px}
+.ln .who{font-size:12px;font-weight:600;color:var(--t2);display:flex;align-items:flex-start;gap:6px;padding-top:1px;white-space:nowrap}
+.ln .who i{width:3px;height:14px;border-radius:2px;margin-top:2px;flex:none}
+.gap{font-size:11px;color:var(--t3);padding:4px 10px 4px 116px}
+.menu{position:absolute;width:200px;padding:5px;border-radius:10px;background:var(--float);box-shadow:var(--float-shadow);font-size:13px;z-index:3}
+.menu .mi{height:24px;display:flex;align-items:center;gap:8px;padding:0 9px;border-radius:5px}
+.menu .mi.hl{background:var(--accent);color:var(--onaccent)}
+.menu .mi.danger{color:#d83b2e}
+.menu .sep{height:.5px;background:var(--line2);margin:5px 9px}
+/* 下载语音模型 */
+.sheet{position:absolute;width:340px;padding:14px;display:flex;flex-direction:column;gap:10px;z-index:3}
+.sheet h3{margin:0;font-size:13px;font-weight:600}
+.opt{display:grid;grid-template-columns:16px minmax(0,1fr) auto;gap:10px;align-items:center;padding:9px 10px;border-radius:9px;box-shadow:inset 0 0 0 .5px var(--line2)}
+.opt.on{box-shadow:inset 0 0 0 1.5px var(--t1)}
+.opt .rd{width:14px;height:14px;border-radius:50%;box-shadow:inset 0 0 0 1px var(--line3)}
+.opt.on .rd{box-shadow:inset 0 0 0 4px var(--t1)}
+.opt .n{font-size:13px;font-weight:600}.opt .d{font-size:11.5px;color:var(--t2)}
+.opt .sz{font-size:11.5px;color:var(--t2);font-variant-numeric:tabular-nums}
+/* B 网格 */
+.grid{flex:1;overflow:hidden;padding:4px 18px 18px;display:block}
+.gcards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.gc{border:.5px solid var(--line2);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px;background:var(--panel);min-width:0}
+.gc:hover{box-shadow:0 0 0 .5px var(--line3),0 4px 14px rgba(0,0,0,.06)}
+.gc .pv{height:52px;border-radius:8px;background:var(--well);display:flex;align-items:center;padding:0 8px;gap:8px;overflow:hidden}
+.gc .sm{font-size:12px;color:var(--t2);line-height:1.5;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:36px}
+.gc .ft{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--t3)}
+.gc .ft .pl{margin-left:auto;width:26px;height:26px;border-radius:50%;background:var(--fill);display:grid;place-items:center;color:var(--t1)}
+/* C 结论 */
+.facts{margin:0 24px 10px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.fc{border:.5px solid var(--line2);border-radius:10px;padding:9px 11px}
+.fc h4{margin:0 0 5px;font-size:11px;font-weight:600;color:var(--t2);display:flex;align-items:center;gap:5px}
+.fi{display:flex;gap:7px;align-items:baseline;font-size:12.5px;line-height:1.45;padding:3px 0}
+.fi .ts{font-size:11px;color:var(--t2);font-variant-numeric:tabular-nums;flex:none;padding:0 5px;border-radius:4px;background:var(--fill)}
+.fi .x{flex:1;min-width:0}
+.lanes{display:flex;flex-direction:column;gap:3px}
+.lane{display:grid;grid-template-columns:36px minmax(0,1fr) 34px;gap:8px;align-items:center;font-size:11px;color:var(--t2)}
+.lane .tk{position:relative;height:8px;border-radius:2px;background:var(--fill)}
+.lane .tk i{position:absolute;top:0;bottom:0;border-radius:1px}
+.marks{position:relative;height:12px;margin-left:44px;margin-right:42px}
+.marks b{position:absolute;top:1px;width:8px;height:8px;transform:translateX(-50%) rotate(45deg);background:var(--t1);border-radius:1.5px}
+.foot{max-width:1320px;margin:22px auto 0;font-size:12px;color:var(--t2);display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:8px 24px}
+.foot b{color:var(--t1);font-weight:600}
+.foot ul{margin:4px 0 0;padding-left:16px}.foot li{margin:2px 0}
+</style>
+</head>
+<body>
+<div class="meta"></div>
+<div class="why"></div>
+<div class="board" id="board"></div>
+<div class="foot">
+  <div><b>三版共同的规则</b><ul>
+    <li>一个录音一张卡：名字（转写后由整理层起名，之前用「录音 · 时刻」）、时长、说话人、一句摘要、转写状态。</li>
+    <li>转写状态只有四种：已转写、转写中（进度和剩余时间）、插电后转写（可「现在转」）、转写没开（「打开转写」）。</li>
+    <li>卡上只放能用的：点开、播放；改名、删除在详情的「⋯」和右键菜单里。</li>
+    <li>「打开转写」直接弹出选语音模型，下载完自动转这一段；以后也只在设置 → AI 里换。</li>
+  </ul></div>
+  <div><b>和现在相比去掉的</b><ul>
+    <li>列表里的「来源 · 处理状态」技术字段、待入库分组、刷新按钮、条数统计。</li>
+    <li>详情里的采样率、声道、削波、传输校验、模型版本等文件信息（留在「⋯ → 在访达中显示」）。</li>
+    <li>「编辑标题与备注」表单：改名就地点标题；备注不再单独放。</li>
+    <li>转写中的转圈：换成进度条和剩余时间。</li>
+  </ul></div>
+  <div><b>实现</b><ul>
+    <li>A、C 沿用 <code>MediaWorkspaceView</code> 的列表加详情结构，换掉行与详情的内容；B 需要新写网格和详情页切换。</li>
+    <li>播放沿用 <code>PlaybackController</code> 和 <code>WaveformView</code>；波形按说话人着色要核心给每段的说话人（已有）。</li>
+    <li>名字、摘要、说话人占比都由核心整理好给界面；界面不拼。模型大小为示意，以实际发布为准。</li>
+  </ul></div>
+</div>
+<script src="surfaces-base.js"></script>
+<script>
+// ===== 合成数据 =====
+let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const DUR = 47 * 60 + 12, POS = 12 * 60 + 34;
+const SPK = { 我: 's1', 林舟: 's2', 周夏: 's3' };
+const TURNS = (() => { const out = []; let t = 0, last = ''; const w = [['我', .38], ['林舟', .41], ['周夏', .21]];
+  while (t < DUR) { let s; do { let r = rnd(), a = 0; s = w.find(([, p]) => (a += p) >= r)[0]; } while (s === last); last = s;
+    const d = Math.min(DUR - t, 10 + rnd() * (s === '周夏' ? 40 : 70)); out.push([s, t, t + d]); t += d; } return out; })();
+const who = t => (TURNS.find(([, a, b]) => t >= a && t < b) || ['我'])[0];
+const PEAKS = Array.from({ length: 400 }, (_, i) => .25 + .75 * Math.abs(Math.sin(i * .37) * .6 + rnd() * .5));
+const avS = (n, sz = 18) => `<span class="av" style="width:${sz}px;height:${sz}px;background:var(--${SPK[n]});color:var(--${SPK[n]}f);font-size:${Math.round(sz * .52)}px">${n.slice(-1)}</span>`;
+const avs = (ns, sz) => `<span class="avs">${ns.map(n => avS(n, sz)).join('')}</span>`;
+const fmt = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+
+function waveform(n = 140, pos = POS, h = 36) {
+  return `<div class="wf" style="height:${h}px">${Array.from({ length: n }, (_, i) => { const t = (i + .5) / n * DUR; const p = PEAKS[Math.floor(i / n * 400)];
+    return `<i style="height:${Math.max(3, p * h)}px;background:var(--${SPK[who(t)]});opacity:${t <= pos ? 1 : .38}"></i>`; }).join('')}${pos != null ? `<span class="head" style="left:${pos / DUR * 100}%"></span>` : ''}</div>`;
+}
+const LINES = [
+  ['0:00', '林舟', '那我们先把三档的价格定下来，今天争取不拖到下周。'],
+  ['0:12', '我', '好。基础版免费不动，主要是专业版和团队版。'],
+  ['0:31', '周夏', '竞品那边专业版大多在 60 到 80 之间，我们之前写的 98 偏高。'],
+  ['1:05', '林舟', '98 是按成本算的，但用户第一眼会觉得贵。'],
+  ['1:22', '我', '那专业版先定 68，年付再给八折。'],
+  ['gap', '', '1:40 – 12:30 · 讨论团队版怎么计价'],
+  ['12:34', '林舟', '按人头，最低 3 人起，每人 48。', 'cur'],
+  ['12:51', '我', '48 乘 3 是 144，比两个人买专业版还便宜一点，合理。'],
+  ['13:10', '周夏', '那我周五前把对比表更新一版，发群里。'],
+  ['13:24', '林舟', '好。定价页的文案你来改？'],
+  ['13:30', '我', '我来，今天下午就改。'],
+  ['13:41', '周夏', '年付八折团队版也适用吗？这个要不要再想想。'],
+];
+const transcript = (from = 0) => `<div class="tr"><div class="trh">转写<span class="t3" style="font-weight:400">· 3 人 · 中文</span><span class="sp"></span><span class="cb" title="在转写里搜索（⌘F）">${ico('search', 14)}</span></div>
+  ${LINES.slice(from).map(([t, w, x, c]) => t === 'gap' ? `<div class="gap">${x}</div>` : `<div class="ln ${c || ''}"><span class="ts">${t}</span><span class="who"><i style="background:var(--${SPK[w]})"></i>${w}</span><span>${x}</span></div>`).join('')}</div>`;
+
+const ITEMS = [
+  { sec: '今天' },
+  { k: 'rec', on: 1, title: '定价方案讨论', tm: '13:08', dur: '47:12', ppl: ['我', '林舟', '周夏'], sum: '定下三档价格，专业版 68 元/月；周夏周五前出对比表。', st: 'done', facts: '定了 2 件 · 1 件交给你' },
+  { k: 'rec', title: '语音备忘', tm: '15:02', dur: '1:24', ppl: ['我'], sum: '提醒自己：定价页要加年付折扣的说明。', st: 'done', facts: '1 件交给你' },
+  { k: 'pdf', title: 'Q1 定价对比.pdf', tm: '11:30', meta: 'PDF · 12 页 · 2.4 MB', sum: '三档价格和四家竞品的对比表，专业版定价区间 58–98 元。', st: 'read' },
+  { k: 'img', title: '白板照片.jpg', tm: '10:58', meta: '图片 · 4032 × 3024', sum: '白板上画的三档价格草图和用户分层。', st: 'read' },
+  { sec: '昨天' },
+  { k: 'rec', title: '客户访谈 · 陈默', tm: '16:20', dur: '32:05', ppl: ['我', '林舟'], st: 'running', pct: 62 },
+  { k: 'rec', title: '录音 · 昨天 18:40', tm: '18:40', dur: '6:12', ppl: null, st: 'power' },
+  { k: 'rec', title: '录音 · 昨天 21:15', tm: '21:15', dur: '3:48', ppl: null, st: 'off' },
+];
+const glyph = it => it.k === 'rec' ? `<span class="gl">${ico('wave', 16)}</span>` : it.k === 'pdf' ? `<span class="gl">${ico('doc', 16)}</span>`
+  : `<span class="gl" style="background:linear-gradient(135deg,#e9e9ec,#cfd0d4)"><svg viewBox="0 0 34 34" style="width:34px;height:34px"><path d="M6 24l7-8 5 5 4-4 6 7" fill="none" stroke="#8e8e93" stroke-width="1.6"/><circle cx="23" cy="11" r="2.4" fill="#8e8e93"/></svg></span>`;
+const stateLine = (it, compact) => ({
+  done: `<span class="st">${ico('text', 12)}已转写</span>`,
+  read: `<span class="st">${ico('text', 12)}已读出文字</span>`,
+  running: '', power: `<span class="st">${ico('bolt', 12)}插电后转写</span>`, off: '',
+}[it.st]);
+const line3 = (it, v) => {
+  if (it.st === 'running') return `<div class="c3"><span class="pbar"><i style="width:${it.pct}%"></i></span><span class="num">${it.pct}% · 约 3 分钟</span></div>`;
+  if (it.st === 'power') return `<div class="c3"><span class="t3">省电模式下等插电再转</span><span class="btn line" style="height:22px;margin-left:auto">现在转</span></div>`;
+  if (it.st === 'off') return `<div class="c3"><span class="btn pri" style="height:22px">打开转写</span><span class="t3">还没有语音模型</span></div>`;
+  if (v === 'C' && it.facts) return `<div class="c3"><span style="color:var(--t1);font-weight:500;flex:none">${it.facts}</span><span class="ell">${it.sum}</span></div>`;
+  return `<div class="c3">${it.sum}</div>`;
+};
+function card(it, v, opts = {}) {
+  const l2 = it.k === 'rec' ? `<span class="num">${it.dur}</span>${it.ppl ? `<span>·</span>${avs(it.ppl, 16)}<span class="ell">${it.ppl.length > 1 ? it.ppl.join('、') : '只有你'}</span>` : ''}` : `<span>${it.meta}</span>`;
+  return `<div class="card ${it.on && !opts.noSel ? 'on' : ''}">${glyph(it)}<div style="min-width:0"><div class="c1"><span class="tt">${it.title}</span><span class="tm">${it.tm}</span></div>
+    <div class="c2">${l2}${stateLine(it)}</div>${line3(it, v)}</div></div>`;
+}
+const listHTML = v => `<div class="list">${ITEMS.map(it => it.sec ? `<div class="sect">${it.sec}</div>` : card(it, v)).join('')}</div>`;
+const chrome = inner => `<div class="win"><div class="tool"><div class="lights"><i></i><i></i><i></i></div><div class="tabs"><span>今天</span><span class="on">回看</span><span>关于我</span><span>设置</span></div><span class="sp" style="flex:1"></span>
+  <div class="recpill"><span class="dot" style="background:var(--t3)"></span>记录中<span class="t3">·</span><span class="dot" style="background:var(--ok)"></span><span class="t2">整理到 15:20</span></div></div>${inner}</div>`;
+const subh = (back) => `<div class="subh">${back ? `<span class="btn ghost" style="padding:0 6px 0 2px">${ico('back', 14)}资料</span>` : ''}<div class="seg2"><span>时间线</span><span class="on">资料</span></div><span style="flex:1"></span>
+  <div class="search">${ico('search', 13)}<span>搜名字、摘要或转写</span></div><span class="btn line" title="导入录音、图片或文档（⌘O），也可以直接拖进来">${ico('dl', 13)}导入</span></div>`;
+const head = (sum = true) => `<div class="dh"><div class="dt"><h2>定价方案讨论</h2><span class="pen" title="改名">${ico('pencil', 13)}</span><span class="sp"></span>
+  <span class="btn line">在时间线中查看</span><span class="cb" title="更多">${ico('more', 16)}</span></div>
+  <div class="dm">今天 13:08–13:55 · 47 分 12 秒 · 腾讯会议</div>
+  ${sum ? '<div class="sum">定下三档价格：基础版免费，专业版 68 元/月、年付八折，团队版每人 48 元、3 人起。周夏周五前更新对比表，你今天下午改定价页文案。</div>' : ''}</div>`;
+const share = { 我: 38, 林舟: 41, 周夏: 21 };
+const player = (wide) => `<div class="player"><div class="prow"><span class="pbtn">${ico('pause', 14)}</span><span class="ptime"><b>${fmt(POS)}</b> / ${fmt(DUR)}</span>${waveform(wide ? 200 : 130)}<span class="btn ghost" title="播放速度">1×</span></div>
+  <div class="spk">${Object.keys(share).map(n => `<span class="chip">${avS(n, 16)}${n}<span class="t2">${share[n]}%</span></span>`).join('')}<span class="t3" style="font-size:11px;align-self:center;margin-left:4px">说话时长占比</span></div></div>`;
+
+// 下载语音模型
+const MODELS = [['SenseVoice', '快，中文和粤语好', '约 0.9 GB', 1], ['千问 ASR', '更准，慢一些', '约 1.8 GB'], ['MOSS', '能分出谁在说话', '约 2.6 GB']];
+const sheetPick = (x, y) => `<div class="sheet float" style="left:${x}px;top:${y}px"><h3>选一个语音模型</h3>
+  ${MODELS.map(([n, d, s, on]) => `<div class="opt ${on ? 'on' : ''}"><span class="rd"></span><div><div class="n">${n}</div><div class="d">${d}</div></div><span class="sz">${s}</span></div>`).join('')}
+  <div class="cap" style="display:flex;align-items:center;gap:6px">${ico('lock', 12)}在这台 Mac 上运行，录音不上传</div>
+  <div style="display:flex;gap:8px;align-items:center"><span class="cap">也可以在设置 → AI 用外部服务</span><span style="flex:1"></span><span class="btn ghost">取消</span><span class="btn pri">下载并转写</span></div></div>`;
+const cardDownloading = () => `<div class="card on">${glyph({ k: 'rec' })}<div style="min-width:0"><div class="c1"><span class="tt">录音 · 昨天 21:15</span><span class="tm">21:15</span></div>
+  <div class="c2"><span class="num">3:48</span></div><div class="c3"><span class="pbar"><i style="width:46%"></i></span><span class="num">下载语音模型 46% · 约 2 分钟</span><span class="cb" title="取消" style="margin-left:auto;width:20px;height:20px">${ico('x', 11)}</span></div></div></div>`;
+
+function flowCells() {
+  const off = ITEMS.find(i => i.st === 'off');
+  return [
+    cell('打开转写 → 选模型', '卡宽 360pt · 弹出 340pt', 520, 450, `<div style="position:absolute;left:16px;top:16px;width:360px;background:var(--win);border-radius:12px;padding:6px;box-shadow:0 0 0 .5px var(--line2)">${card(off, 'A', { noSel: 1 })}</div>` + sheetPick(30, 108)),
+    cell('下载中', '下载完自动转写这一段，卡上变成转写进度', 400, 130, `<div style="position:absolute;left:16px;top:16px;width:360px;background:var(--win);border-radius:12px;padding:6px;box-shadow:0 0 0 .5px var(--line2)">${cardDownloading()}</div>`),
+    cell('「⋯」菜单', '只放能做的', 260, 230, `<div class="menu" style="left:20px;top:16px"><div class="mi">${ico('pencil', 14)}改名</div><div class="mi">${ico('finder', 14)}在访达中显示</div><div class="mi">${ico('dl', 14)}导出音频</div><div class="mi hl">${ico('text', 14)}拷贝全部转写</div><div class="mi">${ico('wave', 14)}重新转写…</div><div class="sep"></div><div class="mi danger">${ico('trash', 14)}删除…</div></div>`),
+  ];
+}
+
+// ===== 版本 =====
+function gridCard(it) {
+  let pv;
+  if (it.k === 'rec' && it.st === 'done') pv = waveform(60, null, 30);
+  else if (it.k === 'rec') pv = `<div class="wf" style="height:30px">${Array.from({ length: 60 }, (_, i) => `<i style="height:${Math.max(3, PEAKS[i * 6] * 30)}px;background:var(--t3);opacity:.5"></i>`).join('')}</div>`;
+  else if (it.k === 'pdf') pv = [0, 1, 2, 3, 4].map(i => `<span style="width:30px;height:38px;border-radius:3px;background:var(--win);box-shadow:0 0 0 .5px var(--line2);flex:none;padding:5px 4px;display:flex;flex-direction:column;gap:3px">${'<i style="height:2px;background:var(--line3);border-radius:1px;display:block"></i>'.repeat(5)}</span>`).join('');
+  else pv = `<span style="flex:1;height:40px;border-radius:5px;background:linear-gradient(135deg,#e9e9ec,#cfd0d4)"></span>`;
+  const sm = it.st === 'running' ? `<div class="c3" style="margin:0"><span class="pbar"><i style="width:${it.pct}%"></i></span><span class="num">转写中 ${it.pct}% · 约 3 分钟</span></div>`
+    : it.st === 'power' ? `<div class="c3" style="margin:0"><span class="t3">省电模式下等插电再转</span><span class="btn line" style="height:22px;margin-left:auto">现在转</span></div>`
+    : it.st === 'off' ? `<div class="c3" style="margin:0"><span class="btn pri" style="height:22px">打开转写</span><span class="t3">还没有语音模型</span></div>` : `<div class="sm">${it.sum}</div>`;
+  return `<div class="gc"><div class="pv">${pv}</div><div><div class="c1"><span class="tt">${it.title}</span><span class="tm">${it.dur || ''}</span></div>
+    <div class="c2">${it.ppl ? avs(it.ppl, 16) + `<span class="ell">${it.ppl.length > 1 ? it.ppl.join('、') : '只有你'}</span>` : `<span>${it.meta || it.tm}</span>`}${stateLine(it)}</div></div>${sm.includes('class="sm"') ? sm : `<div style="min-height:36px;display:flex;align-items:center">${sm}</div>`}
+    <div class="ft"><span class="num">${it.tm}</span>${it.k === 'rec' ? `<span class="pl" title="播放">${ico('play', 11)}</span>` : `<span class="pl" title="快速查看（空格）">${ico('open', 12)}</span>`}</div></div>`;
+}
+const OLDER = [
+  { k: 'rec', title: '周会', tm: '10:00', dur: '38:20', ppl: ['我', '林舟', '周夏'], sum: '下周重点是定价上线和设计评审；林舟负责对外公告。', st: 'done' },
+  { k: 'img', title: '竞品定价截图.png', tm: '15:12', meta: '图片 · 2880 × 1800', sum: '竞品 A 的定价页：三档，专业版 79 元/月。', st: 'read' },
+];
+function gridSections() {
+  const groups = []; let cur;
+  ITEMS.forEach(it => { if (it.sec) { cur = { sec: it.sec, items: [] }; groups.push(cur); } else cur.items.push(it); });
+  groups.push({ sec: '11 月 30 日', items: OLDER });
+  return groups.map(g => `<div class="sect" style="padding-left:2px">${g.sec}</div><div class="gcards">${g.items.map(gridCard).join('')}</div>`).join('');
+}
+const V = {
+  A: {
+    name: 'A 列表 + 详情',
+    why: '左边一列紧凑卡片，右边是选中录音的播放、说话人和转写；和现在的结构一样、改动最小、扫得最快，代价是卡片只有一行摘要，看不出录音长什么样。',
+    cells: () => [cell('资料页 · 选中一段录音', '窗口 1200 × 760 · 列表宽 380pt · 卡高 78pt', 1200, 760, chrome(subh() + `<div class="body">${listHTML('A')}<div class="detail">${head()}${player()}${transcript()}</div></div>`)), ...flowCells()],
+  },
+  B: {
+    name: 'B 卡片网格 → 详情页',
+    why: '资料铺成四列卡片，录音卡上有按说话人着色的波形、两行摘要和播放键；浏览时最好看、能直接播，代价是一屏只放 8 张左右（A 能放 10 张），看详情要进下一页再返回。',
+    cells: () => [
+      cell('资料页 · 网格', '窗口 1200 × 760 · 卡宽约 280pt', 1200, 760, chrome(subh() + `<div class="grid">${gridSections()}</div>`)),
+      cell('录音详情页', '整页：播放器在上，转写和说话人分两栏', 1200, 760, chrome(subh(true) + `<div class="body" style="flex-direction:column">${head()}${player(true)}
+        <div style="flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 280px">${transcript()}
+        <div style="border-left:.5px solid var(--line);padding:14px 18px;margin-top:12px;display:flex;flex-direction:column;gap:12px">
+          <div><div class="cap" style="font-weight:600;margin-bottom:6px">说话人</div>${Object.keys(share).map(n => `<div style="display:flex;align-items:center;gap:8px;padding:4px 0;font-size:12px">${avS(n, 18)}<span style="width:34px">${n}</span><span class="pbar" style="flex:1"><i style="width:${share[n] * 2}%;background:var(--${SPK[n]})"></i></span><span class="t2 num" style="width:30px;text-align:right">${share[n]}%</span></div>`).join('')}</div>
+          <div class="hair"></div>
+          <div><div class="cap" style="font-weight:600;margin-bottom:6px">这段录音</div>${[['来源', '腾讯会议 · 系统声音 + 麦克风'], ['文件', '43 MB · 只在本机'], ['转写', 'SenseVoice · 本机']].map(([a, b]) => `<div style="display:flex;justify-content:space-between;gap:10px;padding:4px 0;font-size:12px;border-top:.5px solid var(--line)"><span class="t2">${a}</span><span>${b}</span></div>`).join('')}</div>
+        </div></div></div>`)),
+      ...flowCells(),
+    ],
+  },
+  C: {
+    name: 'C 先看结论',
+    why: '列表同 A；详情最上面是这场会定了什么、交给谁、还没定的，每条带时刻，点一下跳到那句话；下面才是播放和转写。',
+    beyond: {
+      solves: '47 分钟的会不用重听也不用通读转写，就知道结论和自己要做的事；每条都能一键回到原话核对，不怕总结错。',
+      costs: '每段录音转写后多一次整理模型调用（用现有的 summary 角色和条目抽取，插电时才跑，同一份转写只跑一遍）；闲聊类录音可能抽不出东西，这一块就不显示。'
+    },
+    cells: () => [cell('资料页 · 选中一段录音', '窗口 1200 × 760 · 结论三栏各约 250pt', 1200, 760, chrome(subh() + `<div class="body">${listHTML('C')}<div class="detail">${head(false)}
+      <div class="facts">
+        <div class="fc"><h4>${ico('check', 12)}定下的</h4><div class="fi"><span class="ts">1:22</span><span class="x">专业版 68 元/月，年付八折</span></div><div class="fi"><span class="ts">12:34</span><span class="x">团队版每人 48 元，3 人起</span></div></div>
+        <div class="fc"><h4>${ico('people', 12)}交给谁</h4><div class="fi"><span class="ts">13:10</span><span class="x"><b style="font-weight:600">周夏</b>：周五前更新对比表</span></div><div class="fi"><span class="ts">13:30</span><span class="x"><b style="font-weight:600">你</b>：今天下午改定价页文案</span><span class="btn line" style="height:22px;flex:none">加到提醒</span></div></div>
+        <div class="fc"><h4>${ico('clock', 12)}还没定</h4><div class="fi"><span class="ts">13:41</span><span class="x">年付八折是否适用团队版</span></div></div>
+      </div>
+      <div class="player"><div class="prow"><span class="pbtn">${ico('pause', 14)}</span><span class="ptime"><b>${fmt(POS)}</b> / ${fmt(DUR)}</span>${waveform(130)}<span class="btn ghost">1×</span></div>
+        <div class="lanes">${Object.keys(share).map(n => `<div class="lane"><span>${n}</span><span class="tk">${TURNS.filter(([s]) => s === n).map(([, a, b]) => `<i style="left:${a / DUR * 100}%;width:${(b - a) / DUR * 100}%;background:var(--${SPK[n]})"></i>`).join('')}</span><span class="num">${share[n]}%</span></div>`).join('')}</div>
+        <div class="marks">${[82, 754, 790, 810, 821].map(s => `<b style="left:${s / DUR * 100}%" title="${fmt(s)}"></b>`).join('')}</div></div>
+      ${transcript(6)}</div></div>`)), ...flowCells()],
+  },
+};
+setupPage({ key: 'candid-library', title: '资料样张', versions: Object.entries(V).map(([id, x]) => ({ id, name: x.name, why: x.why, beyond: x.beyond })),
+  render: v => { document.getElementById('board').innerHTML = V[v].cells().join(''); } });
+</script>
+</body>
+</html>
