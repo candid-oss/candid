@@ -2,7 +2,7 @@
 
 [中文](memory-runtime.md)
 
-**Status**. Understanding is written by the core's fixed workflow (below; implemented). The old per-block path through Pi in the app is switched off and its code awaits deletion. Publication still goes through v17. The deliverables currently serve the app.
+**Status**. Understanding is written only by the core's fixed workflow (below; implemented). The old per-block path through Pi is deleted entirely; this is the only path. Publication still goes through v17. The deliverables currently serve the app.
 
 <a id="fixed-flow"></a>
 
@@ -11,6 +11,8 @@
 `memory.organize` is registered as a core job (`JOB_CLASSES`, cost by model) and the app no longer claims it. The flow: prepare → one summary-role call → complete.
 
 - **Prepare**: the core renders the readings of the queued blocks (newest first, at most 48, one job per block) and of the blocks that carry the evidence of the current A1–A4 (at most 24, as context so old sentences keep their old citations) as text, each statement with an evidence number (`e12`), plus the current text of A1–A4. The model calls no tools and there is no multi-turn loop. The prompt lives in `memory_store/flow.rs`; it says what each of the four entries holds, that every sentence must cite a number, that contact cannot show what others think, that no evidence means leaving it out, and it fixes the JSON output.
+- **People list**: Prepare also gives the model a list of the people the user deals with (name, channel, their and the user's message counts, last day), built from the chats and mail of the blocks in the call, each with two citable messages; A3 is written from it.
+- **Incremental runs are not refused**: an old entry's own evidence counts as citable in this run when the event still exists unchanged and is readable by the reader (for a cloud model, from an authorized source), together with the blocks' evidence; old sentences keep their old citations. Old sentences whose evidence is gone are marked in the prompt, and keeping one needs new evidence from the new readings. An entry whose old version became unavailable because blocks were recut can be rewritten whole.
 - **Complete**: the core maps numbers back to evidence references, drops sentences with no citation, assembles entry drafts for A1–A4 and publishes through the existing stage and finish calls (`stage_memory`, `finish_memory_run`); the checks on provenance, audience and protected entries are unchanged. A rejected entry is only counted. All block jobs of the batch finish together.
 - **One batch at a time**: every batch rewrites the same four entries, so one batch runs at once (also with a cloud model); parallelism inside a batch comes from reading many blocks in one call.
 - **Large blocks**: a block with more than 256 events from one source is no longer excluded; progress records an evenly sampled 256, the reading itself is unaffected.
@@ -18,21 +20,9 @@
 - **Models on this Mac**: a loopback model no longer has to be Ollama; a non-loopback one must be HTTPS and source-approved.
 
 
-## Claiming and authorization
-
-Once a block has a reading, the app claims on core connection, data, power, or Pi-idle events. The existing job queue deduplicates each block revision and prioritizes the latest 14 days. Automatic claiming checks the organization setting, current quality report, and existing power policy. An explicit Run Now uses the existing manual admission and still checks sources, models, and spend. Automatic Pi uses the local background lane or one of the four shared remote slots. Jobs stay queued while paused or waiting for power, authorization, or a model.
-
-The core freezes the exact block revision, all required underlying evidence, readable prior versions, and permitted write targets through v17. Sources that support older versions require authorization for the current attempt too. The first pass handles A1–A4 and bounded observations. A new thread requires two blocks with independent evidence for the same explicit goal. An existing thread requires a verified goal match and current reader access. Prior versions provide context for the task.
-
-Trusted code supplies the app with a single-use ticket. The app uses the existing Pi RPC launcher. Its token grants access only to the batch's private tools and model calls. Each attempt uses a separate working directory. Tool arguments, results, and model text stay out of chat history. When the installed Pi matches the supported major and minor version, the app atomically prepares its bundled extension beside the installed dependencies using a content-addressed filename. Concurrent app versions can load their own extension. Development overrides load their specified extension directly.
-
-Production on-device runs use a configured loopback Ollama server. The core checks the model format, tool support, and remote metadata with a data-free probe, and rechecks before sending any model request. The connection is direct and follows no redirects. A remote run requires a configured HTTPS model and explicit remote permission for every source in the batch. Pi never receives the provider key. [Ollama model metadata](https://docs.ollama.com/api/show)
-
 ## Accounting and publication
 
-The core checks authorization and usage before each call, including the existing daily spend reservation. The batch caps model calls, tool calls, request bytes, output tokens, and the attempt duration. Counters are durable and missing model usage retains the reserved maximum. Process shutdown waits for the exit notification or a one-shot deadline and terminates the process if needed. Cancelled or revoked attempts lose tool access immediately. The ledger settles late usage and withholds the reply.
-
-Memory tools write only to v17 staging. A validated completion commits object revisions, the change note, job state, and source progress together. An unchanged batch also settles work and advances progress. Cancellation, a missing completion, timeout, or invalidation discards staging. The app can read the most recent status and accounting. The energy ledger combines sampled Pi process CPU with measured core thread CPU and keeps wall time separate.
+Model calls go through the core's budget and accounting (`ai_calls`, the job's `cpu_ms`); the power gate, source authorization and money limit are the same as for other background jobs, and after the user clicks "Start organizing" the job is admitted like Run Now (see [Fresh start and the first processing run](fresh-start.en.md#first-run)). After validation, one publication saves the real object revisions, the change note, the job's end state and the watermarks of the sources involved; cancelled, stale and refused entries leave nothing staged. Each batch's counts are stored under `memory.flow/1:<run>`.
 
 ## App deliverables
 
@@ -48,4 +38,3 @@ Memory tools write only to v17 staging. A validated completion commits object re
 ## Pending work
 
 - Cross-source meeting topics and prior agreements, recipient-specific collaboration context, week and month deliverables, and multiple-choice triggers remain pending. Unknown or expired question submissions are denied.
-- External background runners still need their own isolation and accounting checks. [I2 handoff](../plans/i2-runtime-preflight.md)

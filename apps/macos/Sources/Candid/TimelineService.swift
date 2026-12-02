@@ -189,10 +189,10 @@ import CandidClient
                 case "jobs": self.jobsVersion += 1
                 case "speech": self.speechVersion += 1
                 case "calendar_snapshot": self.dataVersion += 1
-                case "pi_memory": self.dataVersion += 1; self.jobsVersion += 1
+                case "memory": self.dataVersion += 1; self.jobsVersion += 1
                 default: break
                 }
-                if ["hello", "data", "power", "pi_memory", "pi_idle"].contains(event.type) { self.notifyChange() }
+                if ["hello", "data", "power", "memory", "pi_idle"].contains(event.type) { self.notifyChange() }
             }
         }
     }

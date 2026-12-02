@@ -504,11 +504,16 @@ impl TimelineStore {
             if result.refs.contains_key(reference) {
                 continue;
             }
-            let rev = reference
-                .revision
-                .parse::<i64>()
-                .map_err(|_| denied("memory_input_unavailable"))?;
-            if reference.span.is_some() {
+            let special = matches!(reference.kind.as_str(), "note" | "entry" | "thread" | "observation");
+            let rev = if special {
+                reference
+                    .revision
+                    .parse::<i64>()
+                    .map_err(|_| denied("memory_input_unavailable"))?
+            } else {
+                0
+            };
+            if special && reference.span.is_some() {
                 return Err(denied("memory_input_unavailable"));
             }
             match reference.kind.as_str() {
@@ -551,7 +556,14 @@ impl TimelineStore {
                     result.events.append(&mut events);
                     result.refs.insert(reference.clone(), ResolvedRef::Evidence);
                 }
-                _ => return Err(denied("memory_input_unavailable")),
+                // An earlier entry's own evidence, still unchanged: it may be cited again.
+                _ => {
+                    if self.fingerprint_stored(&reference.id).map_or(true, |f| f != reference.revision) {
+                        return Err(denied("memory_input_unavailable"));
+                    }
+                    result.events.insert(reference.id.clone());
+                    result.refs.insert(reference.clone(), ResolvedRef::Evidence);
+                }
             }
         }
         for event in &result.events {

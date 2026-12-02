@@ -146,7 +146,6 @@ impl SyncTrigger {
 /// Everything the local channel and the sync thread share.
 pub struct Core {
     pub store: SharedStore,
-    pub(crate) pi_memory: Mutex<crate::pi_memory::Runtime>,
     pub(crate) context_calendar: Mutex<crate::context::CalendarState>,
     pub status: Mutex<SyncStatus>,
     pub feed: Feed,
@@ -518,9 +517,6 @@ impl Core {
         if let Some(response) = crate::speech::route(&self.store, request) {
             return response;
         }
-        if let Some(response) = crate::pi_memory::route(self, request) {
-            return response;
-        }
         if path == "/local/context" {
             return crate::context::handle(self, request);
         }
@@ -575,7 +571,7 @@ impl Core {
                     if action != "status" {
                         self.feed.publish("data");
                         self.wake_background();
-                        self.feed.announce("pi_memory");
+                        self.feed.announce("memory");
                     }
                     ok_json(&result)
                 }
@@ -603,7 +599,7 @@ impl Core {
             if method != "POST" {return HttpResponse::error(405,"method","请用 POST。");}
             if !bearer(request).is_empty(){return HttpResponse::error(403,"internal_only","此操作只供 App 使用。");}
             let v:Value=match decode(request,"固定流程"){Ok(v)=>v,Err(e)=>return e};
-            if path=="/local/models/authorize" {crate::workflows::authorize(&v);let _=lock(&self.store).workflow_recheck_routes();self.wake_background();self.feed.announce("pi_memory");return ok_json(&json!({"authorized":true}));}
+            if path=="/local/models/authorize" {crate::workflows::authorize(&v);let _=lock(&self.store).workflow_recheck_routes();self.wake_background();self.feed.announce("memory");return ok_json(&json!({"authorized":true}));}
             if path=="/local/compose" {
                 // Draft from the user's history (plan M3): the store builds the request, the call runs unlocked.
                 let prepared=match lock(&self.store).compose_prepare(&v){Ok(p)=>p,Err(e)=>return store_error(&e)};
@@ -979,8 +975,7 @@ fn serve_connection(core: &Core, mut stream: impl Conn + Send + 'static) {
         Some(Ok(r)) => r,
         Some(Err(response)) => return write_response(&mut stream, &response),
     };
-    if request.path.split('?').next() == Some("/local/events") && request.method == "GET"
-        && !crate::pi_memory::is_memory_token(&bearer(&request)) {
+    if request.path.split('?').next() == Some("/local/events") && request.method == "GET" {
         let _ = stream.read_timeout(None);
         core.feed.subscribe(stream);
         return;
