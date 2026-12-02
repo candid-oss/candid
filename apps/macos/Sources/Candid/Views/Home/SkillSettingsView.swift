@@ -103,7 +103,7 @@ struct SkillSettingsView: View {
                     Task { await model.update(id) { $0.sources = all ? ["*"] : model.sources.filter(\.readable).map(\.id) } }
                 }))
                 ForEach(model.sources.filter(\.readable)) { source in
-                    SwitchRow(title: source.display_name, isOn: Binding(get: { p.sources.contains("*") || p.sources.contains(source.id) }, set: { on in
+                    SwitchRow(title: source.title, isOn: Binding(get: { p.sources.contains("*") || p.sources.contains(source.id) }, set: { on in
                         Task { await model.update(id) { policy in
                             if policy.sources.contains("*") { policy.sources = model.sources.filter(\.readable).map(\.id) }
                             policy.sources.removeAll { $0 == source.id }

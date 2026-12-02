@@ -151,15 +151,17 @@ import Testing
     }
 
     /// A block without a reading names its end, sources, length and record count instead of "processing".
-    @Test func anUnorganizedBlockSaysWhatWasRecorded() throws {
+    @Test func unorganizedTimeIsOneLineWithTheReason() throws {
         let json = #"{"id":"block:s","start":1796140800000,"end":1796142180000,"main":null,"refs":[],"sources":["screen"],"ref_count":54}"#
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         let block = try decoder.decode(ContextBlock.self, from: Data(json.utf8))
         #expect(block.refCount == 54 && block.sources == ["screen"])
-        let line = ContextTodayView.rawLine(block)
-        #expect(line.contains("54") && line.contains(contextSourceTitle("screen")))
-        #expect(!line.contains("还在处理") && !line.contains("processing"))
+        let alone = ContextTodayView.unorganizedSummary([block], alone: true, reason: "waiting_power")
+        #expect(alone.contains(TimeInterval(23 * 60).spokenDuration) && alone.contains(BackgroundPower.label("waiting_power")))
+        #expect(!alone.contains("54"), "a record count tells the reader nothing")
+        let tail = ContextTodayView.unorganizedSummary([block], alone: false, reason: nil)
+        #expect(tail != alone && !tail.contains(BackgroundPower.label("waiting_power")))
     }
 
     @Test func aFailedRefreshKeepsWhatIsOnScreen() async throws {

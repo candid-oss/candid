@@ -91,7 +91,7 @@ import Testing
         #expect(controls.error == nil)
         for dark in [false, true] {
             let contents: [(String, AnyView)] = [
-                ("sources", AnyView(SettingsPage(title: "Models") { ModelSourcesView(model: model, addingSource: .constant(false)) })),
+                ("sources", AnyView(SettingsPage(title: "Models") { ProviderCards(model: model, probesOnAppear: false) })),
                 ("model-editor", AnyView(AIWorkspaceSheet(title: "图像理解") {
                     ModelRoleEditor(model: model, info: ModelRoleInfo.info("vision")!, promptOpen: true)
                 })),

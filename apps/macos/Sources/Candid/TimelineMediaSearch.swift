@@ -35,7 +35,9 @@ import Observation
             // Only a real change counts; an identical answer must not redraw the timeline.
             if Self.fingerprint(filtered) != Self.fingerprint(items) || query != loadedQuery { items = filtered; loadedQuery = query; version += 1 }
         } catch {
-            guard request == generation else { return }
+            // Leaving the page cancels the read; that is not a failure to report.
+            guard request == generation, !Task.isCancelled, !(error is CancellationError),
+                  (error as? URLError)?.code != .cancelled else { return }
             items = []; loadedQuery = query
             NotificationCenter.default.post(name: .candidActionError, object: L("资料搜索暂不可用，可重试"))
         }

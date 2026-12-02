@@ -124,8 +124,9 @@
 | 同一对象的几个独立开关 | `ToggleChip`（如应用的截图、文字、排除） | 一排复选框或 switch |
 | 整数步进 | `StepperControl`：数值文字加小步进器 | 只有步进器、看不到值 |
 | 一项设置 | `SettingRow`：左侧标题（有后果时加一句说明），右侧控件 | 系统 grouped `Form`、`LabeledContent` |
-| 设置分页与分组 | `SettingsPage`（页标题）、`SettingsGroup`（较轻的组名，可带右侧操作） | 系统 `Section` |
-| 不常用的高级项 | `FoldRow`，在原地展开 | `DisclosureGroup` |
+| 设置分页与分组 | `SettingsPage`（页标题和一句说明）、`SettingsGroup`（组名在上，行在细线框出的卡片里，可带右侧操作；嵌在另一张卡片里时只留组名和行） | 系统 `Section` |
+| 每页的进阶项 | `AdvancedSection`：页底一行「› 高级」，收起时写明里面有什么，展开后是这一页自己的分组 | 单独的「高级」页 |
+| 卡片里不常用的一项 | `FoldRow`，在原地展开 | `DisclosureGroup` |
 | 文本输入 | `QuietField`，标题在上，字段有细边 | 页面另画一套输入框 |
 | 页内搜索 | `SearchField`，共用字段的焦点轮廓 | 页面另画一套搜索框 |
 | 长文本、提示词 | `PromptEditor`，放在 `InlinePanel` 中 | 弹窗编辑 |
@@ -234,7 +235,7 @@
 
 ## 13. 列表加详情的页面
 
-设置侧栏依次列出记录、AI、隐私与访问、数据，分隔后列高级、诊断、关于。右侧显示当前页。「记录」里的来源以单行显示状态和操作，「管理」在该行下展开。可调整的细节收在高级，健康、用量和处理记录收在诊断。首次引导分为「记录什么」「接上模型」「让 Candid 认识你」，默认标准档，权限由用户逐项触发，完成时由用户开始记录。
+设置侧栏依次列出通用、记录、连接、AI、隐私与访问、数据，分隔后列诊断、关于；没有单独的高级页。右侧显示当前页：标题下一句话说这一页管什么，每组设置是一张细线卡片，页底「高级」收着这一页的进阶项（通用：系统集成；记录：采集细节、窗口与会话；连接：邮件规则；AI：网络、提示词与回退、整理细节、声纹库、技能）。来源以单行显示状态和操作，「管理」在该行下展开。AI 页是唯一的模型设置处：服务卡片分本机和在线，任务行用菜单就地选模型。健康、用量和处理记录收在诊断。旧路由（如 `models`、`appearance`、`mail-rules`）落到现在承载它的页面并展开。首次引导分为「记录什么」「接上模型」「让 Candid 认识你」，默认标准档，权限由用户逐项触发，完成时由用户开始记录。
 
 「数据」先预览再确认删除指定日期前的桌面记录与派生结果。App 启动时不再自动提交按保留期删除的指令。
 
@@ -250,7 +251,7 @@
 |---|---|
 | `Tokens.swift` | `TypeScale`、`Space`、`Radius`、`ControlHeight`、`Surface`、`Palette`——第 4、5、6 节 |
 | `VisualStyle.swift` | 三种风格、已保存的外观选择、环境值、`WindowBackdrop`、`BehindWindowBlur`——第 3 节 |
-| `Surfaces.swift` | 面板与浮动表面、`fadesUnderChrome`、`InlinePanel` 及设置页组件（`SettingsPage`、`SettingsGroup`、`SettingRow`、`FoldRow`、`SectionHeader`）——第 3、6、7 节 |
+| `Surfaces.swift` | 面板与浮动表面、`fadesUnderChrome`、`InlinePanel` 及设置页组件（`SettingsPage`、`SettingsGroup`、`settingsCard`、`AdvancedSection`、`SettingRow`、`FoldRow`、`SectionHeader`）——第 3、6、7 节 |
 | `Controls.swift` | 第 7 节表中的按钮、菜单、选择、字段、步进器类组件（`PrimaryButton` 至 `IconChipButton`，`SwitchRow` 除外） |
 | `Indicators.swift` | 标签、状态点、提示与确认条、来源与用量指示类组件——第 7、8 节 |
 | `FieldSurface.swift` | 输入和编辑区的细边界、聚焦轮廓 — [表面](#surfaces) |

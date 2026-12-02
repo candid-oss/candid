@@ -89,6 +89,15 @@ import Observation
         }
     }
 
+    /// Checks that a saved service answers, without saving what it lists. Used when the page opens.
+    func check(_ provider: AIProvider) async {
+        guard probes[provider.providerID] == nil || probes[provider.providerID] == .idle else { return }
+        probes[provider.providerID] = .testing
+        let result = await CapabilityProbe(secrets: secrets).probe(provider)
+        probes[provider.providerID] = result.reachable
+            ? .ok(latencyMs: result.latencyMs ?? 0, models: result.models.count) : .failed(result.error ?? L("失败"))
+    }
+
     func acceptProbe(_ result: ProbeResult, for provider: AIProvider) {
         guard result.reachable else { return }
         probes[provider.providerID] = .ok(latencyMs: result.latencyMs ?? 0, models: result.models.count)
@@ -278,45 +287,6 @@ import Observation
         guard var a = config.assignment(role) else { return }
         a.limits = limits
         commit { try $0.setAssignment(a) }
-    }
-
-    var remoteModels: [AIModel] {
-        config.models.filter { model in
-            guard let provider = config.provider(model.providerID), provider.enabled else { return false }
-            if provider.destination == .cloud { return true }
-            let host = URL(string: provider.baseURL)?.host?.lowercased()
-            return !["localhost", "127.0.0.1", "::1", "[::1]"].contains(host)
-        }
-    }
-
-    func hasUSDQuote(_ model: AIModel) -> Bool {
-        guard let cost = model.cost, cost.currency == "USD",
-              let input = cost.perMtok.input, let output = cost.perMtok.output else { return false }
-        return input.isFinite && output.isFinite && input >= 0 && output >= 0
-    }
-
-    var hasIncompleteRemoteAssignments: Bool {
-        let remote = Dictionary(uniqueKeysWithValues: remoteModels.map { ($0.ref, $0) })
-        return config.roles.contains { role in
-            guard let ref = role.model, let model = remote[ref] else { return false }
-            let needsContext = ModelRoleInfo.info(role.role)?.needsImages == true || model.supportsImages == true
-            return !hasUSDQuote(model) || (needsContext && (model.contextWindow ?? 0) <= 0)
-        }
-    }
-
-    @discardableResult
-    func savePricing(for ref: ModelRef, input: Double, output: Double, contextWindow: Int?) -> Bool {
-        guard input.isFinite, output.isFinite, input >= 0, output >= 0,
-              contextWindow.map({ $0 > 0 }) ?? true else { return false }
-        return commit { config in
-            guard let index = config.models.firstIndex(where: { $0.ref == ref }) else { throw ConfigError.unknownModel(ref) }
-            let existing = config.models[index].cost
-            var prices = existing?.currency == "USD" ? existing?.perMtok ?? .init() : .init()
-            prices.input = input
-            prices.output = output
-            config.models[index].cost = ModelCost(perMtok: prices, source: .manual)
-            config.models[index].contextWindow = contextWindow
-        }
     }
 
     // MARK: Usage

@@ -97,6 +97,8 @@ enum ControlHeight {
     static let button: CGFloat = 26
     /// Fields and round chrome buttons.
     static let field: CGFloat = 30
+    /// A settings row inside a card, so a row with only a title and a switch still reads as a row.
+    static let row: CGFloat = 40
 }
 
 /// Relative fills that stay neutral in either appearance.
@@ -123,6 +125,10 @@ enum Surface: CaseIterable {
 
     static let hairline = Color.primary.opacity(0.08)
     static let hairlineWidth: CGFloat = 0.5
+    /// The outline of a settings card: the frame that holds a group of rows.
+    static let cardEdge = Color.primary.opacity(0.1)
+    static let cardFill = Color.primary.opacity(0.018)
+    static let cardEdgeWidth: CGFloat = 1
     static let fieldEdge = Palette.neutral(light: 0.78, dark: 0.42)
     static let focusWidth: CGFloat = 2
 }

@@ -52,7 +52,25 @@ struct AutomationRun: Decodable, Identifiable, Sendable {
 struct AutomationSource: Decodable, Identifiable, Sendable {
     struct Policy: Decodable, Sendable { var store_text: Bool; var agent_visible: Bool }
     var source_id: String; var display_name: String; var status: String; var policy: Policy
+    var kind: String?
     var id: String { source_id }
+    /// What a person calls this source. Several sources were registered under one generic label (资料库) or an
+    /// internal id (codex), so the kind decides when it says more.
+    var title: String {
+        switch kind {
+        case "mac.microphone": L("麦克风录音")
+        case "mac.system_audio": L("系统声音录音")
+        case "mac.region": L("框选截图")
+        case "media.import": L("导入的资料")
+        case "agent.transcript", "ai.codex", "ai.claude_code":
+            switch display_name {
+            case "codex": L("Codex 会话")
+            case "claude_code": L("Claude Code 会话")
+            default: display_name
+            }
+        default: display_name
+        }
+    }
     var readable: Bool { status != "revoked" && policy.store_text && policy.agent_visible }
 }
 struct AutomationSnapshot: Decodable {

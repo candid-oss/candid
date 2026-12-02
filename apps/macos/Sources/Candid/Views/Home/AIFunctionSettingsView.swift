@@ -1,63 +1,137 @@
 import AIProviders
 import CandidLocalization
+import DesktopCore
 import SwiftUI
 
+/// Settings → AI: every model setting in one page. Services on top (local and online, set up in place), then which
+/// model does each job, then organizing and spending. Prompts, fallbacks and the rest fold into the page's 高级.
 struct AIFunctionSettingsView: View {
     static let open = Notification.Name("Candid.openAIFunctionSettings")
+    /// Older routes that now land inside this page's 高级.
+    static let advancedRoutes: Set<String> = ["recognition", "people", "skills"]
 
     @ViewState private var models: ModelSettingsModel
     @ViewState private var budget = ModelBudgetModel()
-    private let power = BackgroundPower.shared
+    @ViewState private var workflows = WorkflowControlModel()
+    @ViewState private var selectedRole: ModelRoleInfo?
+    @ViewState private var opensPrompt = false
     private let organization = OrganizationControl.shared
-    private let onOpenPricing: () -> Void
     var isDemo: Bool
+    var route = "ai"
+    var recognition: DesktopRecognitionSession?
     private let refreshOnAppear: Bool
 
     init(models: ModelSettingsModel = ModelSettingsModel(), refreshOnAppear: Bool = true, isDemo: Bool = false,
-         onOpenPricing: @escaping () -> Void = {}) {
+         route: String = "ai", recognition: DesktopRecognitionSession? = nil) {
         _models = ViewState(initialValue: models)
         self.isDemo = isDemo
+        self.route = route
+        self.recognition = recognition
         self.refreshOnAppear = refreshOnAppear
-        self.onOpenPricing = onOpenPricing
     }
 
     var body: some View {
-        SettingsPage(title: "AI") {
-            ModelServiceSetup(models: models, isDemo: isDemo)
-            if power.waitingForModelQuote > 0 || models.hasIncompleteRemoteAssignments {
-                SettingRow(title: L("补全模型报价与上下文"), detail: recoveryDetail) {
-                    QuietButton(title: L("查看报价设置"), emphasized: true, action: onOpenPricing)
-                }
+        SettingsPage(title: "AI", note: L("先连上模型服务，再给每件事选一个模型。所有模型设置都在这一页。")) {
+            if let error = models.error { InlineMessage(kind: .error, text: error) }
+            ProviderCards(model: models, isDemo: isDemo, probesOnAppear: refreshOnAppear)
+            SettingsGroup(title: L("用在哪")) {
+                TaskModelRow(model: models, role: "vision", title: L("读截图"),
+                             detail: L("把截图整理成文字"), chosen: allowRemote)
+                HairlineDivider()
+                TaskModelRow(model: models, role: "summary", title: L("整理与认识"),
+                             detail: L("活动、待办和人物；「今天」和「关于我」靠它"), chosen: allowRemote)
+                HairlineDivider()
+                TaskModelRow(model: models, role: "agent_chat", title: L("对话与写作"),
+                             detail: L("回答问题、起草回复；需要支持工具调用"), chosen: allowRemote)
+                HairlineDivider()
+                TaskModelRow(model: models, role: "asr", title: L("转写"), detail: L("录音转成文字"), chosen: allowRemote)
+                HairlineDivider()
+                TaskModelRow(model: models, role: "diarization", title: L("说话人"), detail: L("区分多人录音里谁在说话"),
+                             chosen: allowRemote)
             }
-            organizationSetting
-            ModelBudgetSettings(model: budget, isDemo: isDemo)
+            .disabled(isDemo)
+            SettingsGroup(title: L("整理与花费")) {
+                organizationSetting
+                if organization.enabled == true { OrganizationStatusRow() }
+                HairlineDivider()
+                ModelBudgetSettings(model: budget, isDemo: isDemo)
+                HairlineDivider()
+                SettingRow(title: L("今天"), detail: nil) { BackgroundEnergyLine(cost: cost) }
+            }
             BackgroundPaceSettings(showsEnergy: false).disabled(isDemo)
-            BackgroundEnergyLine(cost: cost)
+            AdvancedSection(summary: L("网络、提示词与回退、整理细节、声纹库、技能"),
+                            initiallyOpen: Self.advancedRoutes.contains(route)) {
+                SettingsGroup(title: L("网络")) { NetworkProxyRow() }
+                SettingsGroup(title: L("提示词与回退")) { roleRows }
+                if let error = workflows.error { InlineMessage(kind: .error, text: error) }
+                WorkflowSettingsView(model: workflows, models: models, recognition: recognition, openRole: showRole)
+                SettingsGroup(title: L("声纹库")) { VoiceLibraryView() }
+                SkillSettingsView(isDemo: isDemo, openRole: showRole)
+            }
         }
         .task(id: TimelineService.shared.channel?.socketPath) {
             guard refreshOnAppear else { return }
             async let setting: Void = organization.refresh()
+            async let flows: Void = workflows.refresh(includeActivity: false)
             await models.loadUsage(days: 1)
             await setting
+            await flows
         }
         .onReceive(NotificationCenter.default.publisher(for: QASnapshot.command)) { note in
-            guard isDemo, QASnapshot.isActive, let command = note.object as? String,
-                  command == "organization on" || command == "organization off" else { return }
+            guard let command = note.object as? String else { return }
+            if command.hasPrefix("modelprompt ") { opensPrompt = true; selectedRole = ModelRoleInfo.info(String(command.dropFirst(12))) }
+            guard isDemo, QASnapshot.isActive, command == "organization on" || command == "organization off" else { return }
             Task { await organization.setEnabled(command == "organization on") }
         }
         .onReceive(NotificationCenter.default.publisher(for: ModelSettingsModel.configChanged)) { _ in models.reload() }
-        .refresh(on: TimelineService.shared.jobsVersion, debounce: .seconds(2)) {
-            if refreshOnAppear { await power.refresh() }
+        .sheet(item: $selectedRole) { info in // style-exempt: focused prompt editor on top of settings
+            AIWorkspaceSheet(title: info.title) {
+                if let error = models.error { InlineMessage(kind: .error, text: error) }
+                ModelRoleEditor(model: models, info: info, promptOpen: opensPrompt).disabled(isDemo)
+            }
         }
+    }
+
+    /// Choosing a model on another machine for a job is the consent for that job's content to go there.
+    private func allowRemote(_ role: String, _ provider: AIProvider?) {
+        guard let provider, provider.destination != .onDevice else { return }
+        Task { await workflows.allowRemote(forRole: role) }
+    }
+
+    private var roleRows: some View {
+        let roles: [(String, String)] = [("vision", L("读截图")), ("summary", L("整理与认识")), ("agent_chat", L("对话与写作")),
+                                         ("title", L("标题")), ("episode", L("活动块")), ("asr", L("转写")), ("diarization", L("说话人"))]
+        return ForEach(Array(roles.enumerated()), id: \.element.0) { index, role in
+            if index > 0 { HairlineDivider() }
+            SettingRow(title: role.1, detail: models.taskModelLabel(role.0)) {
+                QuietButton(title: L("提示词与回退")) {
+                    opensPrompt = false
+                    if var info = ModelRoleInfo.info(role.0) { info.title = role.1; selectedRole = info }
+                }
+                .accessibilityLabel(L("管理 %@", role.1))
+            }
+        }
+    }
+
+    private func showRole(_ id: String) {
+        opensPrompt = false
+        selectedRole = ModelRoleInfo.info(id)
     }
 
     @ViewBuilder private var organizationSetting: some View {
         let title = L("让 Candid 整理")
-        let detail = L("关闭后继续记录，自动整理等你再次开启。你仍可手动处理。")
+        let detail = L("把记录整理成「今天」和「关于我」。关闭后照常记录，等你再打开。")
         if let confirmed = organization.enabled {
             SwitchRow(title: title, detail: detail, isOn: Binding(
                 get: { organization.enabled ?? confirmed },
-                set: { enabled in Task { await organization.setEnabled(enabled) } }
+                set: { enabled in
+                    Task {
+                        // One switch for the whole chain: turning it on also turns on the steps older libraries kept off.
+                        if await organization.setEnabled(enabled), enabled, !workflows.organizationOff.isEmpty {
+                            await workflows.enableOrganization()
+                        }
+                    }
+                }
             ))
             .disabled(organization.busy)
             .accessibilityIdentifier("candid.settings.organization")
@@ -71,13 +145,6 @@ struct AIFunctionSettingsView: View {
             }
         }
         if let problem = organization.problem { InlineMessage(kind: .error, text: problem) }
-    }
-
-    private var recoveryDetail: String {
-        if power.waitingForModelQuote > 0 {
-            return L("%@ 项在等待费用核算。检查报价和上下文长度；如果已有未知金额的调用，等到次日或改用本机模型。", power.waitingForModelQuote)
-        }
-        return L("远端模型调用需要美元报价；截图等媒体请求还需要上下文长度。")
     }
 
     private var cost: String {
@@ -94,7 +161,86 @@ struct AIFunctionSettingsView: View {
     }
 }
 
-/// The same one-step setup in Settings and first run. Advanced handles custom endpoints and model overrides.
+/// One job and the model that does it, chosen from a menu of the models that can do it.
+struct TaskModelRow: View {
+    let model: ModelSettingsModel
+    let role: String
+    let title: String
+    var detail: String?
+    /// Called after the user picks a model, with the service it runs on.
+    var chosen: (String, AIProvider?) -> Void = { _, _ in }
+
+    private var info: ModelRoleInfo? { ModelRoleInfo.info(role) }
+    private var assignment: RoleAssignment? { model.config.assignment(role) }
+    private var provider: AIProvider? { assignment?.model.flatMap { model.config.provider($0.providerID) } }
+
+    var body: some View {
+        SettingRow(title: title, detail: [detail, destination].compactMap { $0 }.joined(separator: " · ")) {
+            if let info { menu(info) }
+        }
+    }
+
+    /// Where the job's content goes, so choosing a cloud model is never silent.
+    private var destination: String? {
+        if let provider {
+            switch provider.destination {
+            case .cloud: return L("内容发往 %@", provider.name)
+            case .selfHosted: return L("发往你自己的服务 %@", provider.name)
+            case .onDevice: return L("在这台电脑上运行")
+            }
+        }
+        if let info, model.builtinEngine(for: info) != nil { return L("在这台电脑上运行") }
+        return nil
+    }
+
+    private var current: String {
+        if let ref = assignment?.model { return model.config.model(ref)?.displayName ?? ref.modelID }
+        if let info, let engine = model.builtinEngine(for: info) { return engine.title }
+        return L("未选择")
+    }
+
+    private func menu(_ info: ModelRoleInfo) -> some View {
+        let providers = model.config.providers.filter(\.enabled)
+        return Menu {
+            if ModelSettingsModel.quickRoles.contains(role) {
+                Button(L("自动选择")) { model.useAutomaticModel(for: role) }
+            } else if info.engines.isEmpty {
+                Button(L("不使用")) { model.assign(role: role, to: nil) }
+            }
+            ForEach(info.engines) { engine in
+                Button { model.useEngine(role: role, engine) } label: {
+                    check(engine.title, assignment?.model == nil && model.builtinEngine(for: info)?.id == engine.id)
+                }
+            }
+            ForEach(providers) { provider in
+                let options = model.config.models(of: provider.providerID).filter {
+                    RoleModelMatch.reason($0, role: info, provider: provider) == nil && $0.modalities.contains("text")
+                }
+                if !options.isEmpty {
+                    Section(provider.name) {
+                        ForEach(options) { option in
+                            Button {
+                                model.assign(role: role, to: option.ref)
+                                chosen(role, provider)
+                            } label: { check(option.displayName ?? option.modelID, assignment?.model == option.ref) }
+                        }
+                    }
+                }
+            }
+        } label: {
+            MenuCapsuleLabel(title: current)
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        .accessibilityLabel(L("%@使用的模型", title))
+        .accessibilityValue(current)
+    }
+
+    @ViewBuilder private func check(_ title: String, _ selected: Bool) -> some View {
+        if selected { Label(title, systemImage: "checkmark") } else { Text(title) }
+    }
+}
+
+/// The same one-step setup in first run. Settings uses the provider cards on the AI page.
 struct ModelServiceSetup: View {
     let models: ModelSettingsModel
     let isDemo: Bool
@@ -143,7 +289,7 @@ struct ModelServiceSetup: View {
                 .disabled(preset.needsKey && key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
                           !models.keyPresent.contains(models.quickProvider(for: preset).providerID))
             }
-            .padding(.top, Space.s)
+            .padding(.vertical, Space.s)
         }
         .disabled(isDemo || connecting)
         .onChange(of: presetID) { _, _ in key = ""; models.error = nil }
@@ -156,7 +302,7 @@ struct BackgroundEnergyLine: View {
     private let power = BackgroundPower.shared
 
     var body: some View {
-        Text(cost.map { L("今天花费 %@ · 后台计算 %@ 分钟", $0, minutes) }
+        Text(cost.map { L("花费 %@ · 后台计算 %@ 分钟", $0, minutes) }
              ?? L("今天后台计算 %@ 分钟，等待 %@ 项", minutes, power.waiting))
             .typography(.secondary).foregroundStyle(.secondary)
             .accessibilityIdentifier("background-energy-line")

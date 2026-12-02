@@ -42,7 +42,7 @@ struct CaptureDetailSettings: View {
                 }
             }.disabled(session.isDemo)
             SettingsGroup(title: L("其他触发")) { triggerRows }.disabled(session.isDemo)
-            FoldRow(title: L("频率与省电")) { frequencyRows }.disabled(session.isDemo)
+            SettingsGroup(title: L("频率与省电")) { frequencyRows }.disabled(session.isDemo)
 
         }
     }

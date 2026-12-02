@@ -124,8 +124,9 @@ Ordinary controls use neutral colors that adapt to light and dark mode. Sources,
 | Several independent switches on the same object | `ToggleChip` (such as an app's screenshot, text, exclude) | A row of checkboxes or switches |
 | Integer stepping | `StepperControl`: value text plus a small stepper | A stepper alone with no visible value |
 | One setting | `SettingRow`: title on the left (add one sentence if there are consequences), control on the right | System grouped `Form`, `LabeledContent` |
-| Settings pages and groups | `SettingsPage` (page title), `SettingsGroup` (muted heading, with an optional action on the right) | System `Section` |
-| Rarely used advanced items | `FoldRow`, expands in place | `DisclosureGroup` |
+| Settings pages and groups | `SettingsPage` (page title and one line on what the page is for), `SettingsGroup` (heading above, rows inside a card with a fine outline, optional action on the right; inside another card only the heading and rows remain) | System `Section` |
+| A page's advanced items | `AdvancedSection`: one "› Advanced" line at the bottom of the page that names what is inside while folded and opens the page's own groups | A separate Advanced page |
+| A rarely used item inside a card | `FoldRow`, expands in place | `DisclosureGroup` |
 | Text input | `QuietField` with a title above and a fine edge | A field styled by the page |
 | In-page search | `SearchField` with the shared field focus outline | A search field styled by the page |
 | Long text, prompts | `PromptEditor`, inside an `InlinePanel` | Editing in a dialog |
@@ -234,7 +235,7 @@ The input is the main area in the expanded panel. The header shows recording sta
 
 ## 13. List-plus-detail pages
 
-The Settings sidebar lists Recording, AI, Privacy & Access, and Data, followed by Advanced, Diagnostics, and About. The selected page appears on the right. Recording lists each source with its status and action in a single row. Manage expands the controls below that row. Advanced holds detailed controls. Diagnostics holds health, usage, and processing records. The guide has three steps: what to record, connect a model, and let Candid get to know you. Standard is selected by default, users request each permission separately, and recording starts when they choose Start Recording.
+The Settings sidebar lists General, Recording, Connections, AI, Privacy & Access, and Data, followed by Diagnostics and About; there is no separate Advanced page. The selected page appears on the right: a line under the title says what the page controls, each group of settings is an outlined card, and an Advanced fold at the bottom holds that page's detailed controls (General: system integration; Recording: capture details, windows and sessions; Connections: mail rules; AI: network, prompts and fallbacks, organizing details, voice library, skills). Sources show their status and action in a single row; Manage expands the controls below that row. The AI page is the only place for model settings: service cards grouped as on this Mac and online, and task rows that pick a model from a menu in place. Diagnostics holds health, usage, and processing records. Old routes (such as `models`, `appearance`, `mail-rules`) land on the page that now holds them, unfolded. The guide has three steps: what to record, connect a model, and let Candid get to know you. Standard is selected by default, users request each permission separately, and recording starts when they choose Start Recording.
 
 Data settings preview and confirm deletion of desktop records and their descendants before the selected date. Startup no longer sends an automatic desktop retention command.
 
@@ -250,7 +251,7 @@ Recording uses the same timeline-sync switch for Calendar and Reminders as the g
 |---|---|
 | `Tokens.swift` | `TypeScale`, `Space`, `Radius`, `ControlHeight`, `Surface`, `Palette` — sections 4, 5, 6 |
 | `VisualStyle.swift` | The three styles, saved appearance choices, the environment value, `WindowBackdrop`, `BehindWindowBlur` — section 3 |
-| `Surfaces.swift` | Panel and floating surfaces, `fadesUnderChrome`, `InlinePanel` and the settings page components (`SettingsPage`, `SettingsGroup`, `SettingRow`, `FoldRow`, `SectionHeader`) — sections 3, 6, 7 |
+| `Surfaces.swift` | Panel and floating surfaces, `fadesUnderChrome`, `InlinePanel` and the settings page components (`SettingsPage`, `SettingsGroup`, `settingsCard`, `AdvancedSection`, `SettingRow`, `FoldRow`, `SectionHeader`) — sections 3, 6, 7 |
 | `Controls.swift` | The button, menu, choice, field and stepper components in the table of section 7 (`PrimaryButton` through `IconChipButton`, except `SwitchRow`) |
 | `Indicators.swift` | Labels, status dots, hints and confirmation bars, source and usage indicators — sections 7, 8 |
 | `FieldSurface.swift` | Fine edges and focus outlines for fields and editors. See [Surfaces](#surfaces). |

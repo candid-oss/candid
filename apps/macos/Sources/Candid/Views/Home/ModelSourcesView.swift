@@ -3,48 +3,148 @@ import CandidLocalization
 import CandidShared
 import SwiftUI
 
-struct ModelSourcesView: View {
+/// Model services as cards in two groups, on this machine and online: the ones you use with their state, and the common ones
+/// you have not connected yet. Everything is set up in place under its row.
+struct ProviderCards: View {
     let model: ModelSettingsModel
-    @Binding var addingSource: Bool
-    /// providerID being edited, or "new"; one panel open at a time, unfolded in place.
+    var isDemo = false
+    var probesOnAppear = true
+    /// providerID, "preset:<id>" or "new"; one panel open at a time.
     @ViewState private var editing: String?
-    @ViewState private var newDraft = ProviderPreset.all[0].makeProvider()
+    @ViewState private var key = ""
+    @ViewState private var connecting: String?
+    @ViewState private var problems: [String: String] = [:]
+    @ViewState private var newDraft = ProviderPreset.all.first { $0.id == "custom" }!.makeProvider()
+
+    private static let localPresets = ["lmstudio", "ollama", "vllm"]
+    private static let onlinePresets = ["siliconflow", "openrouter", "openai", "anthropic"]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.s) {
-            HStack {
-                Text(L("服务商与本机模型")).typography(.headline)
-                Spacer()
-                ChipButton(title: L("添加来源"), systemImage: "plus", emphasized: true) {
-                    addingSource = true
+        VStack(alignment: .leading, spacing: Space.l) {
+            group(L("本机"), local: true)
+            group(L("在线"), local: false)
+        }
+        .disabled(isDemo)
+        .animation(Motion.snappy, value: editing)
+        .task(id: TimelineService.shared.channel?.socketPath) {
+            // Only services on this machine or your own servers are checked on their own; online ones are checked
+            // when you test them, so opening the page never calls a third party.
+            guard probesOnAppear else { return }
+            for provider in model.config.providers where provider.enabled && provider.destination != .cloud && provider.api.isImplemented {
+                await model.check(provider)
+            }
+        }
+    }
+
+    private func preset(_ id: String) -> ProviderPreset? { ProviderPreset.all.first { $0.id == id } }
+
+    private func connected(_ preset: ProviderPreset) -> Bool {
+        model.config.providers.contains {
+            (AIRuntime.sameEndpoint($0.baseURL, preset.baseURL) && $0.api == preset.api) || $0.name == preset.name
+        }
+    }
+
+    private func group(_ title: String, local: Bool) -> some View {
+        let providers = model.config.providers.filter { ($0.destination != .cloud) == local }
+        let presets = (local ? Self.localPresets : Self.onlinePresets).compactMap(preset).filter { !connected($0) }
+        return SettingsGroup(title: title) {
+            if !local && editing == "new" {
+                InlinePanel {
+                    ProviderForm(model: model, initial: newDraft, isNew: true, showsPresets: false) { editing = nil }
                 }
+                .id(newDraft.providerID)
+                .padding(.vertical, Space.s)
             }
-            if model.config.providers.isEmpty && editing != "new" {
-                Text(L("还没有模型来源")).typography(.secondary).foregroundStyle(.secondary)
-                    .padding(.vertical, Space.row)
-            }
-            if editing == "new" {
-                InlinePanel { ProviderForm(model: model, initial: newDraft, isNew: true) { editing = nil } }
-                    .id(newDraft.providerID)
-            }
-            ForEach(model.config.providers) { provider in
-                if provider.providerID != model.config.providers.first?.providerID { HairlineDivider() }
+            ForEach(Array(providers.enumerated()), id: \.element.providerID) { index, provider in
+                if index > 0 { HairlineDivider() }
                 ProviderRow(model: model, provider: provider, open: editing == provider.providerID) {
                     editing = editing == provider.providerID ? nil : provider.providerID
                 }
                 if editing == provider.providerID {
                     InlinePanel { ProviderForm(model: model, initial: provider, isNew: false) { editing = nil } }
                         .id(provider.providerID)
+                        .padding(.bottom, Space.s)
+                }
+            }
+            ForEach(Array(presets.enumerated()), id: \.element.id) { index, preset in
+                if index > 0 || !providers.isEmpty { HairlineDivider() }
+                presetRow(preset)
+            }
+        } accessory: {
+            if !local {
+                QuietButton(title: L("＋ 其他服务")) {
+                    newDraft = ProviderPreset.all.first { $0.id == "custom" }!.makeProvider()
+                    editing = editing == "new" ? nil : "new"
                 }
             }
         }
-        .onChange(of: addingSource, initial: true) { _, add in
-            if add {
-                newDraft = ProviderPreset.all[0].makeProvider()
-                editing = "new"
-                addingSource = false
+    }
+
+    private func presetRow(_ preset: ProviderPreset) -> some View {
+        let id = "preset:" + preset.id
+        let open = editing == id
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: Space.s) {
+                ProviderDot(color: .secondary, hollow: true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(preset.name).typography(.body, .medium)
+                    Text(preset.hint).typography(.secondary).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer(minLength: Space.s)
+                if connecting == preset.id { ProgressView().controlSize(.small) }
+                QuietButton(title: open ? L("收起") : L("连接"), emphasized: !open) {
+                    problems[preset.id] = nil
+                    if preset.needsKey { key = ""; editing = open ? nil : id } else { connect(preset) }
+                }
+                .disabled(connecting != nil)
+                .accessibilityLabel(L("连接 %@", preset.name))
+            }
+            .padding(.vertical, Space.row)
+            .frame(minHeight: ControlHeight.row + Space.xs)
+            if open {
+                InlinePanel {
+                    HStack(alignment: .bottom, spacing: Space.s) {
+                        QuietField(title: L("API 密钥"), text: $key, placeholder: L("仅保存在钥匙串"), secure: true)
+                        PrimaryButton(title: connecting == preset.id ? L("连接中…") : L("连接"), isDefault: true) { connect(preset) }
+                            .disabled(key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || connecting != nil)
+                    }
+                }
+                .padding(.bottom, Space.s)
+            }
+            if let problem = problems[preset.id] {
+                InlineMessage(kind: .error, text: problem).padding(.bottom, Space.s)
             }
         }
+    }
+
+    private func connect(_ preset: ProviderPreset) {
+        connecting = preset.id
+        let typed = key
+        Task {
+            let saved = await model.connect(preset, key: typed)
+            if saved {
+                key = ""
+                editing = nil
+                problems[preset.id] = nil
+            } else {
+                problems[preset.id] = model.error ?? L("连不上这个服务")
+                model.error = nil
+            }
+            connecting = nil
+        }
+    }
+}
+
+/// The state of a service at a glance: filled when it answers, hollow when it is not set up.
+struct ProviderDot: View {
+    let color: Color
+    var hollow = false
+    var body: some View {
+        Circle()
+            .strokeBorder(color.opacity(hollow ? 0.6 : 0), lineWidth: Surface.cardEdgeWidth)
+            .background(Circle().fill(hollow ? Color.clear : color))
+            .frame(width: Space.xs, height: Space.xs)
+            .accessibilityHidden(true)
     }
 }
 
@@ -71,37 +171,69 @@ private struct ProviderRow: View {
         guard let url = URL(string: provider.baseURL), let host = url.host(percentEncoded: false) else { return provider.baseURL }
         return host + (url.port.map { ":\($0)" } ?? "")
     }
+    private var missingKey: Bool { provider.destination == .cloud && !model.keyPresent.contains(provider.providerID) }
+    /// The jobs this service currently does, which is what you want to know before touching it.
+    private var uses: String? {
+        let names: [(String, String)] = [("vision", L("读截图")), ("summary", L("整理")), ("agent_chat", L("对话")),
+                                         ("asr", L("转写")), ("diarization", L("说话人"))]
+        let used = names.filter { model.config.assignment($0.0)?.model?.providerID == provider.providerID }.map(\.1)
+        return used.isEmpty ? nil : L("用于%@", used.joined(separator: L("、")))
+    }
 
     var body: some View {
         HStack(spacing: Space.s) {
-            SourceBadge(title: provider.name, destination: provider.destination)
-            VStack(alignment: .leading, spacing: Space.xxs) {
-                HStack(spacing: Space.xs) {
-                    Text(provider.name).typography(.headline).lineLimit(1)
-                    DestinationTag(destination: provider.destination)
+            Button(action: toggle) {
+                HStack(spacing: Space.s) {
+                    ProviderDot(color: dotColor)
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: Space.xs) {
+                            Text(provider.name).typography(.body, .medium).lineLimit(1)
+                            if provider.destination == .selfHosted { DestinationTag(destination: provider.destination) }
+                        }
+                        Text([host, L("%@ 个模型", count), uses].compactMap { $0 }.joined(separator: " · "))
+                            .typography(.secondary).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    Spacer(minLength: Space.xs)
+                    status
+                    Image(systemName: "chevron.down").typography(.caption, .bold).foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(open ? 180 : 0)).accessibilityHidden(true)
                 }
-                Text(host + " · " + L("%@ 个模型", count))
-                    .typography(.caption).foregroundStyle(.secondary).lineLimit(1)
+                .contentShape(Rectangle())
             }
-            Spacer(minLength: Space.xs)
-            status
-            IconChipButton(title: L("测试 ") + provider.name, symbol: "arrow.clockwise") { model.test(provider) }.disabled(state == .testing)
-            IconChipButton(title: L("编辑 ") + provider.name, symbol: open ? "chevron.up" : "pencil", action: toggle)
-            Toggle(L("启用来源"), isOn: Binding(get: { provider.enabled }, set: { model.setEnabled(provider, $0) }))
+            .buttonStyle(.plain)
+            .accessibilityLabel(L("设置 %@", provider.name))
+            .accessibilityValue(open ? L("已展开") : L("已收起"))
+            Toggle(L("启用 %@", provider.name), isOn: Binding(get: { provider.enabled }, set: { model.setEnabled(provider, $0) }))
                 .labelsHidden().toggleStyle(.switch).controlSize(.small)
         }
         .padding(.vertical, Space.row)
+        .frame(minHeight: ControlHeight.row + Space.xs)
+    }
+
+    private var dotColor: Color {
+        guard provider.enabled else { return .secondary }
+        if missingKey { return Palette.warning }
+        switch state {
+        case .ok: return Palette.success
+        case .failed: return Palette.danger
+        case .idle, .testing: return provider.destination == .cloud ? Palette.success : .secondary
+        }
     }
 
     @ViewBuilder private var status: some View {
         if !provider.enabled {
             Text(L("已停用")).typography(.secondary).foregroundStyle(.secondary)
+        } else if missingKey {
+            Text(L("缺少密钥")).typography(.secondary).foregroundStyle(Palette.warning)
+        } else if !provider.api.isImplemented {
+            // Services Candid starts itself (the voice service) only run while there is work for them.
+            Text(L("需要时启动")).typography(.secondary).foregroundStyle(.secondary)
         } else {
             switch state {
-            case .idle: Text(L("尚未测试")).typography(.secondary).foregroundStyle(.secondary)
+            case .idle: Text(provider.destination == .cloud ? L("已保存密钥") : L("未检测")).typography(.secondary).foregroundStyle(.secondary)
             case .testing: ProgressView().controlSize(.small)
-            case .ok(let ms, _): Text(L("在线 · %@ ms", ms)).typography(.secondary, digits: true).foregroundStyle(.secondary)
-            case .failed(let message): Text(message).typography(.secondary).foregroundStyle(Palette.danger).lineLimit(1).help(message)
+            case .ok(let ms, _): Text(L("已连接 · %@ ms", ms)).typography(.secondary, digits: true).foregroundStyle(.secondary)
+            case .failed(let message): Text(L("连不上")).typography(.secondary).foregroundStyle(Palette.danger).help(message)
             }
         }
     }
@@ -111,6 +243,7 @@ private struct ProviderRow: View {
 private struct ProviderForm: View {
     let model: ModelSettingsModel
     let isNew: Bool
+    var showsPresets = true
     let close: () -> Void
     @ViewState private var provider: AIProvider
     @ViewState private var key = ""
@@ -120,8 +253,8 @@ private struct ProviderForm: View {
     @ViewState private var selectedModels: Set<String> = []
     @ViewState private var assignSuggested = false
 
-    init(model: ModelSettingsModel, initial: AIProvider, isNew: Bool, close: @escaping () -> Void) {
-        self.model = model; self.isNew = isNew; self.close = close
+    init(model: ModelSettingsModel, initial: AIProvider, isNew: Bool, showsPresets: Bool = true, close: @escaping () -> Void) {
+        self.model = model; self.isNew = isNew; self.showsPresets = showsPresets; self.close = close
         _provider = ViewState(initialValue: initial)
     }
 
@@ -136,6 +269,8 @@ private struct ProviderForm: View {
         VStack(alignment: .leading, spacing: 16) {
             if isNew {
                 Text(L("添加模型来源")).typography(.section)
+            }
+            if isNew && showsPresets {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 168), spacing: 8)], alignment: .leading, spacing: 8) {
                     ForEach(ProviderPreset.all) { p in PresetTile(preset: p, selected: p.id == preset) { applyPreset(p) } }
                 }

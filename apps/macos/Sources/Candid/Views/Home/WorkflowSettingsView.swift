@@ -178,7 +178,7 @@ struct WorkflowSettingsView: View {
     private func supportsWildcard(_ id: String) -> Bool { (Self.screen + Self.organization).contains(id) }
 
     private func sourceOptions(_ id: String) -> [(String, String)] {
-        if supportsWildcard(id) { return model.sourceCatalog.filter(\.readable).map { ($0.id, $0.display_name) } }
+        if supportsWildcard(id) { return model.sourceCatalog.filter(\.readable).map { ($0.id, $0.title) } }
         return AIDataPermissionsView.mediaSources
     }
 

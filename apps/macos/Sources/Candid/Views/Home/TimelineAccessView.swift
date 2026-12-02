@@ -38,6 +38,7 @@ struct TimelineAccessView: View {
             }
             SettingsGroup(title: L("一键接入")) {
                 ForEach(ExternalAgentSetup.AgentTarget.allCases) { target in
+                    if target != ExternalAgentSetup.AgentTarget.allCases.first { HairlineDivider() }
                     SettingRow(title: target.name, detail: setupStatus(target)) {
                         QuietButton(title: L("一键写入"), emphasized: true) {
                             connectingAgent = true
@@ -50,7 +51,6 @@ struct TimelineAccessView: View {
                         .disabled(connectingAgent || TimelineService.isolated(isDemo: isDemo) || service.endpoint == nil)
                         .accessibilityLabel(L("接入 %@", target.name))
                     }
-                    HairlineDivider()
                 }
             }
             SettingsGroup(title: L("已授权")) {
@@ -58,8 +58,8 @@ struct TimelineAccessView: View {
                     Text(L("还没有授权任何 AI 工具。")).typography(.secondary).foregroundStyle(.secondary).padding(.vertical, Space.row)
                 }
                 ForEach(active) { client in
+                    if client.id != active.first?.id { HairlineDivider() }
                     ClientRow(client: client) { Task { await service.revoke(client.client_id) } }
-                    HairlineDivider()
                 }
                 if let setup { SetupPanel(setup: setup) { self.setup = nil }.padding(.top, Space.s) }
                 if adding { addPanel.padding(.top, Space.s) }

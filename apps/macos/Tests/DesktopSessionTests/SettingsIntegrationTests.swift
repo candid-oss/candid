@@ -51,7 +51,7 @@ import Testing
         let channel = try #require(try await TestCore.ready(root).channel)
         let budget = ModelBudgetModel()
         await budget.refresh(on: channel)
-        #expect(budget.error == nil && budget.limit == 1)
+        #expect(budget.error == nil && budget.loaded && budget.limit == nil)
         await budget.save(0, on: channel)
         #expect(budget.error == nil && budget.limit == 0)
         let reopened = ModelBudgetModel()
@@ -60,29 +60,12 @@ import Testing
         await reopened.save(0.123456, on: channel)
         await budget.refresh(on: channel)
         #expect(budget.limit == 0.123456)
+        await budget.save(nil, on: channel)
+        #expect(budget.error == nil && budget.limit == nil)
 
         let ledger = try await PipelineLedger.load("today", on: channel)
         #expect(ledger.steps.map(\.step) == Array(1...12))
         #expect(ledger.cleaned == 0)
-    }
-
-    @Test func manualPricingRetainsCacheRatesAndVisualContextAfterProbe() throws {
-        let provider = AIProvider(providerID: "sample-cloud", name: "SYNTHETIC", api: .openaiChat,
-                                  baseURL: "https://example.invalid/v1", destination: .cloud)
-        let initial = AIModel(providerID: provider.providerID, modelID: "sample/vision", modalities: ["text", "image"],
-                              cost: ModelCost(perMtok: .init(input: 1, output: 2, cacheRead: 3), source: .catalog))
-        var config = ProviderConfig(providers: [provider], models: [initial])
-        try config.setAssignment(RoleAssignment(role: "vision", model: initial.ref))
-        let runtime = AIRuntime(store: InMemoryProviderConfigStore(config), secrets: InMemorySecretStore(), sink: InMemoryUsageSink())
-        let settings = ModelSettingsModel(runtime: runtime)
-        #expect(settings.hasIncompleteRemoteAssignments)
-        #expect(settings.savePricing(for: initial.ref, input: 0.0000003, output: 2.5, contextWindow: 32768))
-        #expect(!settings.hasIncompleteRemoteAssignments)
-        var reprobed = settings.config
-        reprobed.merge(probed: [initial], for: provider.providerID)
-        #expect(reprobed.model(initial.ref)?.cost?.perMtok == .init(input: 0.0000003, output: 2.5, cacheRead: 3))
-        #expect(reprobed.model(initial.ref)?.contextWindow == 32768)
-        #expect(reprobed.assignment("vision")?.model == initial.ref)
     }
 
     private func syntheticRoot() -> URL {

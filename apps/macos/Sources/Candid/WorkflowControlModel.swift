@@ -190,6 +190,23 @@ import Observation
         } catch { self.error = error.localizedDescription }
     }
 
+    /// Picking a model on another machine for a job lets the features that use that job's model send to it.
+    func allowRemote(forRole role: String) async {
+        if features.isEmpty { await refresh(includeActivity: false) }
+        guard !saving, let channel = channel() else { return }
+        let ids = features.filter { $0.role == role }.map(\.id)
+        var next = featureSettings
+        for id in ids where next.items[id]?.allow_remote == false { next.items[id]?.allow_remote = true }
+        guard ids.contains(where: { featureSettings.items[$0]?.allow_remote == false }) else { return }
+        saving = true; defer { saving = false }
+        do {
+            let config = try JSONSerialization.jsonObject(with: JSONEncoder().encode(next))
+            let body = try JSONSerialization.data(withJSONObject: ["action": "features", "config": config])
+            featureSettings = try JSONDecoder().decode(FeatureSettings.self, from: try await channel.send("POST", "/local/workflows", body: body).checked())
+            error = nil
+        } catch { self.error = error.localizedDescription }
+    }
+
     private func savePolicy(_ id: String, _ policy: FeaturePolicy, channel: LocalChannel) async throws {
         var next = featureSettings; next.items[id] = policy
         let config = try JSONSerialization.jsonObject(with: JSONEncoder().encode(next))

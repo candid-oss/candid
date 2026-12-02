@@ -41,7 +41,7 @@ struct AIDataPermissionsView: View {
                 .typography(.secondary).foregroundStyle(.secondary)
             let sources = automation.sources.filter(\.readable)
             ForEach(sources) { source in
-                SwitchRow(title: source.display_name, isOn: Binding(
+                SwitchRow(title: source.title, isOn: Binding(
                     get: { automation.config.remote_sources.contains(source.id) },
                     set: { on in Task { await automation.authorize(source.id, allowed: on) } }
                 ))

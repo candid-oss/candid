@@ -52,7 +52,6 @@ final class BackgroundPower {
     private(set) var reason: String?
     private(set) var todayCPUSeconds: Double = 0
     private(set) var waiting = 0
-    private(set) var waitingForModelQuote = 0
     private(set) var error: String?
 
     @ObservationIgnored private var observation: DesktopRecognitionPowerObservation?
@@ -95,9 +94,6 @@ final class BackgroundPower {
             todayCPUSeconds = days.reduce(0) { $0 + (($1["cpu_seconds"] as? NSNumber)?.doubleValue ?? 0) }
             let queued = summary?["waiting"] as? [String: Any]
             waiting = (queued?["total"] as? NSNumber)?.intValue ?? 0
-            let items = queued?["items"] as? [[String: Any]] ?? []
-            waitingForModelQuote = items.filter { ($0["reason"] as? String) == "waiting_global_budget_cost_unknown" }
-                .reduce(0) { $0 + (($1["count"] as? NSNumber)?.intValue ?? 0) }
             error = nil
         } catch { self.error = error.localizedDescription }
     }

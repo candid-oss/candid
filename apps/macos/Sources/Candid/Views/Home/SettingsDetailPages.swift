@@ -3,109 +3,24 @@ import AIProviders
 import CandidLocalization
 import SwiftUI
 
-struct AdvancedSettingsPage: View {
+/// Settings → 通用: how Candid looks and how you reach it (appearance, language, shortcuts, the floating ball, system
+/// integration).
+struct GeneralSettingsPage: View {
     let session: DesktopSession
     let route: String
-    @ViewState private var workflows = WorkflowControlModel()
-    @ViewState private var models = ModelSettingsModel()
-    @ViewState private var connectors: ConnectorsModel?
-    @ViewState private var addingSource = false
-    @ViewState private var selectedRole: ModelRoleInfo?
-    @ViewState private var opensPrompt = false
+    @AppStorage(FloatingPreferences.ballKey) private var floating = false
 
     var body: some View {
-        SettingsPage(title: L("高级")) {
-            VStack(alignment: .leading, spacing: 0) {
-                if route == "model-pricing" { pricing }
-                FoldRow(title: L("模型"), initiallyOpen: route == "models") {
-                    ModelSourcesView(model: models, addingSource: $addingSource)
-                    NetworkProxyRow()
-                    SettingsGroup(title: L("按任务指定模型")) {
-                        taskModel("vision", L("读截图"))
-                        taskModel("summary", L("整理与认识"))
-                        taskModel("agent_chat", L("对话与写作"))
-                        taskModel("asr", L("转写"))
-                        taskModel("diarization", L("说话人"))
-                    }
-                }
+        SettingsPage(title: L("通用"), note: L("外观、语言和怎么叫出 Candid。")) {
+            SettingsGroup(title: L("外观与语言")) { AppearanceSettings().disabled(session.isDemo) }
+            SettingsGroup(title: L("快捷键")) { shortcutRows.disabled(session.isDemo) }
+            SettingsGroup(title: L("悬浮球")) {
+                SwitchRow(title: L("显示悬浮球"), isOn: $floating).disabled(session.isDemo)
                 HairlineDivider()
-                if route != "model-pricing" { pricing; HairlineDivider() }
-                FoldRow(title: L("整理细节"), initiallyOpen: route == "recognition") {
-                    if let error = workflows.error { InlineMessage(kind: .error, text: error) }
-                    WorkflowSettingsView(model: workflows, models: models, recognition: session.recognition, openRole: showRole)
-                        .task(id: TimelineService.shared.channel?.socketPath) { await workflows.refresh(includeActivity: false) }
-                }
-                HairlineDivider()
-                FoldRow(title: L("采集细节"), initiallyOpen: route == "sampling" || route == "windows") {
-                    CaptureDetailSettings(session: session)
-                    SettingsGroup(title: L("窗口与会话")) { WindowSourceConnections(session: session).disabled(session.isDemo) }
-                    if let connectors { BrowserConnectorPane(model: connectors) }
-                }
-                HairlineDivider()
-                FoldRow(title: L("邮件规则"), initiallyOpen: route == "mail-rules") {
-                    if let connectors {
-                        MailRulesPanel(model: connectors)
-                            .task { await connectors.refresh(); await connectors.loadScope() }
-                    }
-                }
-                HairlineDivider()
-                FoldRow(title: L("语音"), initiallyOpen: route == "people") {
-                    taskModel("asr", L("转写"))
-                    taskModel("diarization", L("说话人"))
-                    VoiceLibraryView()
-                }
-                HairlineDivider()
-                FoldRow(title: L("外观"), initiallyOpen: route == "appearance") { AppearanceSettings().disabled(session.isDemo) }
-                HairlineDivider()
-                FoldRow(title: L("快捷键与系统集成"), initiallyOpen: route == "shortcuts") {
-                    shortcutRows.disabled(session.isDemo)
-                    SystemIntegrationSettings().disabled(session.isDemo)
-                }
-                HairlineDivider()
-                FoldRow(title: L("技能"), initiallyOpen: route == "skills") {
-                    SkillSettingsView(isDemo: session.isDemo, openRole: showRole)
-                }
+                FloatingBallShortcutChoice().disabled(session.isDemo)
             }
-            if let error = models.error { InlineMessage(kind: .error, text: error) }
-        }
-        .task { if connectors == nil { connectors = ConnectorsModel(demo: session.isDemo); await connectors?.refresh() } }
-        .onReceive(NotificationCenter.default.publisher(for: ModelSettingsModel.configChanged)) { _ in models.reload() }
-        .onReceive(NotificationCenter.default.publisher(for: QASnapshot.command)) { note in
-            guard let line = note.object as? String else { return }
-            if line == "modeladd" { addingSource = true }
-            if line.hasPrefix("modelprompt ") { opensPrompt = true; selectedRole = ModelRoleInfo.info(String(line.dropFirst(12))) }
-        }
-        .sheet(item: $selectedRole) { info in // style-exempt: focused editor on top of settings
-            AIWorkspaceSheet(title: info.title) {
-                if let error = models.error { InlineMessage(kind: .error, text: error) }
-                ModelRoleEditor(model: models, info: info, promptOpen: opensPrompt).disabled(session.isDemo)
-            }
-        }
-    }
-
-    private var pricing: some View {
-        FoldRow(title: L("模型报价与上下文"), initiallyOpen: route == "model-pricing") {
-            ModelPricingSettings(models: models, isDemo: session.isDemo, showsDemoEditor: route == "model-pricing")
-        }
-    }
-
-    private func showRole(_ id: String) {
-        opensPrompt = false
-        selectedRole = ModelRoleInfo.info(id)
-    }
-
-    private func taskModel(_ id: String, _ title: String) -> some View {
-        SettingRow(title: title, detail: models.taskModelLabel(id)) {
-            QuietButton(title: L("管理")) {
-                opensPrompt = false
-                if var info = ModelRoleInfo.info(id) {
-                    info.title = title
-                    selectedRole = info
-                }
-            }
-            .accessibilityLabel(L("管理 %@", title))
-            if models.config.assignment(id)?.model != nil || models.config.assignment(id)?.engine != nil {
-                QuietButton(title: L("自动")) { models.useAutomaticModel(for: id) }.disabled(session.isDemo)
+            AdvancedSection(summary: L("登录时打开、快捷指令、链接、专注模式"), initiallyOpen: route == "shortcuts") {
+                SystemIntegrationSettings().disabled(session.isDemo)
             }
         }
     }
@@ -122,6 +37,7 @@ struct AdvancedSettingsPage: View {
                         NotificationCenter.default.post(name: .candidQuickAction, object: action)
                     }
                 }
+                HairlineDivider()
             }
             SettingRow(title: L("截取允许的窗口")) {
                 SecondaryButton(title: L("运行"), action: session.captureNow).disabled(!session.isRecording)
@@ -138,8 +54,8 @@ struct DiagnosticsSettingsPage: View {
     @ViewState private var models = ModelSettingsModel()
 
     var body: some View {
-        SettingsPage(title: L("诊断")) {
-            VStack(alignment: .leading, spacing: 0) {
+        SettingsPage(title: L("诊断"), note: L("出问题时看这里：哪一步卡住、花了多少电和钱、组件是否在线。")) {
+            SettingsGroup(title: "") {
                 FoldRow(title: L("健康检查"), initiallyOpen: route == "health") {
                     HealthSettingsGroup()
                     DesktopSystemView(session: session)
@@ -182,16 +98,13 @@ struct PrivacySettingsPage: View {
     @ViewState private var automation = AutomationModel()
 
     var body: some View {
-        SettingsPage(title: L("隐私与访问")) {
-            TimelineAccessView(isDemo: isDemo, embedded: true)
-            FoldRow(title: L("发给模型服务的内容"), initiallyOpen: route == "permissions") {
-                AIDataPermissionsView(workflows: workflows, automation: automation)
-                    .disabled(isDemo)
-                    .task(id: TimelineService.shared.channel?.socketPath) {
-                        await workflows.refresh(includeActivity: false)
-                        await automation.refresh(includeRuns: false)
-                    }
-            }
+        SettingsPage(title: L("隐私与访问"), note: L("哪些内容可以发给在线模型。外部 AI 工具能读什么，在「连接」里管理。")) {
+            AIDataPermissionsView(workflows: workflows, automation: automation)
+                .disabled(isDemo)
+                .task(id: TimelineService.shared.channel?.socketPath) {
+                    await workflows.refresh(includeActivity: false)
+                    await automation.refresh(includeRuns: false)
+                }
         }
     }
 }

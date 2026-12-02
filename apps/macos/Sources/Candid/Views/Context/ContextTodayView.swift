@@ -103,6 +103,8 @@ struct ContextTodayView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        // Why unorganized time waits (power, manual) comes from the power gate.
+        .task(id: TimelineService.shared.channel?.socketPath) { await BackgroundPower.shared.refresh() }
     }
 
     private var header: some View {
@@ -200,10 +202,25 @@ struct ContextTodayView: View {
         }
     }
 
+    /// Only organized blocks get a row. Time that is recorded but not organized yet has nothing to read, so it is one
+    /// line saying how much there is, why it waits, and what would start it.
     private func activityBlocks(_ page: ContextPage<ContextBlock>) -> some View {
-        VStack(alignment: .leading, spacing: Space.xs) {
-            SectionHeader(title: L("这一天的活动"))
-            ForEach(page.items) { block in blockRow(block) }
+        let organized = page.items.filter { $0.main != nil }
+        let waiting = page.items.filter { $0.main == nil }
+        let power = BackgroundPower.shared
+        return VStack(alignment: .leading, spacing: Space.xs) {
+            if !organized.isEmpty { SectionHeader(title: L("这一天的活动")) }
+            ForEach(organized) { block in blockRow(block) }
+            if !waiting.isEmpty {
+                let text = Self.unorganizedSummary(waiting, alone: organized.isEmpty, reason: power.reason)
+                if ["waiting_power", "waiting_manual"].contains(power.reason ?? "") {
+                    ContextFeedback(text: text, actionTitle: L("改为随时整理")) {
+                        Task { await power.setPace(.anytime) }
+                    }
+                } else {
+                    ContextFeedback(text: text)
+                }
+            }
             if blockCursor != nil || page.nextCursor != nil {
                 HStack {
                     if blockCursor != nil { QuietButton(title: L("回到第一页")) { blockCursor = nil } }
@@ -225,27 +242,17 @@ struct ContextTodayView: View {
             HStack(spacing: Space.xs) {
                 Text(ContextDates.timestamp(block.start), format: .dateTime.hour().minute())
                     .typography(.secondary, digits: true).foregroundStyle(.secondary)
-                if let main = block.main {
-                    Text(main).typography(.body)
-                } else {
-                    // Not organized yet: say what was recorded, not that something is happening.
-                    Text(Self.rawLine(block)).typography(.body).foregroundStyle(.secondary)
-                }
+                Text(block.main ?? "").typography(.body)
             }
         }
     }
 
-    /// "至 00:16 · 屏幕、邮件 · 23 分钟 · 54 条记录" for a block without a reading.
-    static func rawLine(_ block: ContextBlock) -> String {
-        let end = ContextDates.timestamp(block.end).formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits))
-        let minutes = max(1, Int((block.end - block.start) / 60_000))
-        var parts = [L("至 %@", end)]
-        if let sources = block.sources, !sources.isEmpty {
-            parts.append(sources.map(contextSourceTitle).joined(separator: L("、")))
-        }
-        parts.append(TimeInterval(minutes * 60).spokenDuration)
-        if let count = block.refCount, count > 0 { parts.append(L("%@ 条记录", count)) }
-        return parts.joined(separator: " · ")
+    /// 「已记录 6 小时 12 分钟，还没整理成活动：等待接入电源」, or 「另有 40 分钟还没整理」 under organized rows.
+    static func unorganizedSummary(_ blocks: [ContextBlock], alone: Bool, reason: String?) -> String {
+        let minutes = max(1, Int(blocks.reduce(Int64(0)) { $0 + max(0, $1.end - $1.start) } / 60_000))
+        let duration = TimeInterval(minutes * 60).spokenDuration
+        let why = reason.map { L("：%@", BackgroundPower.label($0)) } ?? ""
+        return alone ? L("已记录 %@，还没整理成活动", duration) + why : L("另有 %@还没整理", duration) + why
     }
 
     private func glance(_ day: ContextDaySections) -> some View {

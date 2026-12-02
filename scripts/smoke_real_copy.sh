@@ -190,6 +190,9 @@ shoot --name today --command "page today"
 shoot --name review --command "page review"
 shoot --name about-me --command "page about-me"
 shoot --name settings --command "page settings"
+for page in general capture connections ai privacy data; do
+  shoot --name "settings-$page" --command "size tall" --command "page settings" --command "settings $page"
+done
 shoot --name today-minimum --command "size minimum" --command "page today"
 for f in "$QA"/*.png; do [[ "$(basename "$f")" == _probe.png ]] || mv "$f" "$OUT/"; done
 python3 - "$OUT/shots.json" "$QA" "$OUT" <<'PY'

@@ -14,24 +14,26 @@ struct SettingsHomeView: View {
     private typealias Item = (id: String, title: String, symbol: String)
 
     private var main: [Item] {
-        [("capture", L("记录"), "record.circle"), ("ai", "AI", "sparkles"),
+        [("general", L("通用"), "gearshape"), ("capture", L("记录"), "record.circle"),
+         ("connections", L("连接"), "point.3.connected.trianglepath.dotted"), ("ai", "AI", "sparkles"),
          ("privacy", L("隐私与访问"), "lock.shield"), ("data", L("数据"), "internaldrive")]
     }
 
     private var other: [Item] {
-        [("advanced", L("高级"), "slider.horizontal.3"), ("diagnostics", L("诊断"), "stethoscope"),
-         ("about", L("关于"), "info.circle")]
+        [("diagnostics", L("诊断"), "stethoscope"), ("about", L("关于"), "info.circle")]
     }
 
     private var route: String { qaRoute ?? entryRoute ?? selection }
 
+    /// Old routes and stored tabs keep working: each lands on the page that now holds it, unfolded.
     private var current: String {
         switch route {
-        case "scope", "record", "connections", "screen", "audio", "agents", "mail", "calendar", "projects", "project-preview": "capture"
-        case "ai-functions": "ai"
-        case "access", "permissions": "privacy"
+        case "advanced", "appearance", "shortcuts", "floating": "general"
+        case "scope", "record", "screen", "audio", "sampling", "windows": "capture"
+        case "agents", "mail", "calendar", "projects", "project-preview", "browser", "mail-rules", "access": "connections"
+        case "ai-functions", "models", "recognition", "people", "skills", "model-pricing": "ai"
+        case "permissions": "privacy"
         case "storage": "data"
-        case "appearance", "shortcuts", "models", "recognition", "people", "skills", "sampling", "windows", "mail-rules", "model-pricing": "advanced"
         case "components", "console", "health", "manual", "screen-processing", "runs", "usage", "ledger": "diagnostics"
         default: (main + other).contains { $0.id == route } ? route : "capture"
         }
@@ -103,10 +105,11 @@ struct SettingsHomeView: View {
 
     @ViewBuilder private var detail: some View {
         switch current {
-        case "ai": AIFunctionSettingsView(isDemo: session.isDemo, onOpenPricing: { qaRoute = nil; entryRoute = nil; selection = "model-pricing" })
+        case "general": GeneralSettingsPage(session: session, route: route)
+        case "connections": ConnectionsSettingsPage(session: session, route: route)
+        case "ai": AIFunctionSettingsView(isDemo: session.isDemo, route: route, recognition: session.recognition)
         case "privacy": PrivacySettingsPage(isDemo: session.isDemo, route: route)
         case "data": StorageSettings(session: session)
-        case "advanced": AdvancedSettingsPage(session: session, route: route)
         case "diagnostics": DiagnosticsSettingsPage(session: session, deviceSettings: deviceSettings, route: route)
         case "about": AboutSettingsView()
         default: RecordSettingsPage(session: session, media: media, route: route)
@@ -133,7 +136,7 @@ struct AppearanceSettings: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.m) {
+        VStack(alignment: .leading, spacing: Space.xs) {
             SettingRow(title: L("明暗")) {
                 CapsuleChoice(options: [("system", L("跟随系统")), ("light", L("浅色")), ("dark", L("深色"))], selection: $appearance)
             }

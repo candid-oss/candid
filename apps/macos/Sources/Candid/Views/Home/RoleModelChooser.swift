@@ -63,8 +63,7 @@ struct RoleModelChooser: View {
                         ForEach(options) { m in
                             let provider = model.config.provider(m.providerID)
                             choice(m.displayName ?? m.modelID,
-                                   detail: [provider?.name ?? "", m.supportsImages == true ? L("看图") : nil, m.supportsTools == true ? L("工具") : nil,
-                                            m.contextWindow.map { L("上下文 %@", $0) }].compactMap { $0 }.joined(separator: " · "),
+                                   detail: [provider?.name ?? "", m.supportsImages == true ? L("看图") : nil, m.supportsTools == true ? L("工具") : nil].compactMap { $0 }.joined(separator: " · "),
                                    selected: model.config.assignment(info.id)?.model == m.ref,
                                    reason: RoleModelMatch.reason(m, role: info, provider: provider)) {
                                 model.assign(role: info.id, to: m.ref); close()

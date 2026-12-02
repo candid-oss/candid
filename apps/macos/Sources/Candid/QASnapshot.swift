@@ -66,6 +66,11 @@ import Foundation
             window.setContentSize(window.contentMinSize)
             return true
         }
+        // A tall window so a long settings page fits in one shot; the content is whatever the page shows.
+        if line == "size tall", let window = mainWindow {
+            window.setContentSize(NSSize(width: window.frame.width, height: 2400))
+            return true
+        }
         guard ProcessInfo.processInfo.arguments.contains("--mock"), let window = mainWindow else { return false }
         let key: (characters: String, code: UInt16)
         switch line {

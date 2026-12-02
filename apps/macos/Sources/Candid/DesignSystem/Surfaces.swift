@@ -1,3 +1,4 @@
+import CandidLocalization
 import SwiftUI
 
 // Shared panel, navigation and settings surfaces.
@@ -99,19 +100,27 @@ struct SectionHeader: View {
     }
 }
 
-/// A settings section page: one heading, then groups. Scrolls under the chrome without touching it.
+/// A settings section page: one heading and a line on what the page is for, then groups. Scrolls under the
+/// chrome without touching it.
 struct SettingsPage<Content: View>: View {
     let title: String
     var accessory: AnyView? = nil
+    var note: String? = nil
     @ViewBuilder let content: Content
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.l) {
-                HStack {
-                    Text(title).typography(.title).accessibilityAddTraits(.isHeader)
-                    Spacer()
-                    accessory
+                VStack(alignment: .leading, spacing: Space.xxs) {
+                    HStack {
+                        Text(title).typography(.title).accessibilityAddTraits(.isHeader)
+                        Spacer()
+                        accessory
+                    }
+                    if let note {
+                        Text(note).typography(.secondary).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 content
             }
@@ -122,22 +131,94 @@ struct SettingsPage<Content: View>: View {
     }
 }
 
-/// A named group of settings rows. Rows inside are separated by `HairlineDivider`; groups by space.
+private struct SettingsCardNested: EnvironmentKey { static let defaultValue = false }
+
+extension EnvironmentValues {
+    /// True inside a settings card, so a group nested in it stays a plain list instead of a card in a card.
+    var settingsCardNested: Bool {
+        get { self[SettingsCardNested.self] }
+        set { self[SettingsCardNested.self] = newValue }
+    }
+}
+
+extension View {
+    /// The outlined frame that holds a group of settings rows.
+    func settingsCard() -> some View {
+        background(Surface.cardFill, in: RoundedRectangle(cornerRadius: Radius.large, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Radius.large, style: .continuous)
+                .strokeBorder(Surface.cardEdge, lineWidth: Surface.cardEdgeWidth).allowsHitTesting(false))
+    }
+}
+
+/// A named group of settings rows: a small label above an outlined card. Rows inside are separated by
+/// `HairlineDivider`; groups by space. Nested in another card it is the label and the rows only.
 struct SettingsGroup<Content: View, Accessory: View>: View {
     let title: String
     @ViewBuilder let content: Content
     @ViewBuilder var accessory: Accessory
+    @Environment(\.settingsCardNested) private var nested
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(title).typography(.secondary, .semibold).foregroundStyle(.secondary)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer()
-                accessory
+        VStack(alignment: .leading, spacing: nested ? 0 : Space.xs) {
+            if !title.isEmpty || !(accessory is EmptyView) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(title).typography(.secondary, .semibold).foregroundStyle(.secondary)
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    accessory
+                }
+                .padding(.bottom, nested ? Space.xxs : 0)
+                .padding(.horizontal, nested ? 0 : Space.xxs)
             }
-            .padding(.bottom, Space.xxs)
-            content
+            if nested {
+                content
+            } else {
+                VStack(alignment: .leading, spacing: 0) { content }
+                    .padding(.horizontal, Space.m).padding(.vertical, Space.xs)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .settingsCard()
+                    .environment(\.settingsCardNested, true)
+            }
+        }
+    }
+}
+
+/// The page's own advanced settings, folded at the bottom of the page. The folded line names what is inside,
+/// so nothing has to be hunted for on another page.
+struct AdvancedSection<Content: View>: View {
+    var title = L("高级")
+    /// What is inside while folded (「网络、提示词、技能」).
+    var summary: String?
+    @ViewBuilder let content: Content
+    @ViewState private var open: Bool
+
+    init(title: String = L("高级"), summary: String? = nil, initiallyOpen: Bool = false, @ViewBuilder content: () -> Content) {
+        self.title = title; self.summary = summary; self.content = content()
+        _open = ViewState(initialValue: initiallyOpen)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.l) {
+            Button { withAnimation(Motion.spring) { open.toggle() } } label: {
+                HStack(spacing: Space.xs) {
+                    Image(systemName: "chevron.right").typography(.caption, .bold).foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(open ? 90 : 0)).accessibilityHidden(true)
+                    Text(title).typography(.headline)
+                    if let summary, !open {
+                        Text(summary).typography(.secondary).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, Space.xxs)
+                .frame(height: ControlHeight.field)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(open ? L("已展开") : L("已收起"))
+            if open {
+                VStack(alignment: .leading, spacing: Space.l) { content }
+                    .transition(Motion.unfold)
+            }
         }
     }
 }
@@ -203,5 +284,6 @@ struct SettingRow<Control: View>: View {
             control.layoutPriority(1)
         }
         .padding(.vertical, Space.row)
+        .frame(minHeight: ControlHeight.row)
     }
 }
