@@ -30,6 +30,8 @@ const CODES: [(&str, &str); 4] = [
 /// Blocks (jobs) read in one call, and extra blocks that carry the evidence of the current entries.
 const BATCH: usize = 48;
 const CONTEXT_BLOCKS: usize = 24;
+const CARRIED_REFS: usize = 160;
+const PEOPLE: usize = 14;
 const BLOCK_CHARS: usize = 1800;
 
 fn bad(m: &str) -> TimelineError {
@@ -87,12 +89,16 @@ fn render_block(reading: &BlockReading<EvidenceRef>, aliases: &mut Aliases) -> S
     out
 }
 
-const PROMPT: &str = "你在为一个人维护「关于我」：Candid 对这个人的认识。下面是他最近的活动块读数，每条带证据编号 [e12]；还有已有的认识。\n\
+const PROMPT: &str = "你在为一个人维护「关于我」：Candid 对这个人的认识。下面是他最近的活动块读数和往来的人名单，每条带证据编号 [e12]；还有已有的认识。\n\
 请写出或更新下面四条认识，只写证据直接支持的内容：\n\
 A1 他现在的身份与角色：职业、所在组织、职位、在团队里的位置。从证据里的组织名、项目名、职称、课题推断，写具体的名字；除非实在没有更具体的依据，不要用「研究者」「工程师」这类泛称。\n\
 A2 他正在进行的事：工作项目、个人事务、在学的东西，各自进展到哪。\n\
-A3 和他往来的人：逐个写出有名字的人，每人一句：名字、什么关系、经由什么渠道（哪个微信群、会议、邮件）、多频繁，最多 8 个人；只有一个群名或昵称而看不出是谁的，不写。\n\
+A3 和他往来的人：先看【往来的人】名单（名字｜渠道｜消息数｜最近一天，带证据编号），再结合读数，挑 3 到 8 位往来最多或最重要的，每人一句：名字、渠道、关系或事由（读数里说了才写）、多频繁。名单里有的人必须直接用名单上的名字和证据编号；只有群名或昵称而看不出是谁的，不写。\n\
 A4 他答应别人的、别人答应他的，谁在等谁：写成「谁对谁、做什么、什么时候」；他单方面在等一个工具或结果不算别人答应他。\n\
+具体度要求（不达标就是失败）：\n\
+· 每条必须落到具体的名字：人名、项目或课题名、组织名、会议或群的名字、工具名；不允许只写「与多人互动」「涉及研究、合同和事务」「多个项目」这类类别清单。\n\
+· A1 写成「谁，在哪个组织，担任什么角色，在做什么课题」；A2 每个项目一句：项目名、现在做到哪一步、下一步或卡在哪；A3 每人一句：名字、和他是什么关系或在聊什么事、哪个渠道、多频繁；A4 每句：谁对谁、答应了什么、什么时候。\n\
+· 读数里没有具体名字的内容，宁可不写，也不要用泛称顶替。\n\
 规则：\n\
 1. 每句话至少引用一个下面出现过的证据编号，不要编造编号。\n\
 2. 往来只能证明往来发生过，不能推出别人的想法、处境或性格；只出现在屏幕上的内容不等于他做了或说了。\n\
@@ -102,6 +108,95 @@ A4 他答应别人的、别人答应他的，谁在等谁：写成「谁对谁�
 只输出 JSON：{\"entries\":[{\"id\":\"A1\",\"line\":\"…\",\"sentences\":[{\"text\":\"…\",\"refs\":[\"e1\",\"e4\"]}]}]}";
 
 impl TimelineStore {
+    /// An old entry's own evidence may be cited again when the event still exists unchanged, is readable by the
+    /// reader and, for a cloud model, comes from an authorized source.
+    fn memory_carry_ok(
+        &self,
+        r: &EvidenceRef,
+        client: &str,
+        remote: bool,
+        approved: &dyn Fn(&[String]) -> bool,
+    ) -> Result<bool> {
+        if matches!(r.kind.as_str(), "block" | "entry" | "thread" | "observation" | "note" | "message") {
+            return Ok(false);
+        }
+        let Some((source, sensitivity)) = self.db.first(
+            "SELECT source_id,sensitivity FROM events WHERE event_id=?",
+            &[text(&r.id)],
+            |row| (row.text(0), row.text(1)),
+        )?
+        else {
+            return Ok(false);
+        };
+        if sensitivity != "normal" || (remote && !approved(&[source])) {
+            return Ok(false);
+        }
+        if self.fingerprint_stored(&r.id).map_or(true, |f| f != r.revision) {
+            return Ok(false);
+        }
+        self.memory_events_visible(client, &BTreeSet::from([r.id.clone()]))
+    }
+
+    /// Who the user deals with, from the messages of the blocks in this call: one line per person with channel,
+    /// message counts, the last day and two citable messages. Group chats count each sender separately.
+    fn people_section(&self, refs: &BTreeMap<String, EvidenceRef>, aliases: &mut Aliases) -> Result<String> {
+        struct Who {
+            channel: String,
+            theirs: usize,
+            mine: usize,
+            last: i64,
+            sample: Vec<EvidenceRef>,
+        }
+        let ids: Vec<&String> = refs.keys().collect();
+        let mut people: BTreeMap<(String, String), Who> = BTreeMap::new();
+        for chunk in ids.chunks(400) {
+            let marks = vec!["?"; chunk.len()].join(",");
+            let params: Vec<_> = chunk.iter().map(|id| text(id.as_str())).collect();
+            let rows = self.db.query(
+                &format!(
+                    "SELECT m.message_id,m.actor,COALESCE(m.sender,''),m.sent_ms,c.kind,COALESCE(c.app,''),COALESCE(c.title,'')
+                     FROM messages m JOIN conversations c ON c.conversation_id=m.conversation_id
+                     WHERE c.kind IN ('chat','mail','meeting') AND m.message_id IN ({marks})"
+                ),
+                &params,
+                |r| (r.text(0), r.text(1), r.text(2), r.int(3), r.text(4), r.text(5), r.text(6)),
+            )?;
+            for (id, actor, sender, at, kind, app, title) in rows {
+                // Someone's own messages belong to the person they were sent to: the chat's title.
+                let name = if actor == "other" && !sender.is_empty() { sender } else { title };
+                if name.trim().is_empty() {
+                    continue;
+                }
+                let channel = if app.is_empty() { kind } else { app };
+                let who = people.entry((name, channel.clone())).or_insert(Who { channel, theirs: 0, mine: 0, last: 0, sample: Vec::new() });
+                if actor == "self" { who.mine += 1 } else { who.theirs += 1 }
+                who.last = who.last.max(at);
+                if who.sample.len() < 2 {
+                    if let Some(r) = refs.get(&id) {
+                        who.sample.push(r.clone());
+                    }
+                }
+            }
+        }
+        let mut ranked: Vec<_> = people.into_iter().collect();
+        ranked.sort_by_key(|(_, w)| std::cmp::Reverse(w.theirs + w.mine));
+        let mut out = String::new();
+        for ((name, _), w) in ranked.into_iter().take(PEOPLE) {
+            out.push_str(&format!(
+                "- {name}｜{}｜对方 {} 条、你 {} 条｜最近 {}{}\n",
+                w.channel,
+                w.theirs,
+                w.mine,
+                clock_text(w.last),
+                aliases.tag(&w.sample)
+            ));
+        }
+        if out.is_empty() {
+            out.push_str("（这些块里没有聊天或邮件）\n");
+        }
+        Ok(out)
+    }
+
     pub(crate) fn memory_flow_prepare(&self, job: &Value) -> Result<Value> {
         let c = self.model_config()?;
         let a = c["roles"]
@@ -208,19 +303,54 @@ impl TimelineStore {
         let mut content = String::new();
         let reader = if remote { Audience::External } else { Audience::LocalAi };
         content.push_str("【已有的认识】\n");
-        let mut shown = false;
-        let mut existing_text = String::new();
+        // What the new entries may cite: the evidence of the blocks in this call, plus the old entries' own evidence
+        // that is still readable. The old sentences keep their citations when the model repeats them.
+        let mut citable: BTreeSet<EvidenceRef> = BTreeSet::new();
+        let mut message_refs: BTreeMap<String, EvidenceRef> = BTreeMap::new();
+        for b in &input.plan.blocks {
+            if let Some((_, draft, _)) = self.memory_block_input(&b.id, b.revision, &client)? {
+                for m in draft.members {
+                    if m.reference.kind == "message" {
+                        message_refs.insert(m.reference.id.clone(), m.reference.clone());
+                    }
+                    citable.insert(m.reference);
+                }
+            }
+        }
+        let mut old: Vec<(&str, String, Vec<Assertion<EvidenceRef>>)> = Vec::new();
         for (code, _) in CODES {
             let Some(view) = self.memory_read(&ObjectKey::Entry(code.into()), &client, reader)? else { continue };
             if let MemoryRecord::Entry(entry) = &view.value {
-                shown = true;
-                existing_text.push_str(&format!("{code}：{}\n", entry.entry.line.statement));
-                for s in &entry.entry.paragraph {
-                    existing_text.push_str(&format!("- {}{}\n", s.statement, aliases.tag(&s.refs)));
+                old.push((code, entry.entry.line.statement.clone(), entry.entry.paragraph.clone()));
+            }
+        }
+        let mut carried: Vec<EvidenceRef> = Vec::new();
+        for r in old.iter().flat_map(|(_, _, p)| p.iter().flat_map(|a| a.refs.iter())) {
+            if citable.contains(r) || carried.len() >= CARRIED_REFS {
+                continue;
+            }
+            if self.memory_carry_ok(r, &client, remote, &approved)? {
+                citable.insert(r.clone());
+                carried.push(r.clone());
+            }
+        }
+        input.plan.inputs.extend(carried);
+        let shown = !old.is_empty();
+        let mut existing_text = String::new();
+        for (code, line, paragraph) in &old {
+            existing_text.push_str(&format!("{code}：{line}\n"));
+            for s in paragraph {
+                let usable: Vec<EvidenceRef> = s.refs.iter().filter(|r| citable.contains(*r)).cloned().collect();
+                if usable.is_empty() {
+                    existing_text.push_str(&format!("- {}（出处已失效；要保留须在下面的读数里找到新依据）\n", s.statement));
+                } else {
+                    existing_text.push_str(&format!("- {}{}\n", s.statement, aliases.tag(&usable)));
                 }
             }
         }
         content.push_str(if shown { &existing_text } else { "（还没有）\n" });
+        content.push_str("\n【往来的人（来自这些块里的聊天和邮件，按消息数）】\n");
+        content.push_str(&self.people_section(&message_refs, &mut aliases)?);
         content.push_str("\n【活动块读数，按时间】\n");
         for reading in &readings {
             content.push_str(&render_block(reading, &mut aliases));

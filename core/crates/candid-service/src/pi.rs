@@ -184,7 +184,7 @@ fn start(core: &Core, request: &HttpRequest) -> HttpResponse {
         Ok(v) => v,
         Err(_) => return HttpResponse::error(400, "json", "请求无效"),
     };
-    if occupied() || crate::pi_memory::occupied(core) {
+    if occupied() {
         return HttpResponse::error(409,"agent_busy","另一个 AI 任务正在运行。");
     }
     let automation=v["automation_id"].as_str().map(str::to_string);

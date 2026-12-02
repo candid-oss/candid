@@ -21,8 +21,6 @@ cargo build -q --manifest-path "$CORE_DIR/Cargo.toml" -p candid-cli
 # Respect a shared CARGO_TARGET_DIR, or the tests would start a stale core from core/target.
 CORE_TARGET_DIR="${CARGO_TARGET_DIR:-$CORE_DIR/target}"
 export CANDID_CORE_BIN="$CORE_TARGET_DIR/debug/candid"
-cargo build -q --manifest-path "$CORE_DIR/Cargo.toml" -p candid-service --example pi_memory_fixture
-export CANDID_PI_MEMORY_FIXTURE="$CORE_TARGET_DIR/debug/examples/pi_memory_fixture"
 # Tests must never reach the user's running core or library: give them an empty run directory of their own.
 export CANDID_RUN_DIR="$(mktemp -d -t candid-test-run)"
 TEST_LOG="$(mktemp -t candid-swift-tests)"

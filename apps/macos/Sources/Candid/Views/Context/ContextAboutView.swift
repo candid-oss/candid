@@ -191,7 +191,6 @@ private struct ContextEntryRow: View {
                 }
                 Spacer(minLength: 0)
                 if let label = statusLabel { Text(label).typography(.caption).foregroundStyle(.secondary) }
-                Text(contextAudienceTitle(entry.audience)).typography(.caption).foregroundStyle(.secondary)
             }
         }
     }

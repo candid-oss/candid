@@ -198,7 +198,6 @@ impl Service {
         };
         let core = Arc::new(Core {
             store: shared.clone(),
-            pi_memory: Mutex::default(),
             context_calendar: Mutex::default(),
             status: Mutex::new(SyncStatus::default()),
             feed: Default::default(),
@@ -323,7 +322,6 @@ impl Service {
     /// and releases the data root.
     pub fn stop(mut self) {
         self.stop.store(true, Ordering::SeqCst);
-        crate::pi_memory::shutdown(&self.core);
         crate::speech::shutdown();
         self.core.trigger.request();
         self.core.feed.wake().wake();

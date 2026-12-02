@@ -102,6 +102,6 @@ It starts with one click on "Start organizing" from the user (or `candid fresh-s
 
 - **Backfilling the archive** (not implemented): the archive path is recorded; the command and rules to bring it back are not built.
 - **Screenshot volume**: with the new-content check and the per-window rate cap, three days on a real copy dropped from about 4,300 excerpt jobs to about 1,741; one AI chat window is still about 700, read in order, about 3.6 hours, and the estimate shows that time.
-- **Understanding step**: with the core's fixed workflow ([Pi memory runtime](memory-runtime.en.md#fixed-flow)) the first About me appeared about 2 minutes after the start on the three-day copy. It writes A1–A4 only; observations and threads are not written (not implemented).
+- **Understanding step**: with the core's fixed workflow ([Pi memory runtime](memory-runtime.en.md#fixed-flow)) the first About me appeared about 2 minutes after the start on the three-day copy. It writes A1–A4 only; observations and threads are not written (not implemented). Incremental updates are no longer refused: an old entry's evidence carries over; A3 is written from the list of people the user deals with.
 - **Understanding with LM Studio on this Mac** (open): understanding accepts only Ollama on this Mac or HTTPS cloud; with the summary role on a local LM Studio, the understanding step waits forever.
 - **Estimate error** (unverified): the estimate has not been checked against a whole run on a real copy.

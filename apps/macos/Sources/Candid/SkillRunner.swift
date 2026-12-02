@@ -15,7 +15,6 @@ import CandidClient
     private var failure: String?
     private var stopping = false
     private var ticking = false
-    private var memoryStarted = false
     private var finishing = false
     private let skills: () -> [AISkill]
     private let changes: () -> AsyncStream<Int>
@@ -41,7 +40,7 @@ import CandidClient
         await agent.stop()
     }
     func tick() async {
-        guard !ticking, !finishing, !memoryStarted, let channel = channel() else { return }
+        guard !ticking, !finishing, let channel = channel() else { return }
         ticking = true
         defer { ticking = false }
         do {
@@ -82,10 +81,6 @@ import CandidClient
         } catch { active = nil; await agent.stop(); await finish(run, state: "failed", error: AIPageModel.explain(error)) }
     }
     private func receive(_ event: PiEvent) {
-        if case .stopped = event, memoryStarted {
-            memoryStarted = false
-            Task { await tick() }
-        }
         guard !stopping, let run = active else { return }
         switch event {
         case .assistantMessage(let text): if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { result = text }

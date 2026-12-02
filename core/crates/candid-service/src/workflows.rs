@@ -27,15 +27,6 @@ impl Execution {
         let acquired = active.lock().unwrap().insert(key);
         if acquired { Some(Self(key)) } else { None }
     }
-
-    /// A queued App launch can wait briefly for an existing scan to leave its lane.
-    /// The caller holds no store or runtime lock while waiting.
-    pub(crate) fn acquire_within(store: &SharedStore, lane: Lane, deadline: Duration) -> Option<Self> {
-        let key = Self::key(store, lane);
-        let (active, released) = EXECUTIONS.get_or_init(Default::default);
-        let (mut held, _) = released.wait_timeout_while(active.lock().unwrap(), deadline, |active| active.contains(&key)).unwrap();
-        if held.insert(key) { Some(Self(key)) } else { None }
-    }
 }
 impl Drop for Execution {
     fn drop(&mut self) {
