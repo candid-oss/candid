@@ -102,5 +102,6 @@ It starts with one click on "Start organizing" from the user (or `candid fresh-s
 
 - **Backfilling the archive** (not implemented): the archive path is recorded; the command and rules to bring it back are not built.
 - **Screenshot volume**: with the new-content check and the per-window rate cap, three days on a real copy dropped from about 4,300 excerpt jobs to about 1,741; one AI chat window is still about 700, read in order, about 3.6 hours, and the estimate shows that time.
+- **Understanding step too slow** (unresolved): one Pi run per block, 3–8 turns of about 16 s each; on a copy, 41 jobs in 28 minutes and none succeeded, so no first About me; merging six blocks into one run with relaxed ceilings still did not finish. One model call reading many blocks and giving every write at once did 44 blocks in under 2 minutes (quality unverified). Whether a cold start should use a fixed workflow is up to the owner.
 - **Understanding with LM Studio on this Mac** (open): understanding accepts only Ollama on this Mac or HTTPS cloud; with the summary role on a local LM Studio, the understanding step waits forever.
 - **Estimate error** (unverified): the estimate has not been checked against a whole run on a real copy.
