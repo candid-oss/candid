@@ -1,5 +1,6 @@
 import AIProviders
 import AVFoundation
+import CandidClient
 import CandidLocalization
 import Foundation
 import Speech
@@ -11,7 +12,7 @@ import Speech
 
 /// One of the three recognizers, in the order 「自动」 tries them.
 enum VoiceEngineKind: String, CaseIterable, Codable, Sendable {
-    /// Qwen3-ASR in the optional voice service on this Mac (`services/voice`).
+    /// The built-in speech model the core runs (ADR-026), with live words while speaking.
     case local
     /// Any OpenAI-compatible `/v1/audio/transcriptions`, using an existing model source's address and key.
     case cloud
@@ -19,7 +20,7 @@ enum VoiceEngineKind: String, CaseIterable, Codable, Sendable {
     case system
 
     var title: String {
-        switch self { case .local: L("本机 Qwen3-ASR"); case .cloud: L("云端转写"); case .system: L("macOS 系统识别") }
+        switch self { case .local: L("内置语音模型"); case .cloud: L("云端转写"); case .system: L("macOS 系统识别") }
     }
 }
 
@@ -137,31 +138,83 @@ enum VoiceEngines {
             }
         }
         if let reason = skipped.values.first(where: { $0 != L("不可用") }) { throw VoiceInputError.failed(L("语音没识别出来：%@", reason)) }
-        throw VoiceInputError.unavailable(L("没有可用的语音识别：安装本机语音组件、在悬浮球设置里选一个云端来源，或允许 macOS 语音识别"))
+        throw VoiceInputError.unavailable(L("没有可用的语音识别：在 设置 → AI 模型 → 语音 下载一个语音模型、在悬浮球设置里选一个云端来源，或允许 macOS 语音识别"))
     }
 }
 
-// MARK: Local Qwen3-ASR
+// MARK: Built-in speech model (through the core)
 
-/// `services/voice` on 127.0.0.1:8767. Available when its health check says ready.
-final class LocalVoiceEngine: SpeechEngine, @unchecked Sendable {
+/// The built-in speech model, run by the core: the App sends the clip over the local channel and the core picks the
+/// quickest downloaded model. Available once a model is downloaded (Settings → AI 模型 → 语音).
+final class CoreVoiceEngine: LiveSpeechEngine, @unchecked Sendable {
     let kind = VoiceEngineKind.local
-    let base: URL
-    private let session: URLSession
-    init(base: URL = URL(string: "http://127.0.0.1:8767")!, session: URLSession = .shared) { self.base = base; self.session = session }
+    private let channel: @Sendable () async -> LocalChannel?
+    init(channel: @escaping @Sendable () async -> LocalChannel? = { await MainActor.run { TimelineService.shared.channel } }) { self.channel = channel }
 
     func available() async -> Bool {
-        var request = URLRequest(url: base.appendingPathComponent("health"))
-        request.timeoutInterval = 1.5
-        guard let (data, response) = try? await session.data(for: request), (response as? HTTPURLResponse)?.statusCode == 200,
-              let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
-        return body["status"] as? String == "ready"
+        guard let channel = await channel(),
+              let data = try? await channel.send("POST", "/local/speech", body: Data(#"{"action":"status"}"#.utf8), timeout: 2).checked(),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
+        return json["voice_input_model"] is String
     }
 
-    func transcribe(_ clip: VoiceClip) async throws -> String {
-        // The service refuses a `model` other than its own, so none is sent.
-        try await OpenAITranscription.send(clip, url: base.appendingPathComponent("v1/audio/transcriptions"), fields: [:], headers: [:], session: session)
+    func transcribe(_ clip: VoiceClip) async throws -> String { try await send(clip, preview: false) }
+
+    func startLive(onPartial: @escaping @Sendable (String) -> Void) throws -> LiveTranscription {
+        CoreLiveTranscription(engine: self, onPartial: onPartial)
     }
+
+    /// One request; a preview runs while the user is still speaking and is accounted with the final one.
+    func send(_ clip: VoiceClip, preview: Bool) async throws -> String {
+        guard let channel = await channel() else { throw VoiceInputError.unavailable(L("Candid 核心还没准备好")) }
+        let response = try await channel.send("POST", "/local/speech/transcribe" + (preview ? "?preview=1" : ""), body: clip.wav, timeout: 60)
+        if response.status == 409 { throw VoiceInputError.unavailable(L("还没有下载语音模型：在 设置 → AI 模型 → 语音 里下载")) }
+        guard (200..<300).contains(response.status) else { throw VoiceInputError.failed(L("语音模型暂时不可用，请再试一次")) }
+        guard let json = try? JSONSerialization.jsonObject(with: response.body) as? [String: Any], let text = json["text"] as? String else {
+            throw VoiceInputError.failed(L("转写结果无法读取"))
+        }
+        return text
+    }
+}
+
+/// Live words from the built-in model: while the user holds the ball, the clip so far is transcribed about once a
+/// second (never two requests at once); letting go sends the whole clip once more for the final words.
+final class CoreLiveTranscription: LiveTranscription, @unchecked Sendable {
+    static let previewEvery = VoiceClip.sampleRate * 4 / 5
+    private let engine: CoreVoiceEngine
+    private let onPartial: @Sendable (String) -> Void
+    private let lock = NSLock()
+    private var samples: [Float] = []
+    private var previewed = 0
+    private var inFlight = false
+    private var cancelled = false
+
+    init(engine: CoreVoiceEngine, onPartial: @escaping @Sendable (String) -> Void) { self.engine = engine; self.onPartial = onPartial }
+
+    func append(_ buffer: AVAudioPCMBuffer) {
+        guard let channel = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return }
+        let chunk = Array(UnsafeBufferPointer(start: channel, count: Int(buffer.frameLength)))
+        let clip: VoiceClip? = lock.withLock {
+            guard !cancelled else { return nil }
+            samples.append(contentsOf: chunk)
+            guard !inFlight, samples.count - previewed >= Self.previewEvery else { return nil }
+            inFlight = true; previewed = samples.count
+            return VoiceClip(samples: samples)
+        }
+        guard let clip else { return }
+        Task.detached(priority: .userInitiated) { [self] in
+            let text = (try? await engine.send(clip, preview: true))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let show = lock.withLock { inFlight = false; return !cancelled }
+            if show, !text.isEmpty { onPartial(text) }
+        }
+    }
+
+    func finish() async throws -> String {
+        let clip = lock.withLock { VoiceClip(samples: samples) }
+        return try await engine.send(clip, preview: false)
+    }
+
+    func cancel() { lock.withLock { cancelled = true } }
 }
 
 // MARK: Cloud (OpenAI-compatible)
@@ -185,7 +238,7 @@ struct CloudVoiceTarget: Sendable, Equatable {
         return CloudVoiceTarget(url: url, model: model, headers: p.headers, secretRef: p.secretRef, destination: p.destination)
     }
 
-    /// Sources the cloud engine can use: enabled, OpenAI-style, not the local voice service itself.
+    /// Sources the cloud engine can use: enabled and OpenAI-style.
     static func candidates(_ config: ProviderConfig) -> [AIProvider] {
         config.providers.filter { $0.enabled && [.openaiChat, .openaiResponses, .other].contains($0.api) && $0.providerID != "candid-local-voice" }
     }

@@ -1,12 +1,15 @@
-//! Whole-recording speakers in resumable windows, against a synthetic voice service and synthetic audio.
-use candid_service::voiceprints::{next_window, WINDOW_OVERLAP_SECONDS, WINDOW_SECONDS};
+//! The built-in speech engine (ADR-026) against synthetic audio and a fake speech server: downloads from a loopback
+//! stub (checked by SHA-256), recordings waiting for a model, whole recordings in saved windows stitched into one
+//! transcript, and voice input. The fake server is this test binary itself, started by the core through a small
+//! script in the runtime folder exactly as the real `*_server` programs are; no real model runs.
+use candid_service::speech::{next_window, WINDOW_OVERLAP_SECONDS, WINDOW_SECONDS};
 use candid_service::*;
 use candid_store::*;
 use serde_json::{json, Value};
-use std::io::{Read, Write};
+use std::io::{BufRead, Read, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 #[test]
@@ -29,6 +32,172 @@ fn windows_cover_the_recording_with_overlap_and_no_tiny_tail() {
     assert!(windows.iter().all(|(a, b)| b - a <= 12.0 * 60.0));
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// The fake speech server: runs when the core starts `<runtime>/<model>_server`, a script that re-enters this
+// binary with FAKE_SPEECH_SERVER set. It prints the ready line, answers `/v1/audio/transcriptions` and exits when
+// its stdin closes, like the real servers in `--supervised` mode.
+
+#[test]
+fn fake_speech_server() {
+    if std::env::var_os("FAKE_SPEECH_SERVER").is_none() { return; }
+    let args = std::env::var("FAKE_ARGS").unwrap_or_default();
+    let kind = args.split_whitespace().skip_while(|a| *a != "--model-kind").nth(1).unwrap_or("").to_string();
+    let log = PathBuf::from(std::env::var("FAKE_LOG").unwrap());
+    let dense = PathBuf::from(std::env::var("FAKE_DENSE").unwrap());
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    // libtest has already written "test fake_speech_server ... " without a line end.
+    println!();
+    println!("{}", json!({"event":"ready","host":"127.0.0.1","port":listener.local_addr().unwrap().port(),"model_name":format!("fake-{kind}"),"server_pid":std::process::id()}));
+    std::io::stdout().flush().unwrap();
+    std::thread::spawn(|| {
+        // `--supervised`: the end of stdin (or a shutdown command) ends the server.
+        for line in std::io::stdin().lock().lines() {
+            if line.map_or(true, |l| l.contains("shutdown")) { std::process::exit(0); }
+        }
+        std::process::exit(0);
+    });
+    for stream in listener.incoming() {
+        let Ok(mut stream) = stream else { break };
+        let (head, body) = read_request(&mut stream);
+        if !head.starts_with("POST /v1/audio/transcriptions") { respond(&mut stream, 404, json!({})); continue; }
+        let riff = body.windows(4).position(|w| w == b"RIFF").unwrap();
+        let seconds = u32::from_le_bytes(body[riff + 40..riff + 44].try_into().unwrap()) as f64 / 32000.0;
+        let text = String::from_utf8_lossy(&body).to_string();
+        let tokens = text.split("name=\"max_new_tokens\"\r\n\r\n").nth(1).and_then(|s| s.split("\r\n").next()).map(str::to_string);
+        let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&log).unwrap();
+        writeln!(f, "{}", json!({"kind":kind,"seconds":seconds,"max_new_tokens":tokens})).unwrap();
+        if kind.starts_with("moss") && dense.exists() {
+            let _ = std::fs::remove_file(&dense);
+            respond(&mut stream, 400, json!({"detail":"too long"}));
+            continue;
+        }
+        if kind.starts_with("moss") {
+            // Two people taking turns every 20 seconds; window starts are multiples of 40 s in these tests, so the
+            // same person keeps the same local label in every window.
+            let mut segments = vec![];
+            let mut t = 0.0;
+            while t + 9.0 <= seconds {
+                let who = if ((t / 20.0) as i64) % 2 == 0 { "S01" } else { "S02" };
+                segments.push(json!({"start":t+1.0,"end":t+9.0,"speaker":who,"text":format!("[{who}]SYNTHETIC {who} 说话")}));
+                t += 20.0;
+            }
+            respond(&mut stream, 200, json!({"text":"","segments":segments}));
+        } else {
+            respond(&mut stream, 200, json!({"text":"SYNTHETIC 文字"}));
+        }
+    }
+}
+
+fn read_request(stream: &mut std::net::TcpStream) -> (String, Vec<u8>) {
+    let mut b = Vec::new();
+    let mut tmp = [0; 65536];
+    loop {
+        let n = stream.read(&mut tmp).unwrap_or(0);
+        if n == 0 { return (String::from_utf8_lossy(&b).to_string(), vec![]); }
+        b.extend(&tmp[..n]);
+        if let Some(i) = b.windows(4).position(|w| w == b"\r\n\r\n") {
+            let head = String::from_utf8_lossy(&b[..i]).to_string();
+            let len = head.lines().find_map(|l| l.to_lowercase().strip_prefix("content-length:").and_then(|s| s.trim().parse::<usize>().ok())).unwrap_or(0);
+            if b.len() >= i + 4 + len { return (head, b[i + 4..i + 4 + len].to_vec()); }
+        }
+    }
+}
+
+fn respond(stream: &mut std::net::TcpStream, status: u16, v: Value) {
+    let b = v.to_string();
+    let _ = write!(stream, "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{b}", b.len());
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// One speech folder, catalogue and file server for the whole binary (the engine is one per process, as in the app).
+
+struct World {
+    dir: PathBuf,
+    log: PathBuf,
+    dense: PathBuf,
+    /// Requests the file server saw: path.
+    fetched: &'static Mutex<Vec<String>>,
+}
+
+fn sha(bytes: &[u8]) -> String { sha256_hex(bytes) }
+
+fn world() -> &'static World {
+    static WORLD: OnceLock<World> = OnceLock::new();
+    WORLD.get_or_init(|| {
+        let dir = std::env::temp_dir().join(format!("speech-{}", &uuid_v4()[..8]));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (log, dense) = (dir.join("requests.jsonl"), dir.join("dense-once"));
+        // The runtime archive: one script per server, under the same prefix as the real release.
+        let exe = std::env::current_exe().unwrap();
+        let pack = dir.join("pack/Voxt.app/Contents/Resources/omni/bin");
+        std::fs::create_dir_all(&pack).unwrap();
+        let script = format!("#!/bin/sh\nFAKE_SPEECH_SERVER=1 FAKE_ARGS=\"$*\" FAKE_LOG='{}' FAKE_DENSE='{}' exec '{}' --exact fake_speech_server --nocapture --test-threads=1\n",
+            log.display(), dense.display(), exe.display());
+        for name in ["sensevoice_server", "moss_transcribe_diarize_server"] { std::fs::write(pack.join(name), &script).unwrap(); }
+        std::fs::write(pack.join("libmlx.dylib"), b"SYNTHETIC").unwrap();
+        let status = std::process::Command::new("tar").arg("-czf").arg(dir.join("runtime.tar.gz")).arg("-C").arg(dir.join("pack")).arg("Voxt.app").status().unwrap();
+        assert!(status.success());
+        let archive = std::fs::read(dir.join("runtime.tar.gz")).unwrap();
+        let files: Vec<(String, Vec<u8>)> = vec![
+            ("runtime.tar.gz".into(), archive.clone()),
+            ("SYNTHETIC/sense/resolve/r1/model.safetensors".into(), b"SYNTHETIC sensevoice weights".to_vec()),
+            ("SYNTHETIC/sense/resolve/r1/config.json".into(), b"{}".to_vec()),
+            ("SYNTHETIC/moss/resolve/r2/model.safetensors".into(), vec![7u8; 300_000]),
+            // Served with different bytes than the catalogue says: the download must refuse it.
+            ("SYNTHETIC/broken/resolve/r3/model.safetensors".into(), b"THE REAL WEIGHTS".to_vec()),
+        ];
+        let fetched: &'static Mutex<Vec<String>> = Box::leak(Box::default());
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let served = files.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { break };
+                let (head, _) = read_request(&mut stream);
+                let path = head.split_whitespace().nth(1).unwrap_or("/").trim_start_matches('/').to_string();
+                fetched.lock().unwrap().push(path.clone());
+                match served.iter().find(|(p, _)| *p == path) {
+                    Some((_, bytes)) => {
+                        let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", bytes.len());
+                        let _ = stream.write_all(bytes);
+                    }
+                    None => { let _ = write!(stream, "HTTP/1.1 404 X\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"); }
+                }
+            }
+        });
+        let file = |name: &str, bytes: &[u8]| json!({"path":name,"size":bytes.len(),"sha256":sha(bytes)});
+        let catalog = json!({"format":"candid-speech-catalog/1",
+            "runtime":{"version":"SYNTHETIC 1","url":format!("{base}/runtime.tar.gz"),"sha256":sha(&archive),"size":archive.len(),
+                "prefix":"Voxt.app/Contents/Resources/omni/bin/","files":["sensevoice_server","moss_transcribe_diarize_server","libmlx.dylib"],"unpacked_size":1000},
+            "hub":base,
+            "models":[
+                {"id":"sensevoice","name":"SenseVoice","kind":"sensevoice","binary":"sensevoice_server","speakers":false,"chunk_seconds":30,"repo":"SYNTHETIC/sense","revision":"r1",
+                 "files":[file("model.safetensors", b"SYNTHETIC sensevoice weights"), file("config.json", b"{}")]},
+                {"id":"qwen3-asr","name":"Qwen3-ASR","kind":"qwen3_asr","binary":"qwen3_asr_server","speakers":false,"chunk_seconds":60,"repo":"SYNTHETIC/broken","revision":"r3",
+                 "files":[file("model.safetensors", b"the real weights")]},
+                {"id":"moss","name":"MOSS","kind":"moss_transcribe_diarize","binary":"moss_transcribe_diarize_server","speakers":true,"chunk_seconds":600,"repo":"SYNTHETIC/moss","revision":"r2",
+                 "files":[file("model.safetensors", &vec![7u8; 300_000])]}
+            ]});
+        std::fs::write(dir.join("catalog.json"), catalog.to_string()).unwrap();
+        // Set once, before any core starts in this process.
+        unsafe {
+            std::env::set_var("CANDID_SPEECH_CATALOG", dir.join("catalog.json"));
+            std::env::set_var("CANDID_SPEECH_DIR", dir.join("speech"));
+        }
+        World { dir, log, dense, fetched }
+    })
+}
+
+/// The tests here share one engine and one fake server; they take turns.
+fn turn() -> std::sync::MutexGuard<'static, ()> {
+    static TURN: Mutex<()> = Mutex::new(());
+    TURN.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+fn requests() -> Vec<Value> {
+    std::fs::read_to_string(&world().log).unwrap_or_default().lines().filter_map(|l| serde_json::from_str(l).ok()).collect()
+}
+
 fn synthetic_wav(path: &Path, seconds: u32) {
     let frames = seconds * 16000;
     let mut wav = b"RIFF".to_vec();
@@ -47,112 +216,25 @@ fn synthetic_wav(path: &Path, seconds: u32) {
     std::fs::write(path, wav).unwrap();
 }
 
-fn read_request(stream: &mut std::net::TcpStream) -> (String, Vec<u8>) {
-    let mut b = Vec::new();
-    let mut tmp = [0; 65536];
-    loop {
-        let n = stream.read(&mut tmp).unwrap();
-        if n == 0 {
-            return (String::new(), b);
-        }
-        b.extend(&tmp[..n]);
-        if let Some(i) = b.windows(4).position(|w| w == b"\r\n\r\n") {
-            let head = String::from_utf8_lossy(&b[..i]).to_string();
-            let len = head
-                .lines()
-                .find_map(|l| l.to_lowercase().strip_prefix("content-length:").and_then(|s| s.trim().parse::<usize>().ok()))
-                .unwrap_or(0);
-            if b.len() >= i + 4 + len {
-                return (head, b[i + 4..i + 4 + len].to_vec());
-            }
-        }
-    }
-}
-
-fn respond(stream: &mut std::net::TcpStream, status: u16, v: Value) {
-    let b = v.to_string();
-    let _ = write!(stream, "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{b}", b.len());
-}
-
-/// A synthetic voice service that records every request: windows answer with two speakers (or text only in quick
-/// mode), the first window can be refused as too dense, and stitch returns three lines.
-fn voice_service(dense_once: bool) -> (String, Arc<Mutex<Vec<(String, Value)>>>) {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}/v1", listener.local_addr().unwrap());
-    let seen: Arc<Mutex<Vec<(String, Value)>>> = Arc::default();
-    let log = seen.clone();
-    std::thread::spawn(move || {
-        let mut dense_once = dense_once;
-        for stream in listener.incoming() {
-            let Ok(mut stream) = stream else { break };
-            let (head, body) = read_request(&mut stream);
-            let line = head.lines().next().unwrap_or("").to_string();
-            if line.starts_with("GET /v1/voiceprints") {
-                respond(&mut stream, 200, json!({"format":"candid-voiceprints/1","capabilities":["recording_windows","recording_windows_quick"],"people":[]}));
-            } else if line.starts_with("POST /v1/voiceprints/window") {
-                let text = String::from_utf8_lossy(&body).to_string();
-                let meta: Value = text.split("name=\"meta\"\r\n\r\n").nth(1).and_then(|s| s.split("\r\n").next()).and_then(|s| serde_json::from_str(s).ok()).unwrap();
-                let riff = body.windows(4).position(|w| w == b"RIFF").unwrap();
-                let seconds = u32::from_le_bytes(body[riff + 40..riff + 44].try_into().unwrap()) as f64 / 32000.0;
-                log.lock().unwrap().push(("window".into(), json!({"meta":meta,"seconds":seconds})));
-                if dense_once {
-                    dense_once = false;
-                    respond(&mut stream, 422, json!({"detail":"window_too_dense"}));
-                    continue;
-                }
-                if meta["mode"] == "quick" {
-                    respond(&mut stream, 200, json!({"format":"speaker-window/1","mode":"quick","duration":seconds,"cpu_seconds":1.5,
-                        "segments":[{"start":0.0,"end":seconds.min(30.0),"text":"SYNTHETIC 文字","speaker":null}],"speakers":{}}));
-                    continue;
-                }
-                respond(&mut stream, 200, json!({"format":"speaker-window/1","duration":seconds,"cpu_seconds":2.0,
-                    "segments":[{"start":1.0,"end":9.0,"text":"SYNTHETIC 甲","speaker":"S01"},{"start":10.0,"end":14.0,"text":"SYNTHETIC 乙","speaker":"S02"}],
-                    "speakers":{"S01":{"ref":format!("w{}a",meta["index"]),"seconds":8.0},"S02":{"ref":format!("w{}b",meta["index"]),"seconds":4.0}}}));
-            } else if line.starts_with("POST /v1/voiceprints/stitch") {
-                let request: Value = serde_json::from_slice(&body).unwrap();
-                log.lock().unwrap().push(("stitch".into(), request.clone()));
-                if request["mode"] == "quick" {
-                    respond(&mut stream, 200, json!({"format":"recording-speakers/2","mode":"quick","revision":request["revision"],"cpu_seconds":0.5,
-                        "segments":[{"start_seconds":0.0,"end_seconds":30.0,"text":"SYNTHETIC 文字","speaker":null,"label":null,"voice_ref":null,"match":null,"correction_key":null}],
-                        "speakers":[],"speaker_count":0,"unresolved_segments":0,"dropped_segments":0,"voice_refs":[],
-                        "producer":{"model_id":"SYNTHETIC-asr","model_revision":"1","processor_version":"recording-windows/1"}}));
-                    continue;
-                }
-                let line = |a: f64, text: &str, who: &str| json!({"start_seconds":a,"end_seconds":a+8.0,"text":text,"speaker":format!("recording-speaker:{who}"),"label":if who=="A"{"说话人 1"}else{"说话人 2"},"voice_ref":format!("SYNTHETIC-{who}"),"match":null,"correction_key":null});
-                respond(&mut stream, 200, json!({"format":"recording-speakers/2","revision":request["revision"],"cpu_seconds":0.5,
-                    "segments":[line(1.0,"SYNTHETIC 整段甲","A"),line(20.0,"SYNTHETIC 整段乙","B"),line(40.0,"SYNTHETIC 整段甲再说","A")],
-                    "speakers":[],"speaker_count":2,"unresolved_segments":0,"dropped_segments":4,"voice_refs":["SYNTHETIC-A","SYNTHETIC-B"],
-                    "producer":{"model_id":"SYNTHETIC","model_revision":"1","processor_version":"recording-windows/1"}}));
-            } else {
-                log.lock().unwrap().push((line.clone(), Value::Null));
-                respond(&mut stream, 200, json!({"format":"candid-voiceprints/1","people":[],"matches":{},"forgotten":0}));
-            }
-        }
-    });
-    (url, seen)
-}
-
-fn voice_config(url: &str) -> Value {
-    json!({"version":1,"providers":[{"provider_id":"voice","name":"SYNTHETIC","api":"other","base_url":url,"destination":"on_device","enabled":true}],
-        "models":[{"provider_id":"voice","model_id":"SYNTHETIC"}],
-        "roles":[{"role":"asr","model":{"provider_id":"voice","model_id":"SYNTHETIC"}},{"role":"diarization","model":{"provider_id":"voice","model_id":"SYNTHETIC"}}]})
-}
-
 struct Running {
     service: Option<Service>,
     socket: PathBuf,
 }
 
 impl Running {
-    fn start(root: &Path, run: &Path) -> Running {
-        let mut options = ServeOptions::new(root.to_path_buf(), run.to_path_buf()); options.power = Some(true);
+    fn start(root: &Path, _run: &Path) -> Running {
+        // Unix socket paths are short: the run folder sits directly in the temp folder.
+        let run = std::env::temp_dir().join(format!("sp-{}", &uuid_v4()[..8]));
+        let mut options = ServeOptions::new(root.to_path_buf(), run.clone());
+        options.power = Some(true);
         options.socket = Some(run.join("core.sock"));
         Running { service: Some(Service::start(&options, |_| {}).unwrap()), socket: run.join("core.sock") }
     }
-    fn get(&self, path: &str, v: Value) -> Value {
-        let (_, data) = local_request(&self.socket, "POST", path, &serde_json::to_vec(&v).unwrap()).unwrap();
-        serde_json::from_slice(&data).unwrap()
+    fn raw(&self, path: &str, body: &[u8]) -> (u16, Value) {
+        let (status, data) = local_request(&self.socket, "POST", path, body).unwrap();
+        (status, serde_json::from_slice(&data).unwrap_or(Value::Null))
     }
+    fn get(&self, path: &str, v: Value) -> Value { self.raw(path, &serde_json::to_vec(&v).unwrap()).1 }
     fn jobs(&self, kind: &str) -> Vec<Value> {
         self.get("/local/jobs", json!({"action":"list"}))["jobs"].as_array().unwrap().iter().filter(|j| j["kind"] == kind).cloned().collect()
     }
@@ -161,10 +243,20 @@ impl Running {
         loop {
             let state = self.get("/local/jobs", json!({"action":"get","id":id}));
             assert!(state["state"] != "failed" && state["state"] != "cancelled", "{state}");
-            if state["state"] == "done" {
-                return state;
-            }
+            if state["state"] == "done" { return state; }
             assert!(Instant::now() < deadline, "recording job did not finish: {state}");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+    /// Downloads a model through the local channel and waits until it is ready (or failed).
+    fn download(&self, model: &str) -> Value {
+        self.get("/local/speech", json!({"action":"download","model":model}));
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            let status = self.get("/local/speech", json!({"action":"status"}));
+            let m = status["models"].as_array().unwrap().iter().find(|m| m["id"] == model).unwrap().clone();
+            if m["state"] == "ready" || m["state"] == "failed" { return m; }
+            assert!(Instant::now() < deadline, "download did not finish: {m}");
             std::thread::sleep(Duration::from_millis(50));
         }
     }
@@ -172,213 +264,250 @@ impl Running {
 
 impl Drop for Running {
     fn drop(&mut self) {
-        if let Some(s) = self.service.take() {
-            s.stop();
+        if let Some(s) = self.service.take() { s.stop(); }
+    }
+}
+
+fn library(name: &str) -> (PathBuf, TimelineStore) {
+    let dir = world().dir.join(format!("{name}-{}", &uuid_v4()[..8]));
+    std::fs::create_dir_all(&dir).unwrap();
+    let store = TimelineStore::open(&dir.join("root"), name, true, Clock::default()).unwrap();
+    store.power_declare(Some(true)).unwrap();
+    (dir, store)
+}
+
+fn ensure_downloaded(core: &Running, model: &str) {
+    let m = core.download(model);
+    assert_eq!(m["state"], "ready", "{m}");
+}
+
+#[test]
+fn models_download_only_when_asked_and_every_file_is_checked() {
+    let _turn = turn();
+    let w = world();
+    let (dir, store) = library("speech-download");
+    drop(store);
+    let before = w.fetched.lock().unwrap().len();
+    let core = Running::start(&dir.join("root"), &dir.join("run"));
+    // Starting the core fetches nothing.
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(w.fetched.lock().unwrap().len(), before);
+    let status = core.get("/local/speech", json!({"action":"status"}));
+    let names: Vec<_> = status["models"].as_array().unwrap().iter().map(|m| m["id"].as_str().unwrap()).collect();
+    assert_eq!(names, ["sensevoice", "qwen3-asr", "moss"]);
+    assert_eq!(status["settings"]["model"], "moss", "a new library transcribes with speakers once MOSS is there");
+    if status["runtime"]["ready"] == false {
+        // The first download also brings the runtime; its size is part of what the button says.
+        let sense = &status["models"][0];
+        assert!(sense["download_bytes"].as_u64().unwrap() > sense["size_bytes"].as_u64().unwrap());
+    }
+    ensure_downloaded(&core, "sensevoice");
+    let speech = w.dir.join("speech");
+    assert!(speech.join("models/sensevoice/r1/model.safetensors").is_file());
+    assert!(std::fs::read_dir(speech.join("runtime")).unwrap().flatten().any(|d| d.path().join("sensevoice_server").is_file()));
+    // A file that does not match the catalogue is refused and leaves nothing usable behind.
+    let broken = core.download("qwen3-asr");
+    assert_eq!(broken["state"], "failed");
+    assert!(broken["error"].as_str().unwrap().contains("校验"), "{broken}");
+    assert!(!speech.join("models/qwen3-asr/r3/model.safetensors").exists());
+    let status = core.get("/local/speech", json!({"action":"status"}));
+    assert_eq!(status["voice_input_model"], "sensevoice");
+    // Deleting a model removes its files.
+    core.get("/local/speech", json!({"action":"cancel","model":"qwen3-asr"}));
+    ensure_downloaded(&core, "moss");
+    let after = core.get("/local/speech", json!({"action":"delete","model":"moss"}));
+    assert_eq!(after["models"][2]["state"], "not_downloaded");
+    assert!(!speech.join("models/moss").exists());
+    // Each finished download is one ledger entry.
+    let jobs = core.jobs("speech.download");
+    assert!(jobs.len() >= 2 && jobs.iter().all(|j| j["state"] == "done"), "{jobs:?}");
+}
+
+#[test]
+fn a_recording_waits_for_a_speech_model_instead_of_failing_and_runs_once_it_is_downloaded() {
+    let _turn = turn();
+    let (dir, store) = library("speech-waiting");
+    store.workflow_command(&json!({"action":"settings","settings":{"version":1,"automatic":true,"titles":false,"summary":false}})).unwrap();
+    // A model nobody downloaded in this process yet is chosen.
+    store.save_speech_settings(&json!({"use":"builtin","model":"qwen3-asr"})).unwrap();
+    let audio = dir.join("SYNTHETIC-20s.wav");
+    synthetic_wav(&audio, 20);
+    let id = uuid_v4();
+    store.media_command(&json!({"action":"import","id":id,"filename":"SYNTHETIC.wav","source":"import","kind":"audio","path":audio})).unwrap();
+    store.media_command(&json!({"action":"recognize","id":id,"mode":"quick"})).unwrap();
+    drop(store);
+    let core = Running::start(&dir.join("root"), &dir.join("run"));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let item = loop {
+        let item = core.get("/local/media", json!({"action":"item","id":id}));
+        if item["processing"]["reason"] == "waiting_speech_model" { break item; }
+        assert!(Instant::now() < deadline, "the job should wait for the model: {}", item["processing"]);
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    assert_eq!(item["processing"]["state"], "queued");
+    assert_eq!(item["processing"]["action"], "download_speech_model");
+    // Waiting is not a failure and repeats nothing.
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(core.jobs(RECORDING_JOB).iter().all(|j| j["state"] == "queued"), "{:?}", core.jobs(RECORDING_JOB));
+    // Choosing a downloaded model lets it run.
+    ensure_downloaded(&core, "sensevoice");
+    core.get("/local/speech", json!({"action":"select","use":"builtin","model":"sensevoice"}));
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let item = core.get("/local/media", json!({"action":"item","id":id}));
+        if item["processing_status"] == "ready" {
+            assert_eq!(item["segments"][0]["text"], "SYNTHETIC 文字");
+            break;
         }
+        assert!(Instant::now() < deadline, "not transcribed: {}", item["processing"]);
+        std::thread::sleep(Duration::from_millis(50));
     }
 }
 
 #[test]
 fn a_long_recording_is_processed_in_saved_windows_and_shown_as_one_transcript() {
-    let dir = std::env::temp_dir().join(format!("rw-{}", &uuid_v4()[..8]));
-    std::fs::create_dir_all(&dir).unwrap();
+    let _turn = turn();
+    let w = world();
+    let (dir, store) = library("speech-long");
     let audio = dir.join("SYNTHETIC-13min.wav");
     synthetic_wav(&audio, 13 * 60);
-    let (url, seen) = voice_service(true);
-
-    let root = dir.join("root");
-    let store = TimelineStore::open(&root, "recording-windows", true, Clock::default()).unwrap();
-    store.power_declare(Some(true)).unwrap();
-    store.model_command(&json!({"action":"save","config":voice_config(&url)})).unwrap();
     store.workflow_command(&json!({"action":"settings","settings":{"version":1,"automatic":false,"titles":false,"summary":false}})).unwrap();
+    store.save_speech_settings(&json!({"use":"builtin","model":"moss"})).unwrap();
     let id = uuid_v4();
     store.media_command(&json!({"action":"import","id":id,"filename":"SYNTHETIC.wav","source":"import","kind":"audio","path":audio})).unwrap();
-    // Asking for a transcript queues the recording's one job.
-    store.media_command(&json!({"action":"recognize","id":id,"mode":"conversation"})).unwrap();
-    let job = store.job_command(&json!({"action":"list"})).unwrap()["jobs"].as_array().unwrap().iter().find(|j| j["kind"] == RECORDING_JOB).cloned().unwrap();
     drop(store);
-
-    let core = Running::start(&root, &dir.join("run"));
+    let core = Running::start(&dir.join("root"), &dir.join("run"));
+    ensure_downloaded(&core, "moss");
+    std::fs::write(&w.dense, b"1").unwrap();
+    let before = requests().len();
+    core.get("/local/media", json!({"action":"recognize","id":id,"mode":"conversation"}));
+    let job = core.jobs(RECORDING_JOB).into_iter().next().unwrap();
     let finished = core.wait_done(&job["id"]);
-    let calls = seen.lock().unwrap().clone();
-    let windows: Vec<&Value> = calls.iter().filter(|(k, _)| k == "window").map(|(_, v)| v).collect();
-    // The first ten-minute window was too dense for one call; the job halved the window and went on.
-    assert!((windows[0]["seconds"].as_f64().unwrap() - 600.0).abs() < 0.01, "{windows:?}");
+    let calls: Vec<Value> = requests()[before..].to_vec();
+    // The first ten-minute window was refused; the job halved the window and went on.
+    assert!((calls[0]["seconds"].as_f64().unwrap() - 600.0).abs() < 0.01, "{calls:?}");
     let saved = finished["checkpoint"]["speaker_windows"]["windows"].as_array().unwrap();
     let spans: Vec<(f64, f64)> = saved.iter().map(|w| (w["start"].as_f64().unwrap(), w["end"].as_f64().unwrap())).collect();
     assert_eq!(spans, vec![(0.0, 300.0), (240.0, 540.0), (480.0, 780.0)]);
-    assert_eq!(windows.len(), 4);
-    assert!(windows.iter().all(|w| w["meta"]["mode"] == "conversation"));
-    let stitch = &calls.iter().find(|(k, _)| k == "stitch").unwrap().1;
-    assert_eq!(stitch["windows"].as_array().unwrap().len(), 3);
-    assert!(stitch.to_string().find("path").is_none(), "the voice service never sees file paths");
-
+    assert_eq!(calls.len(), 4);
+    assert!(calls.iter().all(|c| c["kind"] == "moss_transcribe_diarize" && c["max_new_tokens"].is_string()));
     let item = core.get("/local/media", json!({"action":"item","id":id}));
-    let texts: Vec<_> = item["segments"].as_array().unwrap().iter().map(|s| s["text"].as_str().unwrap()).collect();
-    assert_eq!(texts, ["SYNTHETIC 整段甲", "SYNTHETIC 整段乙", "SYNTHETIC 整段甲再说"]);
+    let segments = item["segments"].as_array().unwrap();
     assert_eq!(item["processing_status"], "ready");
     assert_eq!(item["processing_mode"], "conversation");
-    assert_eq!(item["speaker_grouping"]["speaker_count"], 2);
-    assert_eq!(item["speakers"].as_array().unwrap().len(), 2);
-    // Each window and the stitch are in the call ledger.
+    // Labels joined across windows: two people for the whole recording, each overlap's speech once.
+    assert_eq!(item["speaker_grouping"]["speaker_count"], 2, "{}", item["speaker_grouping"]);
+    let starts: Vec<f64> = segments.iter().map(|s| s["start_seconds"].as_f64().unwrap()).collect();
+    assert!(starts.windows(2).all(|p| p[1] > p[0]), "no line twice: {starts:?}");
+    assert_eq!(segments.len(), 39);
+    assert!(segments.iter().all(|s| !s["text"].as_str().unwrap().contains("[S0")), "labels leave the text");
+    // Each window is one call in the ledger.
     let usage = core.get("/local/models", json!({"action":"usage"}));
-    assert_eq!(usage["calls"].as_array().unwrap().iter().filter(|c| c["feature"] == "transcribe").count(), 5);
-    // Nothing asks for the recording to be transcribed again.
-    std::thread::sleep(Duration::from_millis(500));
-    assert_eq!(core.jobs(RECORDING_JOB).len(), 1);
-    drop(core);
-    let _ = std::fs::remove_dir_all(PathBuf::from(&dir));
+    assert_eq!(usage["calls"].as_array().unwrap().iter().filter(|c| c["feature"] == "transcribe").count(), 4);
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(core.jobs(RECORDING_JOB).len(), 1, "nothing asks for it again");
 }
 
 const RECORDING: &str = "60000000-0000-4000-8000-000000000001";
 
-fn part(store: &TimelineStore, dir: &Path, index: u32) {
+fn part_json(dir: &Path, index: u32) -> Value {
     let path = dir.join(format!("SYNTHETIC-part-{index}.wav"));
     synthetic_wav(&path, 30);
-    let id = format!("60000000-0000-4000-8000-0000000001{index:02}");
-    store.media_command(&json!({"action":"import","id":id,"filename":"SYNTHETIC.wav","kind":"audio","source":"mac_microphone","path":path,
+    json!({"action":"import","id":format!("60000000-0000-4000-8000-0000000001{index:02}"),"filename":"SYNTHETIC.wav","kind":"audio","source":"mac_microphone","path":path,
         "occurred_at":"2026-11-12T00:00:00Z",
-        "recording":{"recording_id":RECORDING,"segment_index":index,"sample_start":index*30*16000,"sample_count":30*16000,"sample_rate":16000,
-                     "recording_started_at":"2026-11-12T00:00:00Z"}})).unwrap();
+        "recording":{"recording_id":RECORDING,"segment_index":index,"sample_start":index*30*16000,"sample_count":30*16000,"sample_rate":16000,"recording_started_at":"2026-11-12T00:00:00Z"}})
 }
 
 #[test]
-fn one_recording_is_one_windowed_job_after_it_stops_and_nothing_heavy_runs_while_recording() {
-    let dir = std::env::temp_dir().join(format!("rw-one-{}", &uuid_v4()[..8]));
-    std::fs::create_dir_all(&dir).unwrap();
-    let (url, seen) = voice_service(false);
-    let root = dir.join("root");
-    let store = TimelineStore::open(&root, "recording-one-job", true, Clock::default()).unwrap();
-    store.power_declare(Some(true)).unwrap();
-    store.model_command(&json!({"action":"save","config":voice_config(&url)})).unwrap();
-    // Automatic transcription on (the default), in conversation mode.
-    store.workflow_command(&json!({"action":"settings","settings":{"version":1,"automatic":true,"titles":false,"summary":false,"mode":"conversation"}})).unwrap();
-    part(&store, &dir, 0);
+fn one_recording_is_one_job_after_it_stops_and_nothing_heavy_runs_while_recording() {
+    let _turn = turn();
+    let (dir, store) = library("speech-one");
+    store.workflow_command(&json!({"action":"settings","settings":{"version":1,"automatic":true,"titles":false,"summary":false}})).unwrap();
+    store.save_speech_settings(&json!({"use":"builtin","model":"sensevoice"})).unwrap();
+    store.media_command(&part_json(&dir, 0)).unwrap();
     store.media_command(&json!({"action":"state","id":RECORDING,"state":"recording"})).unwrap();
     drop(store);
-
-    let core = Running::start(&root, &dir.join("run"));
-    // While recording, more 30-second files arrive; none of them is transcribed on its own.
-    for index in 1..3 {
-        let path = dir.join(format!("SYNTHETIC-part-{index}.wav"));
-        synthetic_wav(&path, 30);
-        core.get("/local/media", json!({"action":"import","id":format!("60000000-0000-4000-8000-0000000001{index:02}"),"filename":"SYNTHETIC.wav","kind":"audio","source":"mac_microphone","path":path,
-            "occurred_at":"2026-11-12T00:00:00Z",
-            "recording":{"recording_id":RECORDING,"segment_index":index,"sample_start":index*30*16000,"sample_count":30*16000,"sample_rate":16000,"recording_started_at":"2026-11-12T00:00:00Z"}}));
-    }
-    // A new recording's first file arrives before the app reports that it is recording: still nothing runs.
-    let early = dir.join("SYNTHETIC-early.wav");
-    synthetic_wav(&early, 30);
-    core.get("/local/media", json!({"action":"import","id":"60000000-0000-4000-8000-000000000201","filename":"SYNTHETIC.wav","kind":"audio","source":"mac_microphone","path":early,
-        "occurred_at":"2026-11-12T01:00:00Z",
-        "recording":{"recording_id":"60000000-0000-4000-8000-000000000002","segment_index":0,"sample_start":0,"sample_count":30*16000,"sample_rate":16000,"recording_started_at":"2026-11-12T01:00:00Z"}}));
-    std::thread::sleep(Duration::from_millis(2500));
-    let heavy: Vec<Value> = core.get("/local/jobs", json!({"action":"list"}))["jobs"].as_array().unwrap().iter()
-        .filter(|j| j["kind"].as_str().is_some_and(|k| k.starts_with("speech.") || k == "workflow.speakers") && j["state"] != "cancelled").cloned().collect();
-    assert!(heavy.is_empty(), "no heavy job while recording: {heavy:?}");
-    assert!(seen.lock().unwrap().iter().all(|(k, _)| !k.contains("window") && !k.contains("/voice")), "no model call while recording");
-
+    let core = Running::start(&dir.join("root"), &dir.join("run"));
+    ensure_downloaded(&core, "sensevoice");
+    let before = requests().len();
+    // Files of earlier app versions arriving while recording: none is transcribed on its own.
+    for index in 1..3 { core.get("/local/media", part_json(&dir, index)); }
+    std::thread::sleep(Duration::from_millis(1500));
+    let heavy: Vec<Value> = core.jobs(RECORDING_JOB).into_iter().filter(|j| j["state"] != "cancelled").collect();
+    assert!(heavy.is_empty(), "no transcription while recording: {heavy:?}");
+    assert_eq!(requests().len(), before, "no model call while recording");
     core.get("/local/media", json!({"action":"state","id":RECORDING,"state":"stopped"}));
     let deadline = Instant::now() + Duration::from_secs(30);
     let job = loop {
-        let jobs = core.jobs(RECORDING_JOB);
-        if let Some(j) = jobs.iter().find(|j| j["state"] == "done") {
-            break j.clone();
-        }
-        assert!(Instant::now() < deadline, "no recording job finished: {jobs:?}");
+        if let Some(j) = core.jobs(RECORDING_JOB).into_iter().find(|j| j["state"] == "done") { break j; }
+        assert!(Instant::now() < deadline, "no recording job finished: {:?}", core.jobs(RECORDING_JOB));
         std::thread::sleep(Duration::from_millis(50));
     };
     assert_eq!(job["input_ref"], RECORDING);
-    std::thread::sleep(Duration::from_millis(300));
-    let calls = seen.lock().unwrap().clone();
-    // One window covers the 90-second recording, then one stitch; no per-file or per-job transcription calls.
-    let kinds: Vec<&str> = calls.iter().map(|(k, _)| k.as_str()).collect();
-    assert_eq!(kinds, ["window", "stitch"], "{calls:?}");
-    assert!((calls[0].1["seconds"].as_f64().unwrap() - 90.0).abs() < 0.01);
-    let live: Vec<Value> = core.jobs(RECORDING_JOB).into_iter().filter(|j| j["state"] != "cancelled").collect();
-    assert_eq!(live.len(), 1, "exactly one job for the recording: {live:?}");
-    let item = core.get("/local/media", json!({"action":"item","id":RECORDING}));
-    assert_eq!(item["processing_status"], "ready");
-    assert_eq!(item["segments"].as_array().unwrap().len(), 3);
-    drop(core);
-    let _ = std::fs::remove_dir_all(PathBuf::from(&dir));
-}
-
-#[test]
-fn quick_mode_is_the_same_job_on_the_small_model_without_speakers() {
-    let dir = std::env::temp_dir().join(format!("rw-quick-{}", &uuid_v4()[..8]));
-    std::fs::create_dir_all(&dir).unwrap();
-    let (url, seen) = voice_service(false);
-    let root = dir.join("root");
-    let store = TimelineStore::open(&root, "recording-quick", true, Clock::default()).unwrap();
-    store.power_declare(Some(true)).unwrap();
-    store.model_command(&json!({"action":"save","config":voice_config(&url)})).unwrap();
-    store.workflow_command(&json!({"action":"settings","settings":{"version":1,"automatic":true,"titles":false,"summary":false,"mode":"quick"}})).unwrap();
-    for index in 0..2 {
-        part(&store, &dir, index);
-    }
-    store.media_command(&json!({"action":"state","id":RECORDING,"state":"stopped"})).unwrap();
-    drop(store);
-    let core = Running::start(&root, &dir.join("run"));
-    let deadline = Instant::now() + Duration::from_secs(30);
-    let job = loop {
-        if let Some(j) = core.jobs(RECORDING_JOB).into_iter().find(|j| j["state"] == "done") {
-            break j;
-        }
-        assert!(Instant::now() < deadline, "quick job did not finish");
-        std::thread::sleep(Duration::from_millis(50));
-    };
     assert!(job["config_version"].as_str().unwrap().starts_with("recording/1:quick:"));
-    let calls = seen.lock().unwrap().clone();
-    assert_eq!(calls.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>(), ["window", "stitch"]);
-    assert_eq!(calls[0].1["meta"]["mode"], "quick");
-    assert_eq!(calls[1].1["mode"], "quick");
+    // The 90-second recording in 30-second pieces of the text-only model.
+    let calls = &requests()[before..];
+    assert_eq!(calls.iter().map(|c| c["seconds"].as_f64().unwrap().round() as i64).collect::<Vec<_>>(), [30, 30, 30], "{calls:?}");
     let item = core.get("/local/media", json!({"action":"item","id":RECORDING}));
     assert_eq!(item["processing_status"], "ready");
     assert_eq!(item["processing_mode"], "quick");
-    assert!(item["segments"][0]["speaker"].is_null() && item["segments"][0]["text"] == "SYNTHETIC 文字");
-    assert!(item.get("speaker_grouping").is_none_or(Value::is_null));
-    drop(core);
-    let _ = std::fs::remove_dir_all(PathBuf::from(&dir));
+    assert_eq!(item["segments"].as_array().unwrap().len(), 3);
+    assert!(item["segments"][0]["speaker"].is_null());
+    assert_eq!(core.jobs(RECORDING_JOB).into_iter().filter(|j| j["state"] != "cancelled").count(), 1);
 }
 
 #[test]
 fn a_restarted_job_resumes_after_its_saved_windows() {
-    let dir = std::env::temp_dir().join(format!("rw-resume-{}", &uuid_v4()[..8]));
-    std::fs::create_dir_all(&dir).unwrap();
+    let _turn = turn();
+    let (dir, store) = library("speech-resume");
     let audio = dir.join("SYNTHETIC-13min.wav");
     synthetic_wav(&audio, 13 * 60);
-    let (url, seen) = voice_service(false);
-    let root = dir.join("root");
-    let store = TimelineStore::open(&root, "recording-resume", true, Clock::default()).unwrap();
-    store.power_declare(Some(true)).unwrap();
-    store.model_command(&json!({"action":"save","config":voice_config(&url)})).unwrap();
     store.workflow_command(&json!({"action":"settings","settings":{"version":1,"automatic":false,"titles":false,"summary":false}})).unwrap();
+    store.save_speech_settings(&json!({"use":"builtin","model":"moss"})).unwrap();
+    store.set_speech_installed(&["moss".into()]).unwrap();
     let id = uuid_v4();
     store.media_command(&json!({"action":"import","id":id,"filename":"SYNTHETIC.wav","source":"import","kind":"audio","path":audio})).unwrap();
     let job = store.enqueue_recording(&id, "conversation").unwrap();
-    // An earlier attempt finished the first window before the app quit.
     let r = store.workflow_prepare(&job).unwrap();
-    let first = json!({"start":0.0,"end":600.0,"result":{"format":"speaker-window/1","duration":600.0,"cpu_seconds":4.0,
-        "segments":[{"start":1.0,"end":9.0,"text":"SYNTHETIC 甲","speaker":"S01"}],"speakers":{"S01":{"ref":"w0a","seconds":8.0}}}});
-    let checkpoint = json!({"speaker_windows":{"identity":{"format":"speaker-windows/1","mode":"conversation","revision":r["input"]["revision"],"config_revision":r["config_revision"],"total":780.0},
+    // An earlier attempt finished the first window before the app quit.
+    let producer = json!({"model_id":"SYNTHETIC/moss","model_revision":"r2","processor_version":"candid-speech/1"});
+    let first = json!({"start":0.0,"end":600.0,"result":{"segments":[{"start":1.0,"end":9.0,"text":"SYNTHETIC 早先","speaker":"S01"}]}});
+    let checkpoint = json!({"speaker_windows":{"identity":{"format":"speech-windows/1","mode":"conversation","revision":r["input"]["revision"],"config_revision":r["config_revision"],"producer":producer,"total":780.0},
         "size":600.0,"windows":[first]}});
     store.raw_db().execute("INSERT INTO job_checkpoints(job_id,owner,checkpoint) VALUES(?,NULL,?) ON CONFLICT(job_id) DO UPDATE SET checkpoint=excluded.checkpoint",
         &[candid_store::testing::rusqlite::types::Value::Text(job["id"].as_str().unwrap().into()), candid_store::testing::rusqlite::types::Value::Text(checkpoint.to_string())]).unwrap();
     drop(store);
-
-    let core = Running::start(&root, &dir.join("run"));
+    let before = requests().len();
+    let core = Running::start(&dir.join("root"), &dir.join("run"));
+    ensure_downloaded(&core, "moss");
+    core.get("/local/jobs", json!({"action":"run_now","id":job["id"]}));
     core.wait_done(&job["id"]);
-    let calls = seen.lock().unwrap().clone();
-    let windows: Vec<&Value> = calls.iter().filter(|(k, _)| k == "window").map(|(_, v)| v).collect();
+    let calls = &requests()[before..];
     // Only the rest of the recording is sent again: one window from 9 to 13 minutes.
-    assert_eq!(windows.len(), 1, "{windows:?}");
-    assert_eq!(windows[0]["meta"]["index"], 1);
-    assert!((windows[0]["seconds"].as_f64().unwrap() - 240.0).abs() < 0.01);
-    let stitch = &calls.iter().find(|(k, _)| k == "stitch").unwrap().1;
-    assert_eq!(stitch["windows"].as_array().unwrap().len(), 2);
-    drop(core);
-    let _ = std::fs::remove_dir_all(PathBuf::from(&dir));
+    assert_eq!(calls.len(), 1, "{calls:?}");
+    assert!((calls[0]["seconds"].as_f64().unwrap() - 240.0).abs() < 0.01);
+    let item = core.get("/local/media", json!({"action":"item","id":id}));
+    assert_eq!(item["segments"][0]["text"], "SYNTHETIC 早先");
+}
+
+#[test]
+fn voice_input_types_text_from_the_quickest_downloaded_model_and_is_accounted() {
+    let _turn = turn();
+    let (dir, store) = library("speech-voice");
+    drop(store);
+    let core = Running::start(&dir.join("root"), &dir.join("run"));
+    ensure_downloaded(&core, "sensevoice");
+    let clip = dir.join("SYNTHETIC-clip.wav");
+    synthetic_wav(&clip, 3);
+    let wav = std::fs::read(&clip).unwrap();
+    let (status, preview) = core.raw("/local/speech/transcribe?preview=1", &wav);
+    assert_eq!((status, preview["text"].as_str()), (200, Some("SYNTHETIC 文字")), "{preview}");
+    assert!(core.jobs("speech.dictate").is_empty(), "a preview is accounted with its final");
+    let (status, done) = core.raw("/local/speech/transcribe", &wav);
+    assert_eq!((status, done["model"].as_str()), (200, Some("sensevoice")));
+    assert_eq!(core.jobs("speech.dictate").len(), 1);
+    // Not audio: refused before any model runs.
+    assert_eq!(core.raw("/local/speech/transcribe", b"hello").0, 400);
 }
 
 /// Power v1 §2.2: on battery (no report: unknown counts as battery) automatic work waits, but a transcription the
@@ -390,11 +519,12 @@ fn an_explicit_transcription_is_manual_and_outside_results_are_accepted_on_batte
     let audio = dir.join("SYNTHETIC-30s.wav");
     synthetic_wav(&audio, 30);
     let store = TimelineStore::open(&dir.join("root"), "recording-manual", true, Clock::default()).unwrap();
-    store.model_command(&json!({"action":"save","config":voice_config("http://127.0.0.1:1/v1")})).unwrap();
     store.workflow_command(&json!({"action":"settings","settings":{"version":1,"automatic":false,"titles":false,"summary":false}})).unwrap();
     let id = uuid_v4();
     store.media_command(&json!({"action":"import","id":id,"filename":"SYNTHETIC.wav","source":"import","kind":"audio","path":audio})).unwrap();
     assert_eq!(store.power_status().unwrap()["reason"], "waiting_power");
+    // A text-only model: the result has no speakers.
+    store.save_speech_settings(&json!({"use":"builtin","model":"sensevoice"})).unwrap();
     store.media_command(&json!({"action":"recognize","id":id,"mode":"quick"})).unwrap();
     let jobs = store.job_command(&json!({"action":"list"})).unwrap()["jobs"].as_array().unwrap().clone();
     let job = jobs.iter().find(|j| j["kind"] == RECORDING_JOB).expect("the recording job");

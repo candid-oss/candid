@@ -66,7 +66,7 @@ enum FloatingBallState: Equatable {
     static func standardEngines(defaults: UserDefaults) -> [any SpeechEngine] {
         let secrets = AIRuntime.shared.secrets
         return [
-            LocalVoiceEngine(),
+            CoreVoiceEngine(),
             CloudVoiceEngine(target: { @MainActor in
                 CloudVoiceTarget.resolve(providerID: FloatingPreferences.cloudProvider(defaults), model: FloatingPreferences.cloudModel(defaults), config: AIRuntime.shared.config())
             }, secret: { try secrets.secretWithoutPrompt(for: $0) }),
@@ -92,7 +92,9 @@ enum FloatingBallState: Equatable {
         resolved = engine?.kind
         live = nil; liveKind = nil
         if let engine = engine as? LiveSpeechEngine {
-            if await SystemVoiceEngine.authorize() {
+            // macOS recognition needs its own permission; the built-in model only the microphone.
+            let permitted = engine.kind == .system ? await SystemVoiceEngine.authorize() : true
+            if permitted {
                 live = try? engine.startLive(onPartial: { [weak self] text in Task { @MainActor in self?.partial = text } })
                 liveKind = live == nil ? nil : engine.kind
             }

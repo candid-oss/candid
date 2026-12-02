@@ -281,6 +281,8 @@
 | `/local/compose` | POST | 按用户历史生成回复草稿 |
 | `/local/automation` | POST | 技能与自动化管理命令 |
 | `/local/screen` | POST | 屏幕相关命令 |
+| `/local/speech` | POST | 内置语音模型的状态、下载、取消、删除和转写引擎选择（见[语音](speech.md#channel)） |
+| `/local/speech/transcribe` | POST | 悬浮球语音输入：WAV 进、文字出，`?preview=1` 为预览；请求体上限 4 MB |
 | `/local/voiceprints` | POST | 声纹管理命令 |
 | `/local/context` | POST | 以 App 身份读取上下文、写入反馈。用 `action` 指定操作，参数平铺。响应和审计与对外工具共用。带授权头返回 403 `internal_only`。 |
 | `/local/agenda` | POST | 「今天」栏：待批准提案、承诺候选、条目与备忘的决定（见[第 7 节](#proposals)） |

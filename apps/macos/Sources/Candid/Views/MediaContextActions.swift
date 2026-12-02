@@ -91,9 +91,8 @@ struct RecordingTranscriptionActions: View {
     let active: Bool
 
     var body: some View {
-        ForEach(MediaLibraryRecord.Mode.allCases) { mode in
-            Button(mode.transcriptionTitle(retrying: true)) { Task { await store.recognize(id, mode: mode) } }
-                .disabled(store.isDemo || store.busy || active)
-        }
+        // Speakers or not follows the speech model chosen in settings.
+        Button(L("重新转写")) { Task { await store.recognize(id, mode: .quick) } }
+            .disabled(store.isDemo || store.busy || active)
     }
 }

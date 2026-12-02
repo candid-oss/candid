@@ -281,6 +281,8 @@ The local channel (`/local/…`, plus `/health` and `/v1/…`) is served only on
 | `/local/compose` | POST | Generate a reply draft from the user's history |
 | `/local/automation` | POST | Skill and automation management commands |
 | `/local/screen` | POST | Screen-related commands |
+| `/local/speech` | POST | Built-in speech model status, download, cancel, delete and transcription-engine choice (see [Speech](speech.en.md#channel)) |
+| `/local/speech/transcribe` | POST | Floating-ball voice input: WAV in, text out; `?preview=1` for previews; 4 MB body limit |
 | `/local/voiceprints` | POST | Voiceprint management commands |
 | `/local/context` | POST | Read context and submit feedback as the app. Send a flat request with an `action` field. The app shares responses and audit with the external tools. An authorization header returns 403 `internal_only`. |
 | `/local/agenda` | POST | The "Today" column: decisions on pending proposals, commitment candidates, items and memos (see [Section 7](#proposals)) |

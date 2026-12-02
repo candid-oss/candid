@@ -43,13 +43,9 @@ struct AIFunctionSettingsView: View {
                 HairlineDivider()
                 TaskModelRow(model: models, role: "agent_chat", title: L("对话与写作"),
                              detail: L("回答问题、起草回复；需要支持工具调用"), chosen: allowRemote)
-                HairlineDivider()
-                TaskModelRow(model: models, role: "asr", title: L("转写"), detail: L("录音转成文字"), chosen: allowRemote)
-                HairlineDivider()
-                TaskModelRow(model: models, role: "diarization", title: L("说话人"), detail: L("区分多人录音里谁在说话"),
-                             chosen: allowRemote)
             }
             .disabled(isDemo)
+            SpeechSettingsView(isDemo: isDemo)
             SettingsGroup(title: L("整理与花费")) {
                 organizationSetting
                 if organization.enabled == true { OrganizationStatusRow() }
@@ -100,7 +96,7 @@ struct AIFunctionSettingsView: View {
 
     private var roleRows: some View {
         let roles: [(String, String)] = [("vision", L("读截图")), ("summary", L("整理与认识")), ("agent_chat", L("对话与写作")),
-                                         ("title", L("标题")), ("episode", L("活动块")), ("asr", L("转写")), ("diarization", L("说话人"))]
+                                         ("title", L("标题")), ("episode", L("活动块"))]
         return ForEach(Array(roles.enumerated()), id: \.element.0) { index, role in
             if index > 0 { HairlineDivider() }
             SettingRow(title: role.1, detail: models.taskModelLabel(role.0)) {

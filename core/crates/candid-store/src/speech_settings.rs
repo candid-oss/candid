@@ -1,0 +1,87 @@
+//! Which speech engine transcribes recordings (ADR-026): one of the built-in models the core downloads and runs
+//! itself, or an external OpenAI-compatible transcription API from the model sources. The service owns the files
+//! and reports which built-in models are on disk (`speech_installed`); the store only keeps the choice and that
+//! list, so a recording job can be prepared (or kept waiting) without touching the file system.
+use crate::{Result, TimelineError, TimelineStore};
+use serde_json::{json, Value};
+
+const SETTINGS_KEY: &str = "speech.settings/1";
+const INSTALLED_KEY: &str = "speech.installed/1";
+/// The built-in models: id, whether it labels speakers. Names, sizes and files live in the service's catalogue.
+pub const SPEECH_MODELS: [(&str, bool); 3] = [("sensevoice", false), ("qwen3-asr", false), ("moss", true)];
+/// The provider id a built-in model is recorded under in the call ledger and in transcripts' producer.
+pub const BUILTIN_PROVIDER: &str = "candid-speech";
+
+fn bad(s: &str) -> TimelineError { TimelineError::InvalidInput(s.into()) }
+
+pub fn speech_model_speakers(id: &str) -> Option<bool> {
+    SPEECH_MODELS.iter().find(|(m, _)| *m == id).map(|(_, s)| *s)
+}
+
+impl TimelineStore {
+    /// `{"use":"builtin"|"external","model":<built-in id>,"external":{"provider_id","model_id"}|null}`. A new
+    /// library uses MOSS (speakers) until the user picks another; nothing runs before a model is downloaded.
+    pub fn speech_settings(&self) -> Result<Value> {
+        let v = self.wf_get(SETTINGS_KEY)?;
+        let model = v["model"].as_str().filter(|m| speech_model_speakers(m).is_some()).unwrap_or("moss");
+        let external = if v["external"]["provider_id"].is_string() && v["external"]["model_id"].is_string() { v["external"].clone() } else { Value::Null };
+        let using = if v["use"] == "external" && !external.is_null() { "external" } else { "builtin" };
+        Ok(json!({"version":1,"use":using,"model":model,"external":external}))
+    }
+
+    pub fn save_speech_settings(&self, v: &Value) -> Result<Value> {
+        let using = v["use"].as_str().unwrap_or("builtin");
+        if !["builtin", "external"].contains(&using) { return Err(bad("语音设置无效")); }
+        let model = v["model"].as_str().unwrap_or("moss");
+        if speech_model_speakers(model).is_none() { return Err(bad("没有这个语音模型")); }
+        let external = &v["external"];
+        if using == "external" {
+            let (Some(p), Some(m)) = (external["provider_id"].as_str(), external["model_id"].as_str()) else { return Err(bad("请选择外部转写服务")) };
+            let config = self.model_config()?;
+            if !config["providers"].as_array().into_iter().flatten().any(|x| x["provider_id"] == p && x["enabled"] == true) || m.trim().is_empty() {
+                return Err(bad("外部转写服务不存在或未启用"));
+            }
+        }
+        let saved = json!({"version":1,"use":using,"model":model,
+            "external":if external["provider_id"].is_string() { json!({"provider_id":external["provider_id"],"model_id":external["model_id"]}) } else { Value::Null }});
+        self.wf_put(SETTINGS_KEY, &saved)?;
+        self.speech_changed()?;
+        self.speech_settings()
+    }
+
+    /// The built-in models whose files are on disk and verified, as the service last saw them.
+    pub fn speech_installed(&self) -> Result<Vec<String>> {
+        Ok(self.wf_get(INSTALLED_KEY)?.as_array().into_iter().flatten().filter_map(|m| m.as_str().map(str::to_string)).collect())
+    }
+
+    pub fn set_speech_installed(&self, models: &[String]) -> Result<()> {
+        self.wf_put(INSTALLED_KEY, &json!(models))?;
+        self.speech_changed()
+    }
+
+    /// The recording scan and the job queue look again: a model became usable or the choice changed.
+    fn speech_changed(&self) -> Result<()> {
+        self.db.execute("UPDATE background_revisions SET revision=revision+1 WHERE domain='workflows'", &[])
+    }
+
+    /// The engine a recording job uses now, or `waiting_speech_model` when the chosen built-in model is not
+    /// downloaded yet. Returns `(provider, assignment, mode)`; `mode` is `conversation` for a model with speakers.
+    pub(crate) fn recording_engine(&self) -> Result<(Value, Value, &'static str)> {
+        let s = self.speech_settings()?;
+        if s["use"] == "external" {
+            let config = self.model_config()?;
+            let pid = s["external"]["provider_id"].as_str().unwrap_or("");
+            let provider = config["providers"].as_array().into_iter().flatten().find(|p| p["provider_id"] == pid && p["enabled"] == true).cloned()
+                .ok_or_else(|| bad("waiting_model"))?;
+            let mut provider = provider;
+            provider["speech"] = json!("external");
+            return Ok((provider, json!({"model":{"provider_id":pid,"model_id":s["external"]["model_id"]}}), "quick"));
+        }
+        let model = s["model"].as_str().unwrap_or("moss").to_string();
+        if !self.speech_installed()?.contains(&model) { return Err(bad("waiting_speech_model")); }
+        let speakers = speech_model_speakers(&model).unwrap_or(false);
+        // The built-in engine listens on loopback; the address is filled in by the service when it runs.
+        let provider = json!({"provider_id":BUILTIN_PROVIDER,"speech":"builtin","model":model,"base_url":"http://127.0.0.1:0","destination":"on_device","enabled":true});
+        Ok((provider, json!({"model":{"provider_id":BUILTIN_PROVIDER,"model_id":model}}), if speakers { "conversation" } else { "quick" }))
+    }
+}
