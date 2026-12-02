@@ -12,6 +12,7 @@ struct ContextTodayView: View {
     var revision = 0
     var openModel: (() -> Void)?
     var openSources: (() -> Void)?
+    var openCalendar: (() -> Void)?
     var startRecording: (() -> Void)?
     var openReview: ((ContextEvidenceRecord) -> Void)?
     var openAbout: ((String) -> Void)?
@@ -132,141 +133,71 @@ struct ContextTodayView: View {
         }
     }
 
+    /// Today, direction B (docs/assets/mockups/today-home.html): the day's story on the left (one sentence, a few
+    /// numbers, the blocks), what is planned and what waits on the right. Every line is written for a person:
+    /// organized names when they exist, otherwise the window a block spent most time in and its apps.
     private func publishedDay(_ response: ContextToday, blocks: ContextPage<ContextBlock>?) -> some View {
-        Group {
-            let day = ContextDaySections(response, today: todayKey)
-            if day.current == nil, day.waitingTotal == 0, day.meetings.isEmpty, day.schedule.isEmpty,
-               response.threads.isEmpty, response.changes.isEmpty, day.gaps.isEmpty, response.review == nil,
-               blocks?.items.isEmpty != false,
-               !(day.isToday && (otherLoops.value ?? nil)?.items.isEmpty == false),
-               !day.isToday || progress.value?.state == .complete || modelConfigured == false {
-                ContextFeedback(text: L("这天暂无整理结果"))
+        let day = ContextDaySections(response, today: todayKey)
+        return ViewThatFits(in: .horizontal) {
+            HStack(alignment: .top, spacing: Space.l) {
+                dayStory(response, blocks: blocks, day: day)
+                    .frame(minWidth: 460, maxWidth: .infinity, alignment: .topLeading)
+                daySide(response, day: day).frame(width: 300)
             }
-            if day.isToday {
-                glance(day)
+            VStack(alignment: .leading, spacing: Space.l) {
+                dayStory(response, blocks: blocks, day: day)
+                daySide(response, day: day)
             }
-            if !response.threads.isEmpty {
-                VStack(alignment: .leading, spacing: Space.xs) {
-                    SectionHeader(title: L("当天的事"))
-                    ForEach(response.threads) { thread in threadButton(thread) }
-                }
-            }
+        }
+    }
+
+    private func dayStory(_ response: ContextToday, blocks: ContextPage<ContextBlock>?, day: ContextDaySections) -> some View {
+        VStack(alignment: .leading, spacing: Space.m) {
             if let review = response.review {
-                VStack(alignment: .leading, spacing: Space.xs) {
-                    SectionHeader(title: L("当天回顾"))
-                    Text(review).typography(.body).textSelection(.enabled)
-                    if let refs = response.reviewRefs, !refs.isEmpty {
-                        DisclosureRow(L("查看依据")) {
-                            ContextEvidenceList(refs: refs, access: evidence, openReview: openReview)
-                        }
+                Text(review).typography(.title).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                if let refs = response.reviewRefs, !refs.isEmpty {
+                    DisclosureRow(L("查看依据")) {
+                        ContextEvidenceList(refs: refs, access: evidence, openReview: openReview)
                     }
                 }
+            } else if let line = Self.heroLine(response.glance, isToday: day.isToday, recording: recordingStarted,
+                                               waiting: day.waitingTotal) {
+                Text(line).typography(.title).fixedSize(horizontal: false, vertical: true)
             }
-            if let blocks, !blocks.items.isEmpty || blockCursor != nil { activityBlocks(blocks) }
-            if !response.changes.isEmpty { changes(response.changes) }
-            if !day.schedule.isEmpty {
-                DisclosureRow(L("日程")) { ForEach(day.schedule) { meetingRow($0) } }
+            TodayStats(items: Self.stats(response, day: day))
+            if let blocks, !blocks.items.isEmpty || blockCursor != nil {
+                activityBlocks(blocks, isToday: day.isToday)
             }
-            if day.isToday {
-                waitingOnOthers
-            }
-            if day.isToday, !response.threads.isEmpty || day.current != nil {
-                DisclosureRow(L("全部进行中的事")) {
-                    ContextActiveThreads(channel: channel, revision: revision) { threadID = $0 }
-                }
-            }
+            if !response.changes.isEmpty { TodayCard(title: L("新看出的")) { changes(response.changes) } }
             if !day.gaps.isEmpty {
-                DisclosureRow(L("缺口详情")) {
-                    ForEach(day.gaps) { gap in
-                        ContextGapRow(gap: gap, openSources: openSources)
-                    }
+                DisclosureRow(L("没记录到的时段")) {
+                    ForEach(day.gaps) { gap in ContextGapRow(gap: gap, openSources: openSources) }
                 }
             }
         }
     }
 
-    @ViewBuilder private func partialDay(_ page: ContextPage<ContextBlock>) -> some View {
-        if dateKey == todayKey, let currentDayFallback { currentDayFallback }
-        if page.items.isEmpty {
-            if dateKey != todayKey || progress.value?.state == .complete || modelConfigured == false {
-                ContextFeedback(text: L("这天暂无整理结果"))
-            } else if recordingStarted, progress.value?.state == .notStarted {
-                ContextFeedback(text: L("等待整理结果"))
+    private func daySide(_ response: ContextToday, day: ContextDaySections) -> some View {
+        VStack(alignment: .leading, spacing: Space.m) {
+            if let current = day.current {
+                TodayCard(title: L("此刻")) { threadButton(current) }
             }
-        }
-        if !page.items.isEmpty || blockCursor != nil { activityBlocks(page) }
-        if dateKey == todayKey {
-            DisclosureRow(L("全部进行中的事")) {
-                ContextActiveThreads(channel: channel, revision: revision) { threadID = $0 }
-            }
-        }
-    }
-
-    /// Only organized blocks get a row. Time that is recorded but not organized yet has nothing to read, so it is one
-    /// line saying how much there is, why it waits, and what would start it.
-    private func activityBlocks(_ page: ContextPage<ContextBlock>) -> some View {
-        let organized = page.items.filter { $0.main != nil }
-        let waiting = page.items.filter { $0.main == nil }
-        let power = BackgroundPower.shared
-        return VStack(alignment: .leading, spacing: Space.xs) {
-            if !organized.isEmpty { SectionHeader(title: L("这一天的活动")) }
-            ForEach(organized) { block in blockRow(block) }
-            if !waiting.isEmpty {
-                let text = Self.unorganizedSummary(waiting, alone: organized.isEmpty, reason: power.reason)
-                if ["waiting_power", "waiting_manual"].contains(power.reason ?? "") {
-                    ContextFeedback(text: text, actionTitle: L("改为随时整理")) {
-                        Task { await power.setPace(.anytime) }
+            TodayCard(title: L("日程")) {
+                let meetings = (response.nearMeetings ?? []) + day.schedule
+                if meetings.isEmpty {
+                    Text(L("今天没有日程")).typography(.secondary).foregroundStyle(.secondary)
+                    if let openCalendar {
+                        QuietButton(title: L("接入日历"), action: openCalendar).offset(x: -9)
                     }
                 } else {
-                    ContextFeedback(text: text)
+                    ForEach(meetings.sorted { $0.start < $1.start }) { meetingRow($0) }
                 }
             }
-            if blockCursor != nil || page.nextCursor != nil {
-                HStack {
-                    if blockCursor != nil { QuietButton(title: L("回到第一页")) { blockCursor = nil } }
-                    if let next = page.nextCursor { QuietButton(title: L("下一页")) { blockCursor = next } }
-                }
-            }
-        }
-    }
-
-    private func blockRow(_ block: ContextBlock) -> some View {
-        DisclosureRow(isExpanded: Binding(
-            get: { selectedBlock.wrappedValue == block.id },
-            set: { selectedBlock.wrappedValue = $0 ? block.id : nil }
-        )) {
-            if selectedBlock.wrappedValue == block.id {
-                ContextEvidenceList(refs: block.refs, access: evidence, openReview: openReview)
-            }
-        } label: {
-            HStack(spacing: Space.xs) {
-                Text(ContextDates.timestamp(block.start), format: .dateTime.hour().minute())
-                    .typography(.secondary, digits: true).foregroundStyle(.secondary)
-                Text(block.main ?? "").typography(.body)
-            }
-        }
-    }
-
-    /// 「已记录 6 小时 12 分钟，还没整理成活动：等待接入电源」, or 「另有 40 分钟还没整理」 under organized rows.
-    static func unorganizedSummary(_ blocks: [ContextBlock], alone: Bool, reason: String?) -> String {
-        let minutes = max(1, Int(blocks.reduce(Int64(0)) { $0 + max(0, $1.end - $1.start) } / 60_000))
-        let duration = TimeInterval(minutes * 60).spokenDuration
-        let why = reason.map { L("：%@", BackgroundPower.label($0)) } ?? ""
-        return alone ? L("已记录 %@，还没整理成活动", duration) + why : L("另有 %@还没整理", duration) + why
-    }
-
-    private func glance(_ day: ContextDaySections) -> some View {
-        HStack(alignment: .top, spacing: Space.l) {
-            if let current = day.current {
-                VStack(alignment: .leading, spacing: Space.xs) {
-                    SectionHeader(title: L("此刻"))
-                    threadButton(current)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            if day.waitingTotal > 0 {
-                VStack(alignment: .leading, spacing: Space.xs) {
-                    SectionHeader(title: L("等你"))
+            if day.isToday {
+                TodayCard(title: L("等你处理")) {
+                    if day.waitingTotal == 0 {
+                        Text(L("没有等你处理的事")).typography(.secondary).foregroundStyle(.secondary)
+                    }
                     ForEach(day.waiting) { loop in
                         ContextLoopRow(loop: loop, channel: channel, evidence: evidence,
                                        openReview: openReview, drivesTodayQA: true) {
@@ -280,16 +211,159 @@ struct ContextTodayView: View {
                             }
                         }
                     }
+                    waitingOnOthers
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            if !day.meetings.isEmpty {
-                VStack(alignment: .leading, spacing: Space.xs) {
-                    SectionHeader(title: L("临近的会"))
-                    ForEach(day.meetings) { meetingRow($0) }
+            if !response.threads.isEmpty {
+                TodayCard(title: L("当天的事")) {
+                    ForEach(response.threads) { thread in threadButton(thread) }
+                    if day.isToday {
+                        DisclosureRow(L("全部进行中的事")) {
+                            ContextActiveThreads(channel: channel, revision: revision) { threadID = $0 }
+                        }
+                    }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
+        }
+    }
+
+    /// 「在电脑前 6 小时 12 分钟，大半在 Ghostty 和 Chrome；有 3 件事等你。」 Nil when there is nothing to say.
+    static func heroLine(_ glance: ContextGlance?, isToday: Bool, recording: Bool, waiting: Int) -> String? {
+        guard let glance, glance.screenSeconds >= 60 else {
+            if isToday && !recording { return L("还没开始记录。") }
+            return nil
+        }
+        let duration = TimeInterval(glance.screenSeconds).spokenDuration
+        let names = glance.apps.prefix(2).map(\.name)
+        var line = names.isEmpty ? L("在电脑前 %@", duration)
+            : L("在电脑前 %@，大半在 %@", duration, names.joined(separator: L(" 和 ")))
+        if isToday && waiting > 0 { line += L("；有 %@ 件事等你", waiting) }
+        return line + L("。")
+    }
+
+    static func stats(_ response: ContextToday, day: ContextDaySections) -> [TodayStats.Item] {
+        var items: [TodayStats.Item] = []
+        if let glance = response.glance, glance.screenSeconds >= 60 {
+            let minutes = glance.screenSeconds / 60
+            items.append(.init(value: String(format: "%d:%02d", minutes / 60, minutes % 60), label: L("在电脑前")))
+        }
+        let meetings = (response.nearMeetings ?? []).count + day.schedule.count
+        if meetings > 0 { items.append(.init(value: "\(meetings)", label: L("场会"))) }
+        if let glance = response.glance {
+            if glance.prompts > 0 { items.append(.init(value: "\(glance.prompts)", label: L("次问 AI"))) }
+            if glance.mails > 0 { items.append(.init(value: "\(glance.mails)", label: L("封邮件"))) }
+        }
+        if day.waitingTotal > 0 { items.append(.init(value: "\(day.waitingTotal)", label: L("件等你"))) }
+        return items
+    }
+
+    @ViewBuilder private func partialDay(_ page: ContextPage<ContextBlock>) -> some View {
+        if dateKey == todayKey, let currentDayFallback { currentDayFallback }
+        if page.items.isEmpty {
+            if dateKey != todayKey || progress.value?.state == .complete || modelConfigured == false {
+                ContextFeedback(text: L("这天暂无整理结果"))
+            } else if recordingStarted, progress.value?.state == .notStarted {
+                ContextFeedback(text: L("等待整理结果"))
+            }
+        }
+        if !page.items.isEmpty || blockCursor != nil { activityBlocks(page, isToday: dateKey == todayKey) }
+    }
+
+    /// One row per stretch of the day, newest first. Consecutive blocks with the same name read as one row.
+    private func activityBlocks(_ page: ContextPage<ContextBlock>, isToday: Bool) -> some View {
+        let rows = Self.blockRows(page.items)
+        let waiting = page.items.contains { $0.main == nil }
+        let power = BackgroundPower.shared
+        return TodayCard(title: isToday ? L("今天的几段") : L("这一天的几段")) {
+            if waiting {
+                if ["waiting_power", "waiting_manual"].contains(power.reason ?? "") {
+                    ContextFeedback(text: Self.organizingNote(power.reason), actionTitle: L("改为随时整理")) {
+                        Task { await power.setPace(.anytime) }
+                    }
+                } else {
+                    ContextFeedback(text: Self.organizingNote(power.reason))
+                }
+            }
+            ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                if index > 0 { HairlineDivider() }
+                blockRow(row)
+            }
+            if blockCursor != nil || page.nextCursor != nil {
+                HStack {
+                    if blockCursor != nil { QuietButton(title: L("回到最近")) { blockCursor = nil } }
+                    if let next = page.nextCursor { QuietButton(title: L("更多")) { blockCursor = next } }
+                }
+            }
+        }
+    }
+
+    /// A row on Today: the blocks it stands for (all of them open the same evidence list), when it started, its name
+    /// and its apps.
+    struct BlockRow: Identifiable {
+        let id: String
+        let start: Int64
+        let title: String
+        let organized: Bool
+        let apps: [ContextAppTime]
+        let refs: [ContextRef]
+    }
+
+    /// Readable rows from blocks: the organized name, else the main window, else the kind of source. Neighbours with
+    /// the same name merge, so a run of one-minute blocks in one window is one row.
+    static func blockRows(_ blocks: [ContextBlock]) -> [BlockRow] {
+        var rows: [BlockRow] = []
+        for block in blocks.sorted(by: { $0.start < $1.start }) {
+            let title = block.main ?? block.label
+                ?? (block.sources ?? []).map(contextSourceTitle).joined(separator: L("、"))
+            guard !title.isEmpty else { continue }
+            let apps = block.apps ?? []
+            if let last = rows.last, last.title == title {
+                var seconds: [String: Int] = [:]
+                for app in last.apps + apps { seconds[app.name, default: 0] += app.seconds }
+                let merged: [ContextAppTime] = seconds.map { ContextAppTime(name: $0.key, seconds: $0.value) }
+                    .sorted { (a: ContextAppTime, b: ContextAppTime) -> Bool in
+                        a.seconds != b.seconds ? a.seconds > b.seconds : a.name < b.name
+                    }
+                rows[rows.count - 1] = BlockRow(id: last.id, start: last.start, title: title, organized: last.organized,
+                                                apps: Array(merged.prefix(3)), refs: last.refs + block.refs)
+            } else {
+                rows.append(BlockRow(id: block.id, start: block.start, title: title, organized: block.main != nil,
+                                     apps: apps, refs: block.refs))
+            }
+        }
+        return rows.reversed()
+    }
+
+    static func organizingNote(_ reason: String?) -> String {
+        reason.map { L("还没整理成活动：%@", BackgroundPower.label($0)) } ?? L("还没整理成活动")
+    }
+
+    static func appLine(_ apps: [ContextAppTime]) -> String? {
+        let parts = apps.filter { $0.seconds >= 60 }.map { L("%@ %@", $0.name, TimeInterval($0.seconds).spokenDuration) }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    private func blockRow(_ row: BlockRow) -> some View {
+        DisclosureRow(isExpanded: Binding(
+            get: { selectedBlock.wrappedValue == row.id },
+            set: { selectedBlock.wrappedValue = $0 ? row.id : nil }
+        )) {
+            if selectedBlock.wrappedValue == row.id {
+                ContextEvidenceList(refs: row.refs, access: evidence, openReview: openReview)
+            }
+        } label: {
+            HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+                Text(ContextDates.timestamp(row.start), format: .dateTime.hour().minute())
+                    .typography(.secondary, digits: true).foregroundStyle(.secondary)
+                    .frame(width: 44, alignment: .leading)
+                VStack(alignment: .leading, spacing: Space.xxs) {
+                    Text(row.title).typography(.body, .semibold).lineLimit(2)
+                    if let apps = Self.appLine(row.apps) {
+                        Text(apps).typography(.secondary).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                }
+            }
+            .padding(.vertical, Space.xs)
         }
     }
 

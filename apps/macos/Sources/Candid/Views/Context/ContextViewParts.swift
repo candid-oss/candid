@@ -278,3 +278,39 @@ extension ContextSamples {
         ContextEvidenceAccess { ref in await self.evidenceRecord(ref) }
     }
 }
+
+/// A titled card on Today, in the same outlined frame as settings groups.
+struct TodayCard<Content: View>: View {
+    let title: String
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.xs) {
+            Text(title).typography(.secondary, .semibold).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
+            content
+        }
+        .padding(Space.m)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .settingsCard()
+    }
+}
+
+/// A few numbers for the day (「6:12 在电脑前」「38 次问 AI」); only the ones that are not zero.
+struct TodayStats: View {
+    struct Item: Hashable { let value: String; let label: String }
+    let items: [Item]
+
+    var body: some View {
+        if !items.isEmpty {
+            HStack(alignment: .firstTextBaseline, spacing: Space.l) {
+                ForEach(items, id: \.self) { item in
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(item.value).typography(.section, digits: true)
+                        Text(item.label).typography(.secondary).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .accessibilityElement(children: .combine)
+        }
+    }
+}

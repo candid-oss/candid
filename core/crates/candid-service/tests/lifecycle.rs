@@ -126,6 +126,17 @@ fn lifecycle_three_days_through_the_real_worker() {
     assert!(mains.iter().any(|m| m.starts_with("和张三约评审会、催报价单")), "{mains:?}");
     assert!(mains.iter().any(|m| m == "阅读梯度压缩综述"), "{mains:?}");
 
+    // The Today page's glance needs no model: the day's prompts written to AI and mails received.
+    let app = s.internal_client("SYNTHETIC App", &ClientScope::unbounded()).unwrap();
+    let today = s.context_delivery(&context_tools::ContextRequest::from_local(json!({"action":"today","date":days[0]})).unwrap(), &app, &[]).unwrap();
+    let glance = &today["glance"];
+    assert!(glance.is_object(), "{today}");
+    let count = |key: &str| days.iter().map(|d| {
+        s.context_delivery(&context_tools::ContextRequest::from_local(json!({"action":"today","date":d})).unwrap(), &app, &[])
+            .unwrap()["glance"][key].as_i64().unwrap()
+    }).sum::<i64>();
+    assert_eq!((count("prompts"), count("mails")), (2, 2), "two prompts written to AI; two mails received (the third is yours)");
+
     // 5. People: WeChat 张三, the recording speaker 张三 and the mail sender 张三 are candidates, judged by the model.
     assert!(steps("people") >= 1);
     let person = call(&s, &client, "person", json!({"who": "张三"}));

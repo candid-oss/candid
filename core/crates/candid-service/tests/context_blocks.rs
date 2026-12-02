@@ -297,7 +297,7 @@ fn busy_day_fits_today_and_point_gaps_stay_on_their_day() {
     paused.payload = json!({"reason_code":"paused"});
     events.push(paused);
     store
-        .ingest(&IngestBatch { source_id: desktop, events, ..Default::default() })
+        .ingest(&IngestBatch { source_id: desktop.clone(), events, ..Default::default() })
         .unwrap();
     let date = store.clock.zone.local(at).date();
     now.store(at + 11 * 60 * 60_000, Ordering::SeqCst);
@@ -328,6 +328,29 @@ fn busy_day_fits_today_and_point_gaps_stay_on_their_day() {
     let gaps = day["gaps"].as_array().unwrap();
     assert_eq!(gaps.len(), 1, "only the real pause is a gap: {gaps:?}");
     assert_eq!(gaps[0]["reason_code"], "paused");
+    // Readable without a model: front-app time, and unnamed blocks named after their app and window.
+    let glance = &day["glance"];
+    assert!(glance["screen_seconds"].as_i64().unwrap() >= 40 * 6 * 60 - 60, "{glance}");
+    assert!(glance["apps"][0]["name"].as_str().unwrap().starts_with("SYNTHETIC app"));
+    let named = day["activity_blocks"]["items"].as_array().unwrap().iter()
+        .filter(|b| b["main"].is_null()).filter_map(|b| b["label"].as_str()).collect::<Vec<_>>();
+    assert!(!named.is_empty() && named.iter().all(|l| l.starts_with("SYNTHETIC app") && l.contains(" · SYNTHETIC window")), "{named:?}");
+    let narrow = s
+        .internal_client("SYNTHETIC narrow", &ClientScope { sources: vec![desktop.clone()], ..ClientScope::unbounded() })
+        .unwrap();
+    let limited = s
+        .context_delivery(&context_tools::ContextRequest::from_local(json!({"action":"today","date":date.to_string()})).unwrap(), &narrow, &[])
+        .unwrap();
+    let other = limited["glance"]["screen_seconds"].as_i64().unwrap_or(0);
+    assert!(other > 0, "a client allowed this source reads the same app time through its scope: {}", limited["glance"]);
+    let blind = s
+        .internal_client("SYNTHETIC blind", &ClientScope { sources: vec!["SYNTHETIC elsewhere".into()], ..ClientScope::unbounded() })
+        .unwrap();
+    let hidden = s
+        .context_delivery(&context_tools::ContextRequest::from_local(json!({"action":"today","date":date.to_string()})).unwrap(), &blind, &[]);
+    if let Ok(hidden) = hidden {
+        assert_eq!(hidden["glance"]["screen_seconds"].as_i64().unwrap_or(0), 0, "no app time from sources outside the scope");
+    }
 
     let next = date.succ_opt().unwrap().to_string();
     let ledger = s
