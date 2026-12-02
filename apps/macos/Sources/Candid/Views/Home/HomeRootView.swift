@@ -1,20 +1,17 @@
 import CandidClient
-import ConsoleCore
 import CandidLocalization
 import SwiftUI
 
 enum HomePage: Hashable {
     case today, review, aboutMe, settings
     // Legacy QA and integration routes outside the main navigation.
-    case connections, device, library, specimen
+    case connections, library, specimen
 }
 
 /// The main window shares its backdrop with navigation, search and capture controls.
 struct HomeRootView: View {
     @Bindable var session: DesktopSession
     let media: MediaWorkspaceStore
-    let deviceStore: ConsoleStore?
-    let configurationError: String?
     var showMediaOnLaunch = false
 
     @AppStorage("desktop.settings.tab") private var settingsTab = "capture"
@@ -202,7 +199,6 @@ struct HomeRootView: View {
         case "page about-me", "page about": showingContextProfile = false; page = .aboutMe
         case "page review-media", "page library": openReviewLibrary()
         case "page connections": page = .connections
-        case "page device": page = .device
         case "page settings": page = .settings
         case "page specimen": page = .specimen
         case "ball summon" where enablesFloatingBall:
@@ -313,27 +309,13 @@ struct HomeRootView: View {
             case .aboutMe:
                 aboutMe.transition(pageTransition)
             case .connections:
-                ConnectionsView(session: session, media: media, deviceStore: deviceStore,
+                ConnectionsView(session: session, media: media,
                                 open: { target in
                                     if target == .library { openReviewLibrary() } else { page = target }
                                 })
                     .transition(pageTransition)
-            case .device:
-                Group {
-                    if let deviceStore {
-                        ConsoleView(store: deviceStore, openConnectionSettings: { settingsTab = "console"; page = .settings })
-                    } else {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(L("服务地址无效")).typography(.headline)
-                            Text(configurationError ?? L("请检查启动参数")).typography(.secondary).foregroundStyle(.secondary)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Space.page).padding(.top, Space.l)
-                    }
-                }
-                .padding(.top, 52)
-                .transition(pageTransition)
             case .settings:
-                SettingsHomeView(session: session, deviceSettings: deviceStore.map { AnyView(ConsoleConnectionSettings(store: $0)) },
+                SettingsHomeView(session: session,
                                  media: media, initialRoute: contextSettingsRoute)
                     .transition(pageTransition)
             case .specimen:

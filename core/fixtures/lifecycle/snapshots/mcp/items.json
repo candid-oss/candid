@@ -22,7 +22,7 @@
           "name": "张三",
           "person_id": "ppl-<id>"
         },
-        "producer": "item-extract/1:stub-text",
+        "producer": "item-extract/2:stub-text",
         "review": "candidate",
         "sources": [
           {
@@ -61,7 +61,7 @@
           "name": "张三",
           "person_id": "ppl-<id>"
         },
-        "producer": "item-extract/1:stub-text",
+        "producer": "item-extract/2:stub-text",
         "review": "candidate",
         "sources": [
           {
@@ -100,7 +100,7 @@
           "name": "张三",
           "person_id": "ppl-<id>"
         },
-        "producer": "item-extract/1:stub-text",
+        "producer": "item-extract/2:stub-text",
         "review": "candidate",
         "sources": [
           {
@@ -131,7 +131,7 @@
         "kind": "commitment",
         "owner": "other",
         "person": null,
-        "producer": "item-extract/1:stub-text",
+        "producer": "item-extract/2:stub-text",
         "review": "candidate",
         "sources": [
           {
@@ -162,7 +162,7 @@
         "kind": "commitment",
         "owner": "other",
         "person": null,
-        "producer": "item-extract/1:stub-text",
+        "producer": "item-extract/2:stub-text",
         "review": "candidate",
         "sources": [
           {

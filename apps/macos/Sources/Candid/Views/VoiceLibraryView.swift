@@ -15,7 +15,7 @@ struct VoiceLibraryView: View {
                 Text(L("还没有人。在录音的「说话人」里点「这是谁？」，确认过的声音会出现在这里。"))
                     .typography(.secondary).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
-            ForEach(Array(model.people.enumerated()), id: \.element.id) { index, person in row(person, tint: RecordingSpeakersView.tint(index)) }
+            ForEach(Array(model.people.enumerated()), id: \.element.id) { index, person in row(person, tint: Palette.speaker(index)) }
             if model.busy { ProgressView().controlSize(.small) }
             if let message = model.cleanupMessage { Text(message).typography(.secondary).foregroundStyle(.secondary) }
             if let error = model.error { InlineMessage(kind: .error, text: error) }

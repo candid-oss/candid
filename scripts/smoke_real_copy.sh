@@ -231,6 +231,11 @@ for _ in range(100):
 PY
 }
 send_line "ball state clear"; send_line "ball dock right"; send_line "menu state clear"
+# 资料页：列表与几种详情（最新的录音、带会议结论的录音、还没转写的录音、文件）。
+shoot --name library --command "page library"
+for kind in audio facts pending image; do
+  shoot --name "library-$kind" --command "page library" --command "media $kind"
+done
 for f in "$QA"/*.png; do [[ "$(basename "$f")" == _probe.png ]] || mv "$f" "$OUT/"; done
 python3 - "$OUT/shots.json" "$QA" "$OUT" <<'PY'
 import json, sys

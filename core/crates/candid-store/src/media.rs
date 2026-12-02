@@ -18,6 +18,10 @@ fn field<'a>(v: &'a Value, k: &str) -> Result<&'a str> {
         .filter(|s| !s.is_empty())
         .ok_or_else(|| bad(&format!("缺少 {k}")))
 }
+/// Search text: NFKC, lower case.
+pub(crate) fn search_key(s: &str) -> String {
+    key(s)
+}
 fn key(s: &str) -> String {
     s.nfkc().collect::<String>().to_lowercase()
 }
@@ -104,7 +108,12 @@ impl TimelineStore {
                 items.truncate(v["limit"].as_u64().unwrap_or(100).min(1000) as usize);
                 Ok(json!({"items":items}))
             }
-            "item" => self.media_item(id),
+            "item" => {
+                let mut item = self.media_item(id)?;
+                item["card"] = self.media_card(id, &item)?;
+                Ok(item)
+            }
+            "library" => self.media_library(v),
             "edit" => {
                 self.media_item(id)?;
                 let title = v["title"].as_str().unwrap_or("");
@@ -141,7 +150,9 @@ impl TimelineStore {
             "speaker_people" => self.speaker_people(),
             "delete" => {
                 uuid(id)?;
-                self.db.transaction(||{let mut ids=self.media_part_ids(id)?;ids.push(id.into());for sid in ids{self.voice_refs_forget_later(&sid)?;self.db.execute("INSERT OR IGNORE INTO media_deleted VALUES(?)",&[text(&sid)])?;self.db.execute("DELETE FROM media_objects WHERE id=?",&[text(&sid)])?;self.workflow_drafts_forget(&sid)?;self.db.execute("DELETE FROM store_meta WHERE key=? OR key IN (SELECT replace(key,'workflow.sources/1:','workflows.drafts/1:') FROM store_meta WHERE key LIKE 'workflow.sources/1:%' AND EXISTS(SELECT 1 FROM json_each(value) WHERE value=?))",&[text(format!("workflows.drafts/1:{sid}")),text(&sid)])?;self.db.execute("UPDATE job_checkpoints SET checkpoint='{}' WHERE job_id IN (SELECT job_id FROM jobs WHERE input_ref=?)",&[text(&sid)])?;self.db.execute("UPDATE jobs SET state='cancelled',lease_until_ms=NULL WHERE input_ref=?",&[text(&sid)])?;}Ok(json!({"deleted":id}))})
+                // What the meeting settled goes with the recording (the items go with its messages).
+                let points = self.recording_conversation(id)?.map(|c| format!("{}{c}", crate::items::MEETING_POINTS));
+                self.db.transaction(||{if let Some(k)=&points{self.db.execute("DELETE FROM store_meta WHERE key=?",&[text(k)])?;}let mut ids=self.media_part_ids(id)?;ids.push(id.into());for sid in ids{self.voice_refs_forget_later(&sid)?;self.db.execute("INSERT OR IGNORE INTO media_deleted VALUES(?)",&[text(&sid)])?;self.db.execute("DELETE FROM media_objects WHERE id=?",&[text(&sid)])?;self.workflow_drafts_forget(&sid)?;self.db.execute("DELETE FROM store_meta WHERE key=? OR key IN (SELECT replace(key,'workflow.sources/1:','workflows.drafts/1:') FROM store_meta WHERE key LIKE 'workflow.sources/1:%' AND EXISTS(SELECT 1 FROM json_each(value) WHERE value=?))",&[text(format!("workflows.drafts/1:{sid}")),text(&sid)])?;self.db.execute("UPDATE job_checkpoints SET checkpoint='{}' WHERE job_id IN (SELECT job_id FROM jobs WHERE input_ref=?)",&[text(&sid)])?;self.db.execute("UPDATE jobs SET state='cancelled',lease_until_ms=NULL WHERE input_ref=?",&[text(&sid)])?;}Ok(json!({"deleted":id}))})
             }
             "content" => {
                 self.media_item(id)?;

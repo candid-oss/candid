@@ -1,7 +1,6 @@
 import DesktopPlatform
 import CandidLocalization
 import SwiftUI
-import ConsoleCore
 
 // Disambiguate the established wrapper from the SDK 27 State macro, which CLT omits.
 typealias ViewState<Value> = SwiftUI.State<Value>
@@ -9,11 +8,9 @@ typealias ViewState<Value> = SwiftUI.State<Value>
 @main
 struct CandidApp: App {
     @NSApplicationDelegateAdaptor(DesktopApplicationDelegate.self) private var delegate
-    @ViewState private var store: ConsoleStore?
     @ViewState private var desktop: DesktopSession
     @ViewState private var media: MediaWorkspaceStore
     private let locations: TimelineService.Locations
-    private let configurationError: String?
     private let showMediaOnLaunch: Bool
     @AppStorage("console.appearance") private var preferredAppearance = "system"
     private let forceDark: Bool
@@ -43,20 +40,10 @@ struct CandidApp: App {
         _media = ViewState(initialValue: MediaWorkspaceStore(profile: profile,
                                                              demoRecords: isMock && mediaProfile == nil ? DesktopDemoContent.mediaRecords(now: Date()) : nil))
         _desktop = ViewState(initialValue: DesktopSession(isDemo: args.contains("--mock"), dataRoot: locations.capture, automaticCaptureAvailable: args.contains("--experimental-auto-capture")))
-        do {
-            let service: any ConsoleService
-            if args.contains("--mock") || (!args.contains("--service") && UserDefaults.standard.bool(forKey: "console.demo")) { service = MockService() }
-            else {
-                let index = args.firstIndex(of: "--service")
-                let endpoint = index.flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil } ?? UserDefaults.standard.string(forKey: "console.endpoint") ?? "http://127.0.0.1:8766"
-                service = try DebugClient(endpoint: endpoint)
-            }
-            _store = State(initialValue: ConsoleStore(service: service)); configurationError = nil
-        } catch { _store = State(initialValue: nil); configurationError = error.localizedDescription }
     }
     var body: some Scene {
         Window("Candid", id: "desktop") {
-            DesktopRootView(session: desktop, media: media, store: store, configurationError: configurationError,
+            DesktopRootView(session: desktop, media: media,
                             showMediaOnLaunch: showMediaOnLaunch, delegate: delegate, locations: locations)
                 .frame(minWidth: 1100, minHeight: 700)
                 .preferredColorScheme(appearance)
@@ -97,7 +84,7 @@ struct CandidApp: App {
             // ⌘, opens the same settings page as the main window, on the same backdrop.
             ZStack {
                 WindowBackdrop(tint: .accentColor)
-                SettingsHomeView(session: desktop, deviceSettings: store.map { AnyView(ConsoleConnectionSettings(store: $0)) }, media: media)
+                SettingsHomeView(session: desktop, media: media)
             }
             .visualStyleFromSettings()
             .frame(minWidth: 860, minHeight: 600)
@@ -110,13 +97,11 @@ private struct DesktopRootView: View {
     @Environment(\.openWindow) private var openWindow
     let session: DesktopSession
     let media: MediaWorkspaceStore
-    let store: ConsoleStore?
-    let configurationError: String?
     let showMediaOnLaunch: Bool
     let delegate: DesktopApplicationDelegate
     let locations: TimelineService.Locations
     var body: some View {
-        HomeRootView(session: session, media: media, deviceStore: store, configurationError: configurationError,
+        HomeRootView(session: session, media: media,
                      showMediaOnLaunch: showMediaOnLaunch)
             .task { await media.syncRecordings() }
             .task {

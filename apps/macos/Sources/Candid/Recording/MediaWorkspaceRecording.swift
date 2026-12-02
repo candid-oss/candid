@@ -2,22 +2,9 @@ import Foundation
 import CandidLocalization
 
 extension MediaWorkspaceStore {
-    var pendingRecordingRows: [RecordingSegment] {
-        Dictionary(grouping: recordingInventory.pending, by: \.recordingID).values
-            .compactMap { $0.min { $0.index < $1.index } }
-            .filter { part in !records.contains { $0.id == part.recordingID } }
-            .sorted { $0.occurredAt < $1.occurredAt }
-    }
+    /// Recordings saved on this Mac that the library has not taken yet; they are retried on their own and shown
+    /// only as a warning while that keeps failing.
     var pendingRecordingCount: Int { Set(recordingInventory.pending.map(\.recordingID)).count }
-    var recoveredRecordingCount: Int { recordingInventory.segments.filter(\.recovered).count }
-
-    func recordingLabel(for id: UUID) -> String? {
-        let parts = recordingInventory.segments.filter { $0.recordingID == id || $0.id == id }
-        guard let first = parts.first else { return nil }
-        let end = parts.map { $0.sampleStart + $0.sampleCount }.max() ?? 0
-        return L("%@ 秒", String(format: "%.1f", Double(end) / Double(first.sampleRate)))
-            + (parts.contains(where: \.recovered) ? " · 中断后恢复" : " · 已保存")
-    }
 
     /// Startup recovery and boundary uploads use the same stable IDs and outbox.
     /// Receipts survive successful uploads and intentional media-library deletion.
@@ -62,7 +49,6 @@ extension MediaWorkspaceStore {
                 try await Task.detached(priority: .utility) { try journal.acknowledge(segment) }.value
                 recordingInventory.pending.removeAll { $0.id == segment.id }
                 replace(item)
-                if selectedRecordingID == segment.id { selectedRecordingID = nil; selectedID = item.id }
             }
             let pendingIDs = Set(inventory.pending.map(\.id))
             for segment in inventory.segments where !pendingIDs.contains(segment.id) {

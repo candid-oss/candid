@@ -162,6 +162,15 @@ enum Palette {
                                  NSColor(srgbRed: 1, green: 0.47, blue: 0.47, alpha: 1))
     /// Live microphone or screen capture.
     static let recording = Color.red
+    /// Speakers of a recording, in order of how long they talked: three neutral shades (mockup library.html),
+    /// then repeating. `speakerInk` is the text drawn on them.
+    static func speaker(_ index: Int) -> Color { speakers[index % speakers.count].0 }
+    static func speakerInk(_ index: Int) -> Color { speakers[index % speakers.count].1 }
+    private static let speakers: [(Color, Color)] = [
+        (neutral(light: 0.114, dark: 0.95), neutral(light: 1, dark: 0.114)),
+        (neutral(light: 0.486, dark: 0.604), neutral(light: 1, dark: 0.114)),
+        (neutral(light: 0.741, dark: 0.353), neutral(light: 0.114, dark: 0.95)),
+    ]
     /// Marks AI-made content.
     static let ai = LinearGradient(colors: [Color(red: 0.42, green: 0.4, blue: 1), Color(red: 0.86, green: 0.36, blue: 0.86),
                                             Color(red: 1, green: 0.55, blue: 0.4)], startPoint: .leading, endPoint: .trailing)

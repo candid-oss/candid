@@ -271,7 +271,7 @@ The local channel (`/local/…`, plus `/health` and `/v1/…`) is served only on
 | `/local/agents/query` | POST | Live-read AI sessions as the app (same as the `agent` tool) |
 | `/local/connectors` | GET / POST | Connector management (list, grant, update, revoke, sync, secrets, levels) |
 | `/local/power` | POST | Power reports, the Background Processing pace, status, and the gate and accounting for the platform layer's own background work (see [Models](models.en.md#power)) |
-| `/local/media` | POST | Media management commands (app) |
+| `/local/media` | POST | Media management commands (app); library cards in [Library](library.en.md) |
 | `/local/jobs` | POST | Job management commands (app) |
 | `/local/records` | POST | Record management; with a token only `action=query` is allowed |
 | `/local/models` | POST | Model setting commands |
