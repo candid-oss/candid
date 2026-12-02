@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Candid 今天首页样张</title>
+<style>
+:root{color-scheme:light dark;
+  --desk:#dcdde1; --win:#ffffff; --bar:#f5f5f7; --panel:#ffffff; --well:#f7f7f8; --soft:#f2f2f4; --soft2:#e9e9ec;
+  --line:rgba(0,0,0,.07); --line2:rgba(0,0,0,.12); --line3:rgba(0,0,0,.22);
+  --t1:#1d1d1f; --t2:#6e6e73; --t3:#a2a2a7; --sel:rgba(0,0,0,.06);
+  --rec:#ff3b30; --ok:#2f9e57; --wait:#d97706; --now:#ff3b30;
+  --ev:#1d1d1f; --evbg:rgba(0,0,0,.05);
+  --shadow:0 0 0 .5px rgba(0,0,0,.2),0 22px 60px rgba(0,0,0,.2);
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){
+  --desk:#0c0c0e; --win:#1e1e20; --bar:#262628; --panel:#232325; --well:#1a1a1c; --soft:#2a2a2d; --soft2:#333336;
+  --line:rgba(255,255,255,.07); --line2:rgba(255,255,255,.13); --line3:rgba(255,255,255,.25);
+  --t1:#f2f2f4; --t2:#a3a3aa; --t3:#6c6c73; --sel:rgba(255,255,255,.08); --ev:#f2f2f4; --evbg:rgba(255,255,255,.07);
+  --shadow:0 0 0 .5px rgba(255,255,255,.12),0 22px 60px rgba(0,0,0,.6);
+}}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark;
+  --desk:#0c0c0e; --win:#1e1e20; --bar:#262628; --panel:#232325; --well:#1a1a1c; --soft:#2a2a2d; --soft2:#333336;
+  --line:rgba(255,255,255,.07); --line2:rgba(255,255,255,.13); --line3:rgba(255,255,255,.25);
+  --t1:#f2f2f4; --t2:#a3a3aa; --t3:#6c6c73; --sel:rgba(255,255,255,.08); --ev:#f2f2f4; --evbg:rgba(255,255,255,.07);
+  --shadow:0 0 0 .5px rgba(255,255,255,.12),0 22px 60px rgba(0,0,0,.6);
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--desk);color:var(--t1);font:13px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC",sans-serif;-webkit-font-smoothing:antialiased;padding:16px 16px 48px}
+.num{font-variant-numeric:tabular-nums}
+.meta{max-width:1440px;margin:0 auto 12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.meta h1{font-size:14px;font-weight:600;margin:0 6px 0 0}
+.seg{display:inline-flex;background:rgba(0,0,0,.07);border-radius:8px;padding:2px}
+:root[data-theme=dark] .seg{background:rgba(255,255,255,.08)}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .seg{background:rgba(255,255,255,.08)}}
+.seg button{border:0;background:transparent;color:var(--t2);font:inherit;font-size:12px;padding:3px 10px;border-radius:6px;cursor:pointer}
+.seg button.on{background:var(--win);color:var(--t1);font-weight:600;box-shadow:0 0 0 .5px var(--line2),0 1px 2px rgba(0,0,0,.08)}
+.note{color:var(--t2);font-size:12px;max-width:1440px;margin:0 auto 12px}
+.win{max-width:1440px;min-height:880px;margin:0 auto;background:var(--win);border-radius:12px;box-shadow:var(--shadow);overflow:hidden;display:flex;flex-direction:column}
+.tool{height:52px;flex:none;display:flex;align-items:center;padding:0 14px;gap:8px;background:var(--bar);border-bottom:.5px solid var(--line)}
+.lights{display:flex;gap:8px;margin-right:22px}.lights i{width:12px;height:12px;border-radius:50%}
+.lights i:nth-child(1){background:#ff5f57}.lights i:nth-child(2){background:#febc2e}.lights i:nth-child(3){background:#28c840}
+.tabs{display:flex;gap:2px}.tabs span{padding:5px 12px;border-radius:7px;color:var(--t2);font-weight:500}
+.tabs span.on{background:var(--sel);color:var(--t1);font-weight:600}
+.sp{flex:1}
+.pill{display:flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:8px;border:.5px solid var(--line2);background:var(--win);font-weight:500;font-size:12px;color:var(--t1)}
+.dot{width:7px;height:7px;border-radius:50%;display:inline-block;flex:none}
+.page{flex:1;padding:22px 28px 28px;display:flex;flex-direction:column;gap:18px}
+.head{display:flex;align-items:baseline;gap:12px}
+.date{font-size:26px;font-weight:700;letter-spacing:-.4px}
+.date small{font-size:14px;font-weight:500;color:var(--t2);margin-left:8px;letter-spacing:0}
+.arrows{color:var(--t3);font-size:15px;letter-spacing:10px}
+.lede{font-size:15px;color:var(--t1);max-width:860px}
+.lede .k{color:var(--t2)}
+.card{background:var(--panel);border:1px solid var(--line2);border-radius:12px}
+.ct{display:flex;align-items:baseline;justify-content:space-between;padding:12px 14px 0}
+.ct h3{margin:0;font-size:12px;font-weight:600;color:var(--t2);letter-spacing:.1px}
+.ct a{font-size:12px;color:var(--t2);text-decoration:none}
+.cb{padding:8px 14px 12px}
+.app{border-radius:23%;display:inline-grid;place-items:center;color:#fff;font-weight:700;flex:none;position:relative;overflow:hidden;box-shadow:inset 0 0 0 .5px rgba(0,0,0,.18)}
+.app:after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(255,255,255,.28),rgba(255,255,255,0) 55%)}
+.row{display:flex;align-items:center;gap:10px;padding:7px 0;border-top:.5px solid var(--line)}
+.row:first-child{border-top:0}
+.row .tm{width:44px;color:var(--t2);font-size:12px;flex:none}
+.row .tx{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .sub{color:var(--t2);font-size:12px}
+.tag{font-size:11px;color:var(--t2);border:.5px solid var(--line2);border-radius:5px;padding:0 5px;flex:none}
+.tag.w{color:var(--wait);border-color:color-mix(in srgb,var(--wait) 40%,transparent)}
+.bar{height:6px;border-radius:3px;background:var(--soft2);overflow:hidden;flex:1}
+.bar i{display:block;height:100%;border-radius:3px}
+.hide{display:none!important}
+/* ---------- ribbon ---------- */
+.ribbon{position:relative;padding:12px 14px 10px}
+.axis{position:relative;height:16px;margin-left:56px;color:var(--t3);font-size:11px}
+.axis span{position:absolute;transform:translateX(-50%)}
+.lane{display:flex;align-items:center;height:var(--h,30px);margin-top:6px}
+.lane .ln{width:56px;flex:none;color:var(--t2);font-size:11px}
+.track{position:relative;flex:1;height:100%;border-radius:7px;background:var(--well)}
+.seg2{position:absolute;top:3px;bottom:3px;border-radius:5px;display:flex;align-items:center;gap:6px;padding:0 7px;overflow:hidden;white-space:nowrap;font-size:12px}
+.seg2.ev{background:var(--evbg);border:1px solid var(--line2);color:var(--ev);font-weight:500}
+.seg2.act{background:var(--panel);border:1px solid var(--line2)}
+.seg2.act b{font-weight:600}
+.seg2.app2{top:6px;bottom:6px;padding:0;border-radius:4px}
+.tick{position:absolute;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:var(--t2)}
+.away{position:absolute;top:3px;bottom:3px;border-radius:5px;background:repeating-linear-gradient(135deg,transparent 0 4px,var(--line) 4px 5px)}
+.nowline{position:absolute;top:28px;bottom:6px;width:1.5px;background:var(--now);border-radius:1px}
+.nowline:before{content:attr(data-t);position:absolute;top:-16px;left:50%;transform:translateX(-50%);font-size:10px;color:var(--now);font-weight:600;background:var(--panel);padding:0 3px}
+.future{position:absolute;top:0;bottom:0;right:0;border-radius:0 7px 7px 0;background:linear-gradient(90deg,var(--panel),transparent);opacity:.0}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.grid2{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);gap:16px;align-items:start}
+.hero{font-size:22px;font-weight:600;letter-spacing:-.3px;line-height:1.35;max-width:780px}
+.hero .k{color:var(--t2);font-weight:500}
+.stats{display:flex;gap:22px;color:var(--t2);font-size:12px}
+.stats b{display:block;font-size:20px;color:var(--t1);font-weight:600;letter-spacing:-.2px}
+/* blocks list (B) */
+.blk{display:grid;grid-template-columns:58px minmax(0,1fr) 168px;gap:14px;padding:12px 14px;border-top:.5px solid var(--line);align-items:start}
+.blk:first-child{border-top:0}
+.blk .t{color:var(--t2);font-size:12px;padding-top:2px}
+.blk .ttl{font-size:14px;font-weight:600}
+.blk .ml{color:var(--t2);font-size:12.5px;margin-top:2px}
+.blk .ap{display:flex;gap:4px;margin-top:7px;align-items:center;color:var(--t2);font-size:11px}
+.thumbs{display:flex;gap:4px;justify-content:flex-end}
+.thumbs i{width:52px;height:33px;border-radius:5px;border:.5px solid var(--line2);background:var(--soft)}
+/* agenda (B,C) */
+.agenda{position:relative;margin:6px 0 4px}
+.hr{display:flex;height:34px;border-top:.5px solid var(--line);color:var(--t3);font-size:11px}
+.hr span{width:42px;flex:none;transform:translateY(-7px);background:var(--panel)}
+.evb{position:absolute;left:46px;right:4px;border-radius:6px;padding:3px 7px;font-size:12px;overflow:hidden;border-left:3px solid var(--t1);background:var(--evbg)}
+.evb .s{color:var(--t2);font-size:11px}
+/* day column (C) */
+.daycol{display:grid;grid-template-columns:48px minmax(0,1fr) minmax(0,1fr);position:relative}
+.daycol .colh{font-size:11px;color:var(--t2);font-weight:600;padding:0 8px 6px}
+.dc-hours{position:relative}
+.dc-lane{position:relative;border-left:.5px solid var(--line)}
+.dc-hour{height:46px;border-top:.5px solid var(--line);color:var(--t3);font-size:11px}
+.dc-hour span{display:inline-block;transform:translateY(-8px);background:var(--panel);padding-right:4px}
+.dcb{position:absolute;left:6px;right:6px;border-radius:7px;padding:4px 8px;font-size:12px;overflow:hidden;border:1px solid var(--line2);background:var(--panel)}
+.dcb .s{color:var(--t2);font-size:11px}
+.dcb.cal{background:var(--evbg);border-left:3px solid var(--t1)}
+.dcb.raw{background:var(--well)}
+.sizes .card{outline:1px dashed rgba(255,59,48,.5);outline-offset:3px}
+.annot{display:none;font-size:11px;color:#d70015;margin-top:4px}
+.sizes .annot{display:block}
+</style>
+</head>
+<body>
+<div class="meta">
+  <h1>今天首页 · 三个方向</h1>
+  <div class="seg" id="vSeg"><button data-v="a" class="on">A 日带</button><button data-v="b">B 叙事</button><button data-v="c">C 日历为骨架（超出你提的范围）</button></div>
+  <div class="seg" id="sSeg"><button data-s="org" class="on">整理已跑</button><button data-s="raw">只有原始记录</button></div>
+  <div class="seg" id="tSeg"><button data-t="">跟随系统</button><button data-t="light">浅色</button><button data-t="dark">深色</button></div>
+  <label class="note"><input type="checkbox" id="sz"> 尺寸标注</label>
+</div>
+<p class="note" id="vnote"></p>
+
+<div class="win" id="win">
+  <div class="tool">
+    <div class="lights"><i></i><i></i><i></i></div>
+    <div class="tabs"><span class="on">今天</span><span>回看</span><span>关于我</span><span>设置</span></div>
+    <div class="sp"></div>
+    <span class="pill"><span class="dot" style="background:var(--rec)"></span>记录中<span style="color:var(--t2);font-weight:400" class="org">· 整理到 14:05</span><span style="color:var(--t2);font-weight:400" class="raw">· 整理等待接电源</span></span>
+  </div>
+
+  <!-- ================= A 日带 ================= -->
+  <div class="page" data-view="a">
+    <div class="head"><span class="date">12月2日<small>周三 · 今天</small></span><span class="arrows">‹ ›</span><span class="sp"></span><span class="stats num"><span>在电脑前 <b>6 时 12 分</b></span><span>会议 <b>2 场</b></span><span>问 AI <b>38 次</b></span><span>邮件 <b>12 封</b></span></span></div>
+    <div class="lede org">上午把<b>设置页重排</b>做完并装机，中午和设计组过了<b>首页方向</b>；下午在查<b>回看截图卡顿</b>，还有 2 件事等你回。</div>
+    <div class="lede raw"><span class="k">还没整理成活动 · 等待接电源。</span>大半时间在 <b>Ghostty</b>（2 时 40 分）和 <b>Chrome</b>（1 时 35 分），开过 2 场会，问了 AI 38 次。</div>
+
+    <div class="card">
+      <div class="ribbon">
+        <div class="axis num" id="axA"></div>
+        <div class="lane" style="--h:34px"><span class="ln">日程</span><div class="track" id="laneCal"></div></div>
+        <div class="lane org" style="--h:44px"><span class="ln">在做什么</span><div class="track" id="laneAct"></div></div>
+        <div class="lane" style="--h:26px"><span class="ln">应用</span><div class="track" id="laneApp"></div></div>
+        <div class="lane" style="--h:20px"><span class="ln">问 AI</span><div class="track" id="laneAI"></div></div>
+        <div class="nowline" id="nowA" data-t="14:18"></div>
+      </div>
+      <div class="annot" style="padding:0 14px 8px">日带 08:00–20:00，宽 1384px ≈ 每小时 110px。段名 ≥ 56px 才写字（每 12px 约 1 字）；「在做什么」轨整理没跑时隐藏，应用轨照常显示。离开超过 20 分钟画斜纹。</div>
+    </div>
+
+    <div class="grid3">
+      <div class="card"><div class="ct"><h3>接下来</h3><a>日历 ›</a></div><div class="cb" id="nextA"></div>
+        <div class="annot" style="padding:0 14px 8px">下一场会 + 今天剩下的日程，最多 4 行；每行约 24 字</div></div>
+      <div class="card"><div class="ct"><h3>等你处理</h3><a>全部 5 ›</a></div><div class="cb" id="waitA"></div>
+        <div class="annot" style="padding:0 14px 8px">来自邮件、聊天、录音里抽出的承诺；整理没跑时只剩「未回邮件」</div></div>
+      <div class="card"><div class="ct"><h3>时间去哪了</h3><a>回看 ›</a></div><div class="cb" id="appsA"></div>
+        <div class="annot" style="padding:0 14px 8px">前台时长前 5 个应用，来自 overview，不依赖模型</div></div>
+    </div>
+  </div>
+
+  <!-- ================= B 叙事 ================= -->
+  <div class="page hide" data-view="b">
+    <div class="head"><span class="date">12月2日<small>周三 · 今天</small></span><span class="arrows">‹ ›</span></div>
+    <div class="grid2">
+      <div style="display:flex;flex-direction:column;gap:16px">
+        <div class="hero org">设置页重排做完并装机，和设计组定了首页方向，<span class="k">下午在查回看截图卡顿。</span></div>
+        <div class="hero raw">6 小时 12 分，<span class="k">大半在 Ghostty 和 Chrome。整理等接上电源后开始。</span></div>
+        <div class="stats num"><span><b>6:12</b>在电脑前</span><span><b>2</b>场会</span><span><b>38</b>次问 AI</span><span><b>12</b>封邮件</span><span><b>3</b>件等你</span></div>
+        <div class="card"><div class="ct"><h3 class="org">今天的几段</h3><h3 class="raw">今天的几段（按窗口归并，未经模型整理）</h3><a>回看 ›</a></div><div id="blocksB"></div>
+          <div class="annot" style="padding:0 14px 8px">每段：段名 ≤ 12 字 + 主线 ≤ 60 字（两行）+ 应用图标与时长 + 3 张代表截图。没整理时段名用「应用 · 窗口名」，主线换成这段里各窗口与时长。</div></div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:16px">
+        <div class="card"><div class="ct"><h3>日程</h3><a>日历 ›</a></div><div class="cb"><div class="agenda" id="agendaB"></div></div></div>
+        <div class="card"><div class="ct"><h3>等你处理</h3><a>全部 ›</a></div><div class="cb" id="waitB"></div></div>
+        <div class="card"><div class="ct"><h3>问过 AI</h3><a>38 次 ›</a></div><div class="cb" id="aiB"></div></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= C 日历为骨架 ================= -->
+  <div class="page hide" data-view="c">
+    <div class="head"><span class="date">12月2日<small>周三 · 今天</small></span><span class="arrows">‹ ›</span><span class="sp"></span><span class="stats num"><span>在电脑前 <b>6 时 12 分</b></span><span>问 AI <b>38 次</b></span><span>等你 <b>3 件</b></span></span></div>
+    <div class="grid2" style="grid-template-columns:minmax(0,1.7fr) minmax(0,1fr)">
+      <div class="card"><div class="ct"><h3>计划 · 实际</h3><a>回看 ›</a></div>
+        <div class="cb"><div class="daycol" id="dayC"></div></div>
+        <div class="annot" style="padding:0 14px 8px">像「日历」App 的日视图：左列是日历里的安排，右列是记录到的实际活动（整理过写段名，没整理写主要应用与窗口）。一小时 46px，08:00–20:00 一屏放下。</div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:16px">
+        <div class="card"><div class="ct"><h3>此刻</h3></div><div class="cb" id="nowC"></div></div>
+        <div class="card"><div class="ct"><h3>等你处理</h3><a>全部 ›</a></div><div class="cb" id="waitC"></div></div>
+        <div class="card"><div class="ct"><h3>时间去哪了</h3></div><div class="cb" id="appsC"></div></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// Synthetic content for layout only (marked SYNTHETIC in spirit: no real data).
+const H0=8,H1=20,NOW=14.3;
+const apps={gh:["Ghostty","#2b2b2b","G"],ch:["Chrome","#4285f4","C"],xc:["Xcode","#1c7cf4","X"],wx:["微信","#07c160","微"],cl:["Claude","#d97757","C"],fg:["Figma","#a259ff","F"],ml:["邮件","#2f8cff","✉"],zm:["腾讯会议","#2d7cf6","会"]};
+const cal=[[10,10.25,"站会","腾讯会议 · 6 人"],[12.5,13.25,"首页方向评审","设计组 · 3 人"],[14.5,15.25,"回看性能排查","和后端"],[16,16.5,"1:1","每周"],[18,18.5,"健身",""]];
+const acts=[[9.2,10,"设置页重排","把模型设置合到一页"],[10,10.25,"站会","同步本周进度"],[10.3,11.9,"设置页重排","连接页回来，每页带高级"],[11.9,12.4,"装机核对","在副本上截图核对"],[12.5,13.25,"首页方向评审","定了横向日带"],[13.6,14.3,"回看截图卡顿","查解码与重绘"]];
+const away=[[12.4,12.5],[13.25,13.6]];
+const appRuns=[[9.2,9.9,"gh"],[9.9,10,"ch"],[10,10.25,"zm"],[10.3,11.2,"gh"],[11.2,11.5,"ch"],[11.5,11.9,"xc"],[11.9,12.4,"ch"],[12.5,13.25,"zm"],[13.6,13.9,"wx"],[13.9,14.3,"gh"]];
+const aiTicks=[9.4,9.5,9.7,10.4,10.5,10.6,10.9,11.0,11.3,11.6,11.7,12.0,12.1,13.7,13.95,14.05,14.15,14.2];
+const topApps=[["gh",160],["ch",95],["zm",60],["xc",24],["wx",18]];
+const waits=[["邮件","王凯：周四前确认报价？","w","2 小时前"],["微信","李想：评审稿发我一份","w","13:20"],["录音","你答应：周五前给出首页样张","","站会"]];
+const waitsRaw=[["邮件","3 封未回邮件，最早一封 9:12","w",""],["日历","14:30 回看性能排查","",""]];
+const aiQs=[["14:15","SwiftUI 里 Menu 的 Section 怎么排序"],["13:58","CGImage 解码一次多处复用的写法"],["11:40","Rust 里可选上限的 JSON 怎么表示 null"]];
+const pct=h=>((h-H0)/(H1-H0)*100).toFixed(3)+"%";
+const wid=(a,b)=>((b-a)/(H1-H0)*100).toFixed(3)+"%";
+const fmt=h=>{const m=Math.round(h*60);return String(Math.floor(m/60)).padStart(2,"0")+":"+String(m%60).padStart(2,"0")};
+const icon=(k,s=18)=>{const a=apps[k];return `<span class="app" style="width:${s}px;height:${s}px;background:${a[1]};font-size:${s*.5}px">${a[2]}</span>`};
+const $=id=>document.getElementById(id);
+function axis(el){let h="";for(let i=H0;i<=H1;i+=2)h+=`<span style="left:${pct(i)}">${String(i).padStart(2,"0")}:00</span>`;el.innerHTML=h}
+function ribbon(){
+  axis($("axA"));
+  $("laneCal").innerHTML=cal.map(([a,b,t,s])=>`<div class="seg2 ev" style="left:${pct(a)};width:${wid(a,b)}" title="${t}">${(b-a)*110>56?t:""}</div>`).join("");
+  $("laneAct").innerHTML=acts.map(([a,b,t,m])=>`<div class="seg2 act" style="left:${pct(a)};width:${wid(a,b)}"><b>${(b-a)*110>56?t:""}</b><span style="color:var(--t2)">${(b-a)*110>150?m:""}</span></div>`).join("")+away.map(([a,b])=>`<div class="away" style="left:${pct(a)};width:${wid(a,b)}"></div>`).join("");
+  $("laneApp").innerHTML=appRuns.map(([a,b,k])=>`<div class="seg2 app2" style="left:${pct(a)};width:${wid(a,b)};background:${apps[k][1]};opacity:.85" title="${apps[k][0]}"></div>`).join("");
+  $("laneAI").innerHTML=aiTicks.map(h=>`<div class="tick" style="left:${pct(h)}"></div>`).join("");
+  const now=$("nowA");now.style.left=`calc(14px + 56px + (100% - 28px - 56px) * ${(NOW-H0)/(H1-H0)})`;
+}
+function nextList(){return cal.filter(c=>c[1]>NOW).slice(0,4).map(([a,b,t,s],i)=>`<div class="row"><span class="tm num">${fmt(a)}</span><span class="tx">${t}${s?` <span class="sub">· ${s}</span>`:""}</span>${i==0?`<span class="tag">12 分钟后</span>`:""}</div>`).join("")}
+function waitList(raw){return (raw?waitsRaw:waits).map(([k,t,w,s])=>`<div class="row"><span class="tag ${w}">${k}</span><span class="tx">${t}</span><span class="sub">${s}</span></div>`).join("")}
+function appList(){const max=topApps[0][1];return topApps.map(([k,m])=>`<div class="row">${icon(k)}<span style="width:64px">${apps[k][0]}</span><span class="bar"><i style="width:${m/max*100}%;background:${apps[k][1]}"></i></span><span class="sub num" style="width:72px;text-align:right;white-space:nowrap">${Math.floor(m/60)?Math.floor(m/60)+" 时 ":""}${m%60} 分</span></div>`).join("")}
+function blocks(raw){
+  const org=[["13:36","回看截图卡顿","截图每次重绘都在解码；改成解码一次、按需缩放后主图 15 毫秒出现。",["gh","wx"],"42 分"],["12:30","首页方向评审","比了横向和竖向，定横向日带；首页要一眼看到今天发生了什么。",["zm","fg"],"45 分"],["11:54","装机核对","在真实资料库副本上逐页截图，核对设置页和今天页。",["ch","xc"],"30 分"],["10:18","设置页重排","模型设置合到一页，连接页回来，每页底部带可展开的高级。",["gh","ch","xc"],"1 时 36 分"],["10:00","站会","同步本周进度；你答应周五前给出首页样张。",["zm"],"15 分"]];
+  const rw=[["13:54","Ghostty · candid — swift build","Ghostty 24 分 · 微信 18 分（和李想、设计群）",["gh","wx"],"42 分"],["12:30","腾讯会议 · 首页方向评审","腾讯会议 45 分 · Figma 6 分",["zm","fg"],"51 分"],["11:54","Chrome · Candid 设置 — 本地预览","Chrome 30 分 · Xcode 8 分",["ch","xc"],"38 分"],["10:18","Ghostty · claude — release-recovery","Ghostty 54 分 · Chrome 18 分 · Xcode 24 分",["gh","ch","xc"],"1 时 36 分"]];
+  return (raw?rw:org).map(([t,ttl,ml,ap,d])=>`<div class="blk"><span class="t num">${t}</span><div><div class="ttl">${ttl}</div><div class="ml">${ml}</div><div class="ap">${ap.map(k=>icon(k,16)).join("")}<span style="margin-left:4px">${d}</span></div></div><div class="thumbs"><i></i><i></i><i></i></div></div>`).join("");
+}
+function agenda(el,from=9,to=19){let h="";for(let i=from;i<=to;i++)h+=`<div class="hr"><span class="num">${String(i).padStart(2,"0")}:00</span></div>`;
+  h+=cal.filter(c=>c[0]>=from&&c[0]<to).map(([a,b,t,s])=>`<div class="evb" style="top:${(a-from)*34}px;height:${Math.max(20,(b-a)*34-2)}px;${b<NOW?"opacity:.55":""}"><b>${t}</b> <span class="s">${fmt(a)}${s?" · "+s:""}</span></div>`).join("");
+  h+=`<div style="position:absolute;left:42px;right:0;top:${(NOW-from)*34}px;height:1.5px;background:var(--now)"></div>`;
+  el.innerHTML=h;el.style.height=((to-from)*34+34)+"px"}
+function dayCol(raw){
+  const from=8,to=20,ph=46;let hours="";for(let i=from;i<to;i++)hours+=`<div class="dc-hour"><span class="num">${String(i).padStart(2,"0")}:00</span></div>`;
+  const calB=cal.map(([a,b,t,s])=>`<div class="dcb cal" style="top:${(a-from)*ph+22}px;height:${Math.max(22,(b-a)*ph-3)}px;${b<NOW?"opacity:.6":""}"><b>${t}</b><div class="s">${fmt(a)}–${fmt(b)}</div></div>`).join("");
+  const actsRaw=[[9.2,10,"Ghostty · claude","Chrome 6 分"],[10,10.25,"腾讯会议",""],[10.3,11.9,"Ghostty · release-recovery","Chrome 18 分 · Xcode 24 分"],[11.9,12.4,"Chrome · 本地预览",""],[12.5,13.25,"腾讯会议 · 首页方向评审","Figma 6 分"],[13.6,14.3,"Ghostty · swift build","微信 18 分"]];
+  const actB=(raw?actsRaw:acts).map(([a,b,t,m])=>`<div class="dcb ${raw?"raw":""}" style="top:${(a-from)*ph+22}px;height:${Math.max(22,(b-a)*ph-3)}px"><b>${t}</b>${(b-a)*ph>40&&m?`<div class="s">${m}</div>`:""}</div>`).join("");
+  const nowY=(NOW-from)*ph+22;
+  $("dayC").innerHTML=`<div class="dc-hours"><div class="colh">&nbsp;</div>${hours}</div><div class="dc-lane"><div class="colh">日历里的安排</div>${hours.replace(/<span[^>]*>.*?<\/span>/g,"")}${calB}</div><div class="dc-lane"><div class="colh">实际在做</div>${hours.replace(/<span[^>]*>.*?<\/span>/g,"")}${actB}<div style="position:absolute;left:0;right:0;top:${nowY}px;height:1.5px;background:var(--now)"></div></div>`;
+}
+function nowCard(raw){return `<div class="row">${icon("gh",22)}<div class="tx"><b>${raw?"Ghostty · candid — swift build":"回看截图卡顿"}</b><div class="sub">${raw?"已持续 24 分钟":"已持续 42 分钟 · 最近问 AI：CGImage 解码一次多处复用"}</div></div></div><div class="row"><span class="tag">下一场</span><span class="tx">14:30 回看性能排查</span><span class="sub">12 分钟后</span></div>`}
+function render(){
+  const raw=state.s==="raw";
+  document.querySelectorAll(".org").forEach(e=>e.classList.toggle("hide",raw));
+  document.querySelectorAll(".raw").forEach(e=>e.classList.toggle("hide",!raw));
+  document.querySelectorAll("[data-view]").forEach(e=>e.classList.toggle("hide",e.dataset.view!==state.v));
+  ribbon();
+  $("nextA").innerHTML=nextList();$("waitA").innerHTML=waitList(raw);$("appsA").innerHTML=appList();
+  $("blocksB").innerHTML=blocks(raw);agenda($("agendaB"));$("waitB").innerHTML=waitList(raw);
+  $("aiB").innerHTML=aiQs.map(([t,q])=>`<div class="row"><span class="tm num">${t}</span><span class="tx">${q}</span></div>`).join("");
+  dayCol(raw);$("nowC").innerHTML=nowCard(raw);$("waitC").innerHTML=waitList(raw);$("appsC").innerHTML=appList();
+  $("vnote").textContent={a:"A 日带：一句话总结 + 一条横向日带（日程、在做什么、应用、问 AI 四条轨）+ 三张卡（接下来 / 等你处理 / 时间去哪了）。信息最密，一屏看完一天；和回看的横向时间线是同一种语言。",
+    b:"B 叙事：左边一句大标题和今天的几段（像日报），右边日历日程、等你处理、问过 AI。读起来最像「今天发生了什么」，但一屏只放得下 4–5 段。",
+    c:"C 日历为骨架（超出你提的范围）：像「日历」App 的日视图，左列是计划、右列是实际，一眼看出安排和实际做的偏差；右栏是此刻和待办。最 Mac 原生，代价是没日程的人左列是空的。"}[state.v];
+}
+const state={v:"a",s:"org"};
+const bind=(id,key)=>$(id).addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;[...$(id).children].forEach(x=>x.classList.toggle("on",x===b));
+  if(key==="t"){b.dataset.t?document.documentElement.setAttribute("data-theme",b.dataset.t):document.documentElement.removeAttribute("data-theme");return}
+  state[key]=b.dataset[key];render()});
+bind("vSeg","v");bind("sSeg","s");bind("tSeg","t");
+$("sz").addEventListener("change",e=>$("win").classList.toggle("sizes",e.target.checked));
+render();
+</script>
+</body>
+</html>
