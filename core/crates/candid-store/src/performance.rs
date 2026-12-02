@@ -132,8 +132,12 @@ impl TimelineStore {
         let today_windows: std::collections::HashSet<_> = rows.iter()
             .filter(|row| today_input(row.3)).filter_map(|row| row.4.clone()).collect();
         let mut rows = rows;
+        // During the first processing run the newest day goes through end to end before older days start
+        // (docs/specs/fresh-start.md#first-run); outside it every row has the same first key.
+        let newest_first = self.fresh_start_running()?;
         rows.sort_by(|a, b| {
             let rank = |row: &(String, String, Option<String>, i64, Option<String>, i64)| (
+                if newest_first && crate::fresh_start::run::RUN_KINDS.contains(&row.1.as_str()) { -self.clock.zone.day_start(self.clock.zone.local(row.3).date()) } else { 0 },
                 !(today_input(row.3) || row.4.as_ref().is_some_and(|window| today_windows.contains(window))),
                 crate::job_priority::job_priority(&row.1), row.5,
             );

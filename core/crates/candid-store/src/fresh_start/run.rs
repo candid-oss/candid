@@ -132,6 +132,13 @@ impl TimelineStore {
         Ok(self.run_state()?["state"] == "running")
     }
 
+    /// Screenshots taken before the first run started are history. Of those only chat clients get a vision
+    /// reading: the stored OCR already feeds block cutting and block readings for every other window
+    /// (docs/specs/fresh-start.md#first-run). `None` until a run was started on this library.
+    pub(crate) fn fresh_start_history_cutoff(&self) -> Result<Option<i64>> {
+        Ok(self.run_state()?["started_ms"].as_i64())
+    }
+
     pub(crate) fn fresh_start_paused(&self) -> Result<bool> {
         Ok(self.run_state()?["state"] == "paused")
     }
@@ -329,16 +336,16 @@ impl TimelineStore {
         Ok(true)
     }
 
-    /// Minutes left: once the run has done enough to measure, pending work at the measured pace; before that the
-    /// estimate.
-    fn run_remaining(&self, pending: &[i64], started: i64, elapsed: i64, planned: f64) -> Result<i64> {
+    /// Minutes left: only once the run has done enough to measure, pending work at the measured pace; else 0.
+    fn run_remaining(&self, pending: &[i64], started: i64, elapsed: i64) -> Result<i64> {
         let done = self.db.scalar(&format!(
             "SELECT COUNT(*) FROM jobs WHERE state IN ('done','failed') AND updated_ms>=? AND {}", kinds_sql()), &[int(started)])?;
         if done >= 20 && elapsed >= 5 * 60_000 {
             let per_minute = done as f64 / (elapsed as f64 / 60_000.0);
             return Ok((pending.len() as f64 / per_minute).ceil() as i64);
         }
-        Ok(planned.ceil() as i64)
+        // Nothing measured yet: no number is better than a made-up one.
+        Ok(0)
     }
 
     fn run_spent(&self, started: i64, until: i64) -> Result<Value> {
@@ -374,7 +381,7 @@ impl TimelineStore {
         }
         let pending = if phase == "not_started" { vec![] } else { self.pending_times(from, cutoff)? };
         let busy: Vec<bool> = bounds.windows(2).map(|w| pending.iter().any(|t| *t >= w[0] && *t < w[1])).collect();
-        let days_read = if phase == "done" { days as usize } else if phase == "not_started" { 0 } else { busy.iter().filter(|b| !**b).count() };
+        let days_read = if phase == "done" { days as usize } else if phase == "not_started" { 0 } else { busy.iter().rev().take_while(|b| !**b).count() };
         let current_day = busy.iter().position(|b| *b).map(|i| i + 1);
         let stage = |kind: &str| -> Result<Value> {
             let (done, total) = self.db.first(&format!(
@@ -402,8 +409,6 @@ impl TimelineStore {
         let planned = estimate["minutes"].as_f64().unwrap_or_else(|| minutes(calls, latency, remote) as f64);
         let spent = if phase == "not_started" { json!({"calls": 0, "cpu_ms": 0, "cost": null}) }
             else if phase == "done" { state["spent"].clone() } else { self.run_spent(started, now)? };
-        let queued = self.db.scalar(&format!("SELECT COUNT(*) FROM jobs WHERE state IN ('queued','running') AND {}", kinds_sql()), &[])?;
-        let remaining_calls = (calls - spent["calls"].as_i64().unwrap_or(0)).max(queued);
         let elapsed = match phase.as_str() {
             "not_started" => 0,
             "done" => state["finished_ms"].as_i64().unwrap_or(now) - started,
@@ -430,7 +435,7 @@ impl TimelineStore {
             "provider": state["provider"].clone().as_str().map(str::to_string).or_else(|| summary.and_then(|p| p["name"].as_str().map(str::to_string))),
             "estimate": {"calls": calls, "minutes": planned as i64, "stages": estimate["stages"], "provider": estimate["provider"]},
             "spent": {"calls": spent["calls"], "cpu_ms": spent["cpu_ms"], "cost": spent["cost"], "elapsed_ms": elapsed.max(0)},
-            "remaining_minutes": if phase == "done" { 0 } else { self.run_remaining(&pending, started, elapsed, planned * remaining_calls as f64 / calls.max(1) as f64)? },
+            "remaining_minutes": if phase == "done" { 0 } else { self.run_remaining(&pending, started, elapsed)? },
             "waiting": waiting,
             "started_ms": state["started_ms"],
             "finished_ms": state["finished_ms"],

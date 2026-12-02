@@ -64,13 +64,10 @@ struct FreshStartOffer: View {
         }
     }
 
+    /// Which service gets the content; no time or call count until the run has measured its own pace.
     private var estimateLine: String? {
-        guard let estimate = model.plan?.estimate else { return nil }
-        let time = FreshStartModel.duration(minutes: estimate.minutes)
-        if let provider = estimate.provider {
-            return L("整理预计约 %@，大约 %@ 次模型调用，内容交给 %@ 处理。", time, estimate.calls, provider)
-        }
-        return L("整理预计约 %@，大约 %@ 次模型调用。", time, estimate.calls)
+        guard let provider = model.plan?.estimate.provider else { return nil }
+        return L("内容交给 %@ 处理。", provider)
     }
 
     private var working: some View {
@@ -115,11 +112,10 @@ struct FirstRunStart: View {
     }
 
     private var estimate: String {
-        let time = FreshStartModel.duration(minutes: status.estimate.minutes)
         if let provider = status.estimate.provider ?? status.provider {
-            return L("预计约 %@，大约 %@ 次模型调用，内容交给 %@ 处理。不用等插电，可以随时暂停。", time, status.estimate.calls, provider)
+            return L("先读最近一天，读完就写下第一版认识，再接着读更早的。内容交给 %@ 处理。不用等插电，可以随时暂停。", provider)
         }
-        return L("预计约 %@，大约 %@ 次模型调用。不用等插电，可以随时暂停。", time, status.estimate.calls)
+        return L("先读最近一天，读完就写下第一版认识，再接着读更早的。不用等插电，可以随时暂停。")
     }
 }
 
@@ -132,8 +128,7 @@ struct FirstRunProgress: View {
         InlinePanel {
             VStack(alignment: .leading, spacing: Space.s) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(L("正在认识你：已读 %@ 天中的 %@ 天", status.days, status.daysRead))
-                        .typography(.headline, digits: true)
+                    Text(title).typography(.headline, digits: true)
                     Spacer()
                     if status.state == .paused {
                         QuietButton(title: L("继续"), emphasized: true) { Task { await model.resume() } }.disabled(model.sending)
@@ -154,6 +149,13 @@ struct FirstRunProgress: View {
         let stages = status.stages.filter { $0.total > 0 }
         let inDay = stages.isEmpty ? 0 : stages.map { Double($0.done) / Double($0.total) }.reduce(0, +) / Double(stages.count)
         return min(1, max(Double(status.daysRead) / Double(status.days), inDay))
+    }
+
+    /// What is known so far, in days: the newest day first, then the older ones.
+    private var title: String {
+        if status.daysRead == 0 { return L("正在认识你：先读最近一天") }
+        if status.daysRead >= status.days { return L("已认识最近 %@ 天", status.days) }
+        return L("已认识最近 %@ 天 · 正在读更早的 %@ 天", status.daysRead, status.days - status.daysRead)
     }
 
     private var detail: String {

@@ -201,3 +201,44 @@ fn the_first_run_needs_a_model_and_an_old_library_runs_on_its_last_days() {
     assert_eq!(fx.store.fresh_start_archive().unwrap(), None);
     assert!(meta(&fx.store, ARCHIVE_KEY).is_none());
 }
+
+fn screen(fx: &Fx, app: &str, key: &str, at: i64, ocr: &str) -> String {
+    let mut s = IngestEvent::new(key, "screen.shot", Some(at));
+    s.app_name = Some(app.into());
+    s.title = Some(app.into());
+    let mut o = IngestEvent::new(&format!("{key}-ocr"), "image.text", Some(at));
+    o.parent_key = Some(key.into());
+    o.app_name = Some(app.into());
+    o.payload = json!({"image_event_id": "pending", "method": "ocr"});
+    o.text = vec![IngestText::new("ocr", ocr)];
+    fx.store.ingest(&IngestBatch::events(&fx.source, vec![s, o])).unwrap();
+    fx.texts(&format!("SELECT event_id FROM events WHERE source_key='{key}'"))[0].clone()
+}
+
+#[test]
+fn history_is_read_by_vision_only_for_chat_clients_and_the_newest_day_goes_first() {
+    let fx = Fx::make("fresh-history");
+    put_meta(&fx.store, "models.config/1", MODELS);
+    let day = 86_400_000;
+    let now = fx.store.clock.now_ms();
+    let page = |tag: &str| (0..8).map(|i| format!("{tag}合成内容第{i}行")).collect::<Vec<_>>().join("\n");
+    let doc = screen(&fx, "合成文档", "doc", now - 2 * 3_600_000, &page("文"));
+    let chat = screen(&fx, "微信", "chat", now - 2 * 3_600_000 + 1_000, &page("聊"));
+    fx.store.fresh_start_start(Some(3)).unwrap();
+    // After the run started, a new screenshot of the same kind of window is read as usual.
+    let live = screen(&fx, "合成文档", "live", now + 60_000, &page("新"));
+    fx.store.excerpt_scan().unwrap();
+    let queued = fx.texts("SELECT input_ref FROM jobs WHERE kind='screen.excerpt'");
+    assert!(queued.contains(&chat), "a chat client's history is read");
+    assert!(!queued.contains(&doc), "other windows' history is not: their OCR text is already stored");
+    assert!(queued.contains(&live), "what comes after the start follows the ordinary rule");
+
+    // The newest day is processed end to end before older days start.
+    fx.store.raw_db().execute("DELETE FROM jobs", &[]).unwrap();
+    let older = screen(&fx, "微信", "older", now - 2 * day, &page("旧"));
+    let newer = screen(&fx, "微信", "newer", now - 3_600_000, &page("近"));
+    let enqueue = |shot: &str| fx.store.job_command(&json!({"action":"enqueue","kind":"screen.excerpt","input_ref":shot,"config_version":"t"})).unwrap()["id"].as_str().unwrap().to_string();
+    let (a, b) = (enqueue(&older), enqueue(&newer));
+    let order: Vec<String> = fx.store.pending_job_queue().unwrap().into_iter().map(|(id, ..)| id).collect();
+    assert!(order.iter().position(|j| *j == b) < order.iter().position(|j| *j == a), "newest day first: {order:?}");
+}

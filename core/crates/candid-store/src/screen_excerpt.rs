@@ -308,6 +308,7 @@ impl TimelineStore {
         let version = self.excerpt_version()?;
         let batching = self.automation_get("excerpt.chat-batch/1")? != json!(false);
         let rate_ms = self.automation_get("excerpt.rate-ms/1")?.as_i64().unwrap_or(WINDOW_RATE_MS);
+        let history_before = self.fresh_start_history_cutoff()?;
         let (mut last, mut queued) = (cursor, 0);
         for (shot, start, app, title, seq, source, activity, parent) in shots {
             last = seq;
@@ -317,6 +318,10 @@ impl TimelineStore {
             if title.chars().count() >= 4
                 && self.db.scalar("SELECT COUNT(*) FROM threads WHERE kind='agent_session' AND title=?", &[text(&title)])? > 0
             {
+                continue;
+            }
+            // History before the first processing run: only chat clients are read by the vision model.
+            if history_before.is_some_and(|run| start < run) && !chat_app(&app) {
                 continue;
             }
             if crate::curated_screen::wants(&app) && self.db.scalar(
