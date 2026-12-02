@@ -253,13 +253,24 @@ import CandidClient
 
     /// The original screenshot's file, if the core has it.
     func imageURL(hash: String) async -> URL? {
-        if let url = imagePaths[hash], FileManager.default.fileExists(atPath: url.path) { return url }
+        await imageURLs(hashes: [hash])[hash]
+    }
+
+    /// The original files of several screenshots in one `app_media` call; hashes the core does not have are absent.
+    /// Paths already known from activity records skip the call.
+    func imageURLs(hashes: [String]) async -> [String: URL] {
+        var found: [String: URL] = [:], missing: [String] = []
+        for hash in Set(hashes) {
+            if let url = imagePaths[hash], FileManager.default.fileExists(atPath: url.path) { found[hash] = url } else { missing.append(hash) }
+        }
+        guard !missing.isEmpty else { return found }
         struct Answer: Decodable { var paths: [String: String] }
-        guard let answer: Answer = try? await channel().app("app_media", ["sha256": .array([.string(hash)])]),
-              let path = answer.paths[hash] else { return nil }
-        let url = URL(fileURLWithPath: path)
-        imagePaths[hash] = url
-        return url
+        guard let answer: Answer = try? await channel().app("app_media", ["sha256": .array(missing.sorted().map(CoreJSON.string))]) else { return found }
+        for (hash, path) in answer.paths {
+            let url = URL(fileURLWithPath: path)
+            imagePaths[hash] = url; found[hash] = url
+        }
+        return found
     }
 
     func retentionCount(before cutoff: Date) async throws -> Int {

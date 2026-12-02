@@ -2649,5 +2649,11 @@
  "整理没在运行：%@等 %@ 项是关的": "Organizing isn't running: %@ and %@ steps in all are off",
  "正在打开…": "Turning on…",
  "活动块概括": "Activity summaries",
- "继续整理": "Resume organizing"
+ "继续整理": "Resume organizing",
+ "%@ · 第 %@ / %@ 张": "%@ · %@ of %@",
+ "%@ – %@ · %@ 张": "%@ – %@ · %@ images",
+ "中途切走": "Switched away",
+ "本段截图": "Screenshots in this stretch",
+ "本段截图；橙色是中途切走": "Screenshots in this stretch; orange marks time in other apps",
+ "这一刻没有截图，也没有读到文字": "No screenshot or text was captured at this moment"
 }
