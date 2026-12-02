@@ -368,7 +368,7 @@ impl TimelineStore {
         })
     }
 
-    /// The day's blocks as the timeline draws them (docs/specs/query.md#local-channel): times, the block's name and
+    /// The day's blocks as the timeline draws them (docs/specs/local-channel.md#local-channel): times, the block's name and
     /// main line, its steps, outputs, pending and side topics as plain sentences, and no references (evidence is
     /// opened through `day_blocks` or `context_reference`). `extra` adds App-side fields such as the window label.
     pub(crate) fn day_blocks_timeline_within(

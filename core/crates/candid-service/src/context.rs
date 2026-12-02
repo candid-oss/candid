@@ -1,4 +1,4 @@
-//! App-only bindings for core context projections (docs/specs/query.md#local-channel).
+//! App-only bindings for core context projections (docs/specs/local-channel.md#local-channel).
 
 use crate::catalog;
 use crate::http::{HttpRequest, HttpResponse};

@@ -33,7 +33,8 @@
 | [人物与条目](people-items.md) | [en](people-items.en.md) | 别名与归并、候选、说话人标注；条目的抽取、合并、状态流转；备忘 | 部分实现 |
 | [模型调用](models.md) | [en](models.en.md) | 模型来源、角色、两条通道、用量记账、调用清单、调度、预算、重试、设置 | 部分实现 |
 | [资料库](library.md) | [en](library.en.md) | 资料页的录音卡与文件卡、转写状态、会议结论、录音详情 | 已实现；个别项未实现 |
-| [查询接口](query.md) | [en](query.en.md) | 共同规则、23 个工具、调用顺序、访问方式与鉴权、范围、审计、提案、本地通道清单 | 已实现；个别项未实现 |
+| [查询接口](query.md) | [en](query.en.md) | 共同规则、23 个工具、调用顺序、访问方式与鉴权、范围、审计、提案 | 已实现；个别项未实现 |
+| [本地通道接口清单](local-channel.md) | [en](local-channel.en.md) | 核心本地通道（Unix 套接字）上的接口：`/local/…`、`/health`、App 自用的 `/v1/app_*`、整理总开关 | 已实现 |
 | [固定流程与 agent](workflows.md) | [en](workflows.en.md) | 功能取舍、固定流程框架、核心内自动与挂接的 Pi、技能与触发、承诺与提醒、「帮我写」 | 部分实现 |
 | [Pi 记忆运行](memory-runtime.md) | [en](memory-runtime.en.md) | Pi 运行、预算、发布、会前要点、拉取提示及协作说明 | 部分实现 |
 | [界面规范](design-system.md) | [en](design-system.en.md) | Mac 界面的文字、颜色、表面、组件、反馈、动效、时间线交互 | 部分实现 |

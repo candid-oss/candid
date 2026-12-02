@@ -126,19 +126,29 @@ import UniformTypeIdentifiers
         #expect(cache.decodeCount == 10)
     }
 
-    @Test func aStepAddsTheFirstNewLineThatMeansSomething() {
-        let before = "Inbox\n12:41\nDraft reply to Lin\n已用时 00:03:12"
-        let after = "Inbox\n12:42\nDraft reply to Lin\n已用时 00:03:27\n周三\n季度预算的修改意见\n第二行"
-        // The clock, the timer and the weekday are left out; the first real new line is kept, cut to 12.
-        #expect(EpisodeChange.added(previous: before, current: after) == "季度预算的修改意见")
-        #expect(EpisodeChange.added(previous: "a", current: "a\nThe quarterly budget review notes") == "The quarterl…")
-        // Only ticking numbers changed: nothing to say.
-        #expect(EpisodeChange.added(previous: before, current: "Inbox\n12:43\nDraft reply to Lin\n已用时 00:04:01") == nil)
-        // No earlier text, or no text now: nothing is written.
-        #expect(EpisodeChange.added(previous: nil, current: after) == nil)
-        #expect(EpisodeChange.added(previous: before, current: nil) == nil)
-        // The window's own title is already on the row.
-        #expect(EpisodeChange.added(previous: "x", current: "Budget.xlsx\nLine items for March", ignoring: ["Budget.xlsx"]) == "Line items f…")
+    @Test func finishedActivitiesOfADayFillFromOneRead() async throws {
+        var dayReads = 0, ownReads: [String] = []
+        let day = Calendar.current.startOfDay(for: Date().addingTimeInterval(-2 * 86_400))
+        func shot(_ id: String) -> DesktopRecord { DesktopRecord(id: id, kind: .screenshot, appName: "A", bundleID: "app.a", imageHash: "h" + id) }
+        let cache = TimelineMediaCache(resolve: { _ in [:] },
+                                       screenshots: { id in ownReads.append(id); return [shot(id + "-own")] },
+                                       dayShots: { _ in dayReads += 1; return ["a1": [shot("s1")], "a2": [shot("s2"), shot("s3")]] })
+        func span(_ id: String, _ start: Date) -> TimelineSpan {
+            TimelineSpan(id: id, kind: .activity, start: start, end: start.addingTimeInterval(60), bundleID: "app.a", appName: "A",
+                         title: "SYNTHETIC", sampleCount: 2, hasScreenshot: true)
+        }
+        let finished = [span("a1", day.addingTimeInterval(3600)), span("a2", day.addingTimeInterval(7200)), span("a3", day.addingTimeInterval(9000))]
+        let live = span("live", Date().addingTimeInterval(-30))
+        for s in finished + [live] { cache.requestScreenshots(for: s) }
+        for _ in 0..<50 where finished.contains(where: { cache.screenshots(for: $0) == nil }) || cache.screenshots(for: live) == nil {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        // One read for the whole day; an activity it does not list, and a live one, read their own.
+        #expect(dayReads == 1)
+        #expect(cache.screenshots(for: finished[1])?.map(\.id) == ["s2", "s3"])
+        #expect(Set(ownReads) == ["a3", "live"])
+        cache.requestScreenshots(for: span("a1", day.addingTimeInterval(3600).addingTimeInterval(1)))
+        #expect(dayReads == 1)
     }
 
     @Test func consecutiveScreenshotsOfOneWindowFormOneGroup() {

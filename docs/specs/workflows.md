@@ -136,7 +136,7 @@ Candid 同时是两样东西：
 
 手动发起的处理和技能沿用原来的电源、来源、模型授权和额度规则。普通手动入队沿用后台处理档位，「现在处理」继续按用户明确请求的电源规则执行。已发出的固定流程调用可以结算，核心在下一次调用前重新检查总开关。已领取的旧技能运行可结束。
 
-App 经[本地通道](query.md#local-organization)读写。核心新增的自动整理入口用 `TimelineStore::organization_allows(user_requested)` 核对这个条件。
+App 经[本地通道](local-channel.md#local-organization)读写。核心新增的自动整理入口用 `TimelineStore::organization_allows(user_requested)` 核对这个条件。
 
 <a id="tasks-provenance"></a>
 

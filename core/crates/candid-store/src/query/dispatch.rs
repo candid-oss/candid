@@ -25,8 +25,8 @@ pub const TOOL_NAMES: [&str; 35] =
     ["day", "find", "person", "items", "conversations", "conversation", "evidence", "source_query", "records", "agent", "status", "overview", "search", "timeline", "context", "get_event", "episodes", "episode", "thread", "media", "usage", "energy_summary", "propose", "ledger", "day_blocks", "work_threads", "work_thread", "about_me", "coldstart", "context_reference", "note", "deny", "correct", "undo", "audience"];
 
 /// The App's own read tools (internal client only, never listed in the catalog or MCP).
-pub const APP_TOOL_NAMES: [&str; 10] =
-    ["app_person_correct", "app_people_candidates", "app_activities", "app_activity", "app_media", "app_recognition", "app_pending_recognition", "app_ocr", "app_retention_count", "app_day_counts"];
+pub const APP_TOOL_NAMES: [&str; 12] =
+    ["app_person_correct", "app_people_candidates", "app_activities", "app_activity", "app_day_shots", "app_media", "app_recognition", "app_pending_recognition", "app_ocr", "app_frame_changes", "app_retention_count", "app_day_counts"];
 
 fn decode<T: DeserializeOwned>(body: &[u8]) -> Result<T, ToolCallFailure> {
     serde_json::from_slice(body).map_err(ToolCallFailure::Decode)
@@ -101,10 +101,12 @@ impl TimelineStore {
             "propose" => value(self.propose(&decode(body)?, client_id)?),
             "app_activities" => value(self.app_activities(&decode(body)?, client_id)?),
             "app_activity" => value(self.app_activity(&decode(body)?, client_id)?),
+            "app_day_shots" => value(self.app_day_shots(&decode(body)?, client_id)?),
             "app_media" => value(self.app_media(&decode(body)?, client_id)?),
             "app_recognition" => value(self.app_recognition(&decode(body)?, client_id)?),
             "app_pending_recognition" => value(self.app_pending_recognition(&decode(body)?, client_id)?),
             "app_ocr" => value(self.app_ocr(&decode(body)?, client_id)?),
+            "app_frame_changes" => value(self.app_frame_changes(&decode(body)?, client_id)?),
             "memories" => self.memories(&decode(body)?, client_id).map_err(Into::into),
             "annotate" => self.annotate(&decode(body)?, client_id).map_err(Into::into),
             "mark_reference" => self.mark_reference(&decode(body)?, client_id).map_err(Into::into),

@@ -242,6 +242,48 @@ fn direct_capture_reads_back_as_activities_with_pages_search_and_paths() {
 }
 
 #[test]
+fn each_screenshot_says_what_its_ocr_text_added() {
+    let f = fixture("frames");
+    let service = Service::start(&options(&f, None), |_| {}).unwrap();
+    ok(&f.socket, "/local/desktop/cutover", Value::Null);
+    let src = desktop_source(&f.socket);
+    let at = Clock::default().now_ms() - 3_600_000;
+    let shots: Vec<(&str, Vec<u8>, &str)> = vec![
+        ("s1", vec![1u8; 32], "SYNTHETIC 编辑器\n第一段草稿\n已运行 3 分钟"),
+        ("s2", vec![2u8; 32], "SYNTHETIC 编辑器\n第一段草稿\n补上了预算一节\n已运行 4 分钟"),
+        ("s3", vec![3u8; 32], "SYNTHETIC 编辑器\n第一段草稿\n补上了预算一节\n已运行 5 分钟"),
+    ];
+    // s4 has no OCR run: it falls back to the screen text of its observation (c1, 「正文」).
+    let unread = vec![4u8; 32];
+    let mut events = vec![context("c1", at, "act-1", "SYNTHETIC 编辑器", "正文")];
+    for (i, (id, image, _)) in shots.iter().enumerate() {
+        events.push(screenshot(&f.socket, id, at + 10 + i as i64, "c1", "act-1", image));
+    }
+    events.push(screenshot(&f.socket, "s4", at + 20, "c1", "act-1", &unread));
+    ok(&f.socket, "/local/ingest", json!({"source_id": src, "events": events}));
+    for (i, (id, _, body)) in shots.iter().enumerate() {
+        let shot_event = ok(&f.socket, "/v1/app_recognition", json!({"screenshot_id": id}))["screenshot_event_id"].as_str().unwrap().to_string();
+        let run = json!({"source_key": format!("recognition:{id}:ocr"), "kind": "image.text", "start_ms": at + 10 + i as i64, "parent_key": id,
+            "payload": {"image_event_id": shot_event, "method": "ocr", "model_id": "SYNTHETIC OCR", "completed_ms": at + 100},
+            "text": [{"field": "ocr", "content": body}]});
+        ok(&f.socket, "/local/ingest", json!({"source_id": src, "events": [run]}));
+    }
+    let answer = ok(&f.socket, "/v1/app_frame_changes", json!({"screenshot_ids": ["s1", "s2", "s3", "missing", "s4"], "ignore": ["SYNTHETIC 编辑器"]}));
+    // The first frame has nothing before it; the ticking counter is not news; an unknown frame gets nothing and does
+    // not break the chain; a frame without OCR is read from its observation's screen text.
+    assert_eq!(answer["changes"], json!({"s2": "补上了预算一节", "s4": "正文"}), "{answer}");
+    // The film cells read every activity's screenshots for the day at once, anchored like the day list, without text.
+    let day = ok(&f.socket, "/v1/app_day_shots", json!({"start_ms": at - 1000, "end_ms": at + 86_400_000}));
+    let shots = day["activities"]["c1"].as_array().unwrap_or_else(|| panic!("{day}"));
+    assert_eq!(shots.iter().map(|r| r["id"].as_str().unwrap()).collect::<Vec<_>>(), ["s1", "s2", "s3", "s4"]);
+    assert!(shots.iter().all(|r| r.get("context").is_none() && r["image_hash"].is_string()), "{day}");
+    let listed = ok(&f.socket, "/v1/app_activities", json!({"start_ms": at - 1000, "end_ms": at + 86_400_000}));
+    assert_eq!(listed["activities"][0]["anchor"]["id"], "c1");
+    assert_eq!(call(&f.socket, "POST", "/v1/app_day_shots", json!({"start_ms": at, "end_ms": at + 3 * 86_400_000})).0, 400);
+    service.stop();
+}
+
+#[test]
 fn recognition_runs_are_read_revised_and_found_by_hash() {
     let f = fixture("rec");
     let service = Service::start(&options(&f, None), |_| {}).unwrap();
