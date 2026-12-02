@@ -12,6 +12,13 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 pub const MAX_BODY: usize = 1 << 20;
+/// Voice input sends up to a minute of 16 kHz mono audio (about 2 MB) on the local channel.
+pub const SPEECH_MAX_BODY: usize = 4 << 20;
+
+/// The largest body a path accepts.
+pub fn body_limit(path: &str) -> usize {
+    if path.split('?').next() == Some("/local/speech/transcribe") { SPEECH_MAX_BODY } else { MAX_BODY }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HttpRequest {
@@ -101,7 +108,7 @@ pub fn parse(buffer: &[u8]) -> Parse {
     if length < 0 {
         return Parse::Invalid;
     }
-    if length as usize > MAX_BODY {
+    if length as usize > body_limit(start[1]) {
         return Parse::TooLarge;
     }
     let body_start = head_end + 4;

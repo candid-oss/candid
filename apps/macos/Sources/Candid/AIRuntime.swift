@@ -135,14 +135,11 @@ extension AIRuntime {
             if let remote: ProviderConfig = try? await channel.post("/local/models", body: ["action": "get"]), !remote.providers.isEmpty, !UserDefaults.standard.bool(forKey: Self.pendingCoreConfig) { try store.save(remote) }
         }
         var config = config()
-        if first && config.assignment("asr")?.model == nil {
-            let provider = AIProvider(providerID: "candid-local-voice", name: L("本机语音服务"), api: .other, baseURL: "http://127.0.0.1:8767/v1", destination: .onDevice)
-            try config.upsert(provider)
-            for (role, modelID) in [("asr", "qwen3-asr"), ("diarization", "moss-campp")] {
-                let model = AIModel(providerID: provider.providerID, modelID: modelID, modalities: ["audio"])
-                config.ensureModel(model)
-                if config.assignment(role)?.model == nil { try config.setAssignment(RoleAssignment(role: role, model: model.ref)) }
-            }
+        // Transcription is the core's built-in engine now (ADR-026): the `asr` role earlier versions pointed at the
+        // external voice service on 127.0.0.1:8767 goes once. Its source and `diarization` role stay only while
+        // voiceprints still live in that service (docs/specs/speech.md#open); nothing new is added.
+        if first, config.roles.contains(where: { $0.role == "asr" && $0.model?.providerID == "candid-local-voice" }) {
+            config.roles.removeAll { $0.role == "asr" && $0.model?.providerID == "candid-local-voice" }
             try store.save(config)
         }
         let body = try JSONSerialization.data(withJSONObject: ["action": "save", "config": JSONSerialization.jsonObject(with: JSONEncoder().encode(config))])

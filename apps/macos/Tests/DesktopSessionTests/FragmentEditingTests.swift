@@ -74,12 +74,14 @@ import CandidClient
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("synthetic-timeline-search-" + UUID().uuidString)
     defer { TestCore.finish(root) }
     let channel = try #require(try await TestCore.ready(root).channel)
-    // This fixture answers for the voice service itself, as an outside worker would: the recording's one automatic
-    // job (quick mode, text only) is queued by the core and held by the power gate (a test core has no power report,
-    // and unknown counts as battery), so the core's own worker never races this claim.
+    // This fixture answers for the transcription service itself, as an outside worker would: with an external
+    // (text-only) speech engine the recording's one automatic job is quick mode, queued by the core and held by the
+    // power gate (a test core has no power report, and unknown counts as battery), so the core's own worker never
+    // races this claim.
     let models: [String: Any] = ["version": 1, "providers": [["provider_id": "voice", "name": "SYNTHETIC", "api": "other", "base_url": "http://127.0.0.1:1/v1", "destination": "on_device", "enabled": true]],
-                                 "models": [["provider_id": "voice", "model_id": "SYNTHETIC"]], "roles": [["role": "asr", "model": ["provider_id": "voice", "model_id": "SYNTHETIC"]]]]
+                                 "models": [["provider_id": "voice", "model_id": "SYNTHETIC"]], "roles": []]
     _ = try await channel.send("POST", "/local/models", body: JSONSerialization.data(withJSONObject: ["action": "save", "config": models])).checked()
+    _ = try await channel.send("POST", "/local/speech", body: JSONSerialization.data(withJSONObject: ["action": "select", "use": "external", "model": "sensevoice", "external": ["provider_id": "voice", "model_id": "SYNTHETIC"]])).checked()
     _ = try await channel.send("POST", "/local/workflows", body: JSONSerialization.data(withJSONObject: ["action": "settings", "settings": ["version": 1, "automatic": true, "mode": "quick", "titles": false, "summary": false]])).checked()
     struct Job: Decodable { var id: String; var attempt: Int }
     let client = MediaLibraryClient(channel: channel)

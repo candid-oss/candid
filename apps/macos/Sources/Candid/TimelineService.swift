@@ -64,6 +64,8 @@ import CandidClient
     /// Bumped on every data change and on job progress (`jobs` events, at most about once a second while a job
     /// runs). Views that show job states refresh on it instead of polling.
     private(set) var jobsVersion = 0
+    /// Bumped on `speech` events: speech model downloads progressed, finished or were removed.
+    private(set) var speechVersion = 0
     @ObservationIgnored private var changeListeners: [UUID: AsyncStream<Int>.Continuation] = [:]
 
     @ObservationIgnored private var supervisor: CoreSupervisor?
@@ -179,6 +181,7 @@ import CandidClient
                 case "project_folders": ProjectFolderWatcher.shared.reload()
                 case "data": self.dataVersion += 1; self.jobsVersion += 1; self.refreshStatus(); self.desktopStore?.coreChanged()
                 case "jobs": self.jobsVersion += 1
+                case "speech": self.speechVersion += 1
                 case "calendar_snapshot": self.dataVersion += 1
                 case "pi_memory": self.dataVersion += 1; self.jobsVersion += 1
                 default: break

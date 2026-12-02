@@ -82,8 +82,7 @@ private let clip = VoiceClip(samples: Array(repeating: 0.1, count: 16_000))
     let anthropic = AIProvider(providerID: "claude", name: "Claude", api: .anthropicMessages, baseURL: "https://claude.example.test", destination: .cloud)
     var disabled = AIProvider(providerID: "off", name: "Off", api: .openaiChat, baseURL: "https://off.example.test/v1", destination: .cloud)
     disabled.enabled = false
-    let local = AIProvider(providerID: "candid-local-voice", name: "Voice", api: .other, baseURL: "http://127.0.0.1:8767/v1", destination: .onDevice)
-    let config = ProviderConfig(providers: [openai, anthropic, disabled, local], models: [])
+    let config = ProviderConfig(providers: [openai, anthropic, disabled], models: [])
     let target = try #require(CloudVoiceTarget.resolve(providerID: "openai", model: " whisper-1 ", config: config))
     #expect(target.url.absoluteString == "https://api.example.test/v1/audio/transcriptions")
     #expect(target.model == "whisper-1")
@@ -147,17 +146,3 @@ private let clip = VoiceClip(samples: Array(repeating: 0.1, count: 16_000))
 }
 
 /// Real Qwen3-ASR on this Mac: `CANDID_VOICE_WAV=<16 kHz mono 16-bit wav>` with the voice service running.
-@Test(.enabled(if: ProcessInfo.processInfo.environment["CANDID_VOICE_WAV"] != nil))
-func localVoiceEngineTranscribesARealClip() async throws {
-    let data = try Data(contentsOf: URL(fileURLWithPath: ProcessInfo.processInfo.environment["CANDID_VOICE_WAV"]!))
-    let pcm = data.dropFirst(44)
-    let samples = stride(from: pcm.startIndex, to: pcm.endIndex - 1, by: 2).map { i in
-        Float(Int16(bitPattern: UInt16(pcm[i]) | UInt16(pcm[i + 1]) << 8)) / Float(Int16.max)
-    }
-    let engine = LocalVoiceEngine()
-    #expect(await engine.available())
-    let outcome = try await VoiceEngines.transcribe(VoiceClip(samples: samples), choice: .automatic, engines: [engine])
-    #expect(outcome.engine == .local)
-    print("local transcription:", outcome.text)
-    #expect(!outcome.text.isEmpty)
-}

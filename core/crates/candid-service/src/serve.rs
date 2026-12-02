@@ -219,6 +219,18 @@ impl Service {
             conversion: Default::default(),
         });
         core.load_capture_mode();
+        {
+            // Download progress goes to the App as `speech`; a finished download also wakes the worker for
+            // recordings waiting on a model.
+            let weak = Arc::downgrade(&core);
+            crate::speech::install(&opts.root, move |kind| {
+                if let Some(core) = weak.upgrade() {
+                    if kind == "ready" { core.wake_background(); }
+                    core.feed.announce("speech");
+                }
+            });
+            crate::speech::sync_installed(&shared);
+        }
         let data = serde_json::to_vec(&endpoint).map_err(|e| failed(e.to_string()))?;
         RunDirectory::write_private(&data, &RunDirectory::endpoint_file(&opts.run_dir)).map_err(|e| failed(format!("endpoint.json：{e}")))?;
         {
@@ -312,6 +324,7 @@ impl Service {
     pub fn stop(mut self) {
         self.stop.store(true, Ordering::SeqCst);
         crate::pi_memory::shutdown(&self.core);
+        crate::speech::shutdown();
         self.core.trigger.request();
         self.core.feed.wake().wake();
         if let Some(s) = self.sync.take() {

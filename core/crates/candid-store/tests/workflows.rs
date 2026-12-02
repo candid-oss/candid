@@ -12,16 +12,19 @@ fn setup() -> (Fx, String) {
     fx.store
         .model_command(&json!({"action":"save","config":c}))
         .unwrap();
+    // Recordings go to the built-in text-only model, downloaded.
+    fx.store.save_speech_settings(&json!({"use":"builtin","model":"sensevoice"})).unwrap();
+    fx.store.set_speech_installed(&["sensevoice".into()]).unwrap();
     (fx, id)
 }
-/// The recording's one job (quick mode, on the ASR service of `setup`), claimed.
+/// The recording's one job (quick mode, on the built-in text-only model of `setup`), claimed.
 fn speech(fx: &Fx, id: &str) -> Value {
     fx.store
         .media_command(&json!({"action":"recognize","id":id,"mode":"quick"}))
         .unwrap();
     fx.store.job_command(&json!({"action":"claim","kind":RECORDING_JOB,"owner":"SYNTHETIC","lease_ms":180000})).unwrap()
 }
-/// What the voice service answers for request `r`: one line of text.
+/// What the speech engine answers for request `r`: one line of text.
 fn output(r: &Value) -> Value {
     json!({"format":"recording-speakers/2","mode":"quick","revision":r["input"]["revision"],"segments":[{"start_seconds":0.0,"end_seconds":1.0,"text":"SYNTHETIC exact words","speaker":null,"label":null,"voice_ref":null,"match":null,"correction_key":null}],
         "speakers":[],"speaker_count":0,"unresolved_segments":0,"dropped_segments":0,"voice_refs":[],"producer":{"model_id":"SYNTHETIC","model_revision":"fixture/1"}})
@@ -550,6 +553,8 @@ fn feature_sources_remote_budget_and_late_replies_obey_saved_controls() {
                 fx.store
                     .model_command(&json!({"action":"save","config":models}))
                     .unwrap();
+                // Recordings go to that service as an external transcription API.
+                fx.store.save_speech_settings(&json!({"use":"external","model":"sensevoice","external":{"provider_id":"local","model_id":"SYNTHETIC"}})).unwrap();
             }
             "budget" => config["items"]["transcribe"]["daily_calls"] = json!(0),
             _ => config["items"]["transcribe"]["enabled"] = json!(false),

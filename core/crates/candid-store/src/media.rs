@@ -230,6 +230,7 @@ impl TimelineStore {
                     // its result, so the check runs as a manual one (authorization, sources and limits still apply).
                     let mut job = job;
                     job["manual"] = json!(true);
+                    job["outside"] = json!(true);
                     let request = self.workflow_prepare(&job)?;
                     let mut output = v["result"].clone();
                     if output.get("format").is_none() { output["format"] = json!("recording-speakers/2"); }
@@ -605,8 +606,9 @@ impl TimelineStore {
             || start < 0
             || !(8000..=192000).contains(&rate)
             || count <= 0
-            // Up to an hour: parts written as fragmented AAC are ten minutes long; WAV parts were 30–60 s.
-            || count > rate * 3600
+            // Up to a day: a recording is one fragmented AAC file for its whole length (earlier versions wrote
+            // ten-minute AAC parts or 30–60 s WAV parts).
+            || count > rate * 86400
             || start > 192000 * 86400
         {
             return Err(bad("样本范围无效"));

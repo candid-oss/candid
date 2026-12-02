@@ -483,7 +483,7 @@ impl TimelineStore {
             self.workflow_scan_stamp.set(Some(stamp));
             return Ok(());
         }
-        let global = sha256_hex(&serde_json::to_vec(&json!([settings, self.model_config()?, self.feature_settings()?,
+        let global = sha256_hex(&serde_json::to_vec(&json!([settings, self.model_config()?, self.speech_settings()?, self.speech_installed()?, self.feature_settings()?,
             self.db.query("SELECT kind,status,policy_json FROM sources ORDER BY rowid", &[], |r| json!([r.text(0), r.text(1), r.text(2)]))?]))?);
         if forced || scan.global != global {
             scan.global = global;

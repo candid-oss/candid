@@ -95,6 +95,14 @@ impl TimelineStore {
         self.finished_work_account(kind, subject, "connector/1", cpu_ms, wall_ms)
     }
 
+    /// The built-in speech engine's finished work (`speech.download`, `speech.dictate`), for the energy ledger.
+    pub fn speech_work_account(&self, kind: &str, subject: &str, cpu_ms: i64, wall_ms: i64) -> Result<()> {
+        if !kind.starts_with("speech.") || kind == crate::RECORDING_JOB || crate::job_priority::class_of(kind).is_none() || subject.is_empty() {
+            return Err(crate::TimelineError::InvalidInput("未登记的语音作业".into()));
+        }
+        self.finished_work_account(kind, subject, "speech/1", cpu_ms, wall_ms)
+    }
+
     pub(crate) fn finished_work_account(&self, kind: &str, subject: &str, version: &str, cpu_ms: i64, wall_ms: i64) -> Result<()> {
         let power = self.power_state_now()?;
         let id = self.enqueue_job(kind, subject, version, None, None)?;

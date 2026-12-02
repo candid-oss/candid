@@ -34,6 +34,8 @@ Connector rule: **reading files or the network belongs in the core; calling OS A
 
 The Mac app itself uses only Swift and Rust, with no Python dependency. Transcription, voiceprints and other models are external services: the core calls their APIs and validates results, never starts a Python worker and never manages model environments. Such services may run locally, in any language; development, test and hardware-debugging scripts are not runtime dependencies. External agents use MCP or the CLI.
 
+(2026-12-02: the transcription part is superseded by [ADR-026](026-builtin-speech.en.md); the core now ships speech models downloaded on demand. "No Python dependency" stands.)
+
 ### 2. Boundary rules
 
 - **Only the core opens the product database.** Frontends and system integration never read or write SQLite directly.

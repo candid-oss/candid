@@ -70,7 +70,10 @@ struct RecordingJournal: Sendable {
         directory(segment.recordingID).appendingPathComponent(segment.stem + suffix)
     }
 
-    static let segmentLengths = [30, 60, 600]
+    /// A whole recording in one file (a day at most). 30, 60 and 600 are the part lengths of earlier versions, kept so
+    /// their journals still recover.
+    static let wholeRecording = 86_400
+    static let segmentLengths = [30, 60, 600, wholeRecording]
 
     func begin(sampleRate: Int, seconds: Int, startedAt: Date, input: RecordingInput = .microphone, codec: RecordingCodec = .wav) throws -> RecordingSession {
         guard (8_000...192_000).contains(sampleRate), Self.segmentLengths.contains(seconds) else { throw RecordingJournalError.invalid }

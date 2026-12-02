@@ -118,7 +118,7 @@ The code and the app still use the role names below, left over from earlier desi
 |---|---|---|
 | `title` | Recording titles, label drafts; fallback borrowing by other text features | Used by the core; should be merged into `summary` |
 | `episode` | Activity block summary (`screen-episodes` in the catalog) | Used by the core; should be merged into `summary` |
-| `asr`, `diarization` | Recording transcription (`quick` uses `asr`, `conversation` uses `diarization`). The request goes to the voice service's `/voice`, and the core validates the result | Used by the core. The voice service is an external service, not a "model role". It should become a separate voice service setting (in design) |
+| `asr`, `diarization` | Only two entries left in the app's role catalogue | Recording transcription now uses a separate speech setting and no role (see [Speech](speech.en.md)); the app removes an old `asr` role pointing at the local voice service at launch; `diarization` is used only to find the local voice service for voiceprints until they move into the core |
 | `ocr`, `relevance`, `embedding` | Appear only in the app's role catalog | The core never calls them (for the app-side use of `ocr`, see 7.3). They should be removed |
 
 <a id="dispatch"></a>
@@ -135,7 +135,7 @@ The table below follows `core/workflows/catalog.json` (the feature catalog, the 
 | Pi conversation, manual skills | `agent_chat` | User, daily-review hook | Conversation and tool results | Conversation reply | Frozen per run, see 7.2 | Interactive |
 | Screenshot excerpt (`screen-excerpt`, `screen.excerpt`) | `vision` | New content appears in a screenshot | Screenshot (scaled to WebP) plus window, URL and OCR reference; up to 3 chat frames merged | JSON: kind, title, messages, excerpt; up to 4096 tokens | 300 | P1 background |
 | Item extraction (`item-extract`, `items.extract`) | `summary` | A chat conversation is idle for 10 minutes; a recording ends; key mail (unverified) | New messages (at most 40 each time, 20 messages of earlier context, at most 15 open items, each cut to 500 characters) | JSON, up to 2048 tokens, one retry on bad JSON | 150 | P1 background |
-| Recording transcription (`transcribe`, `speech.recording`) | `asr` / `diarization` (voice service) | After a recording ends | The whole recording in 10-minute windows (1-minute overlap), one call per window with checkpoints saved | Timestamped transcript and speakers; the core validates the source hash and producer | 100 | P2 background |
+| Recording transcription (`transcribe`, `speech.recording`) | Speech setting: a built-in model or an external transcription service (see [Speech](speech.en.md)) | After a recording ends | With speakers, 10-minute windows (1-minute overlap); text only, the model's chunk size; one call per window with checkpoints saved | Timestamped transcript and speakers; the core validates the source hash and producer | 100 | P2 background |
 | Recording title, summary, decisions and to-dos, tags, daily review (`title`, `summary`, `decisions`, `tags`, `daily`, `workflow.*`) | See section 3 | Title: automatic after transcription; summary: after a recording ends (turned on in settings); the rest are manual | Transcript text (rejected if over 32000 bytes) | A draft, written to the derived layer | 100 each | P2 background |
 | Screenshot text curation (`screenshot`, `workflow.screenshot`) | `vision` | Manual | One image (rejected if over 16 MiB) | A Markdown draft | 100 | P2 background |
 | Person judgment (`people-judge`, `people.judge`) | `summary` | A new alias appears that has candidate pairs | At most 10 pairs per batch, at most 5 batches queued at once; at most 4 messages per side, 80 characters each | JSON, up to 2048 tokens, one retry on bad JSON | 50 | P3 background |
@@ -195,7 +195,7 @@ Any computation the user is not waiting for is background work: it runs only whe
 - **One decision**: every background job kind registers its cost in `JOB_CLASSES` in `job_priority.rs`: heavy (`Heavy`, on-device model), light (`Light`, remote model or no model), by model (`ByModel`, decided by the role's provider). `feature_check` asks `power_allows` as its fifth condition; while the gate is closed the queue does not pick held heavy jobs. The app's own background work (`app.ocr`, `app.vision`, `app.calendar_sync`) is registered in the same table and asks the core before each automatic run. A kind that appears in code without being registered fails the `every_job_kind_is_registered` test.
 - **Waiting reasons**: `waiting_power`, `waiting_thermal` and `waiting_manual`, shown like the waiting reasons in 6.4.
 - **Process Now** marks a waiting job as manual and queues it. It passes only the power condition, never authorization, sources or daily limits. A transcription the user asks for is also a manual run.
-- **Accounting**: each job records CPU milliseconds (core thread time plus the voice service's own `cpu_seconds`), wall milliseconds and the power state it ran on (`jobs.cpu_ms`, `wall_ms`, `power_state`). The `energy_summary` tool gives runs, CPU seconds, wall seconds and battery CPU seconds by day and job kind, plus what is waiting and why. The settings line and the hourly `core.log` line come from it; counts only.
+- **Accounting**: each job records CPU milliseconds (core thread time plus the CPU time of built-in speech servers), wall milliseconds and the power state it ran on (`jobs.cpu_ms`, `wall_ms`, `power_state`). The `energy_summary` tool gives runs, CPU seconds, wall seconds and battery CPU seconds by day and job kind, plus what is waiting and why. The settings line and the hourly `core.log` line come from it; counts only.
 - **No polling**: `candid-service/tests/no_polling.rs` scans core and app sources for sleeps in loops and repeating timers; anything not in `core/fixtures/polling/allowlist.txt` (each line with its reason) fails.
 
 The background lane yielding while an interactive call runs: not implemented. The two lanes currently do not know about each other.
@@ -248,7 +248,7 @@ Never switch to a remote model silently. Retries use the configured route. If th
 
 | Location | Controls |
 |---|---|
-| Settings → AI | The only model settings page: service cards grouped as On this Mac and Online, connected, keyed and tested in place; "What each model does" picks one model each for reading screenshots, organizing, chat and writing, transcription and speakers; organizing, the daily spending cap and background processing; the page's Advanced fold holds the network proxy, prompts and fallbacks, organizing details (per-feature sources, remote access and call limits), the voice library and skills |
+| Settings → AI | The only model settings page: service cards grouped as On this Mac and Online, connected, keyed and tested in place; "What each model does" picks one model each for reading screenshots, organizing, and chat and writing; the "Speech" group downloads and chooses the speech model for transcription (see [Speech](speech.en.md#settings)); organizing, the daily spending cap and background processing; the page's Advanced fold holds the network proxy, prompts and fallbacks, organizing details (per-feature sources, remote access and call limits), the voice library and skills |
 | Settings → Connections | Connect external AI tools (MCP, command line, one-click setup) |
 | Settings → Privacy & Access | Authorize content for remote models |
 | Settings → Diagnostics | Model usage and energy, manual processing, screen episodes, and skill runs |
@@ -312,7 +312,7 @@ The rule is that the platform app does not call models directly. The current sta
 
 | Item | Status | Notes |
 |---|---|---|
-| Reduce roles to three | Not implemented | The core and the app still use `title`, `episode`, `asr`, `diarization`, and the app catalog also has `ocr`, `relevance`, `embedding`. See 3.1 |
+| Reduce roles to three | Not implemented | The core and the app still use `title`, `episode`, and the app catalog also has `asr`, `diarization`, `ocr`, `relevance`, `embedding`. See 3.1 |
 | The Mac App calls the provider directly from Swift for cloud speech transcription | Not implemented | It bypasses the core and does not enter `ai_calls`. This conflicts with "only the core calls models". See [Architecture](../architecture.md#debts) |
 | The Swift side keeps its own model configuration and usage log, then syncs into the core | Not implemented | There should be only one copy, in the core. See [Architecture](../architecture.md#debts) |
 | Background yields to interactive calls | Not implemented | The two lanes do not know about each other; the power gate is in 6.2 |

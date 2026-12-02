@@ -8,6 +8,8 @@ core/crates/candid-service/src/background.rs | pending = self.signal.wait_timeou
 core/crates/candid-service/src/background.rs | if !sleeper.sleep(timeout) { | The background loop's only sleep: until a wake, the earliest due time, or the 10-minute fallback.
 core/crates/candid-service/src/background.rs | fn sleep(&mut self, timeout: Duration) -> bool { | Definition of the loop's sleep (WakeSleep), not a loop.
 core/crates/candid-service/src/local.rs | requested = self.signal.wait_timeout(requested, left).unwrap_or_else(|p| p.into_inner()).0; | Sync thread wait: ends on a request (App folder watcher, sync now) or the full-pass fallback (10 minutes).
+core/crates/candid-service/src/speech/server.rs | st = sup.changed.wait_timeout(st, wait).unwrap_or_else(|p| p.into_inner()).0; | A speech server's idle deadline (ten minutes after its last use, computed); the thread ends with the server.
+core/crates/candid-service/src/speech/server.rs | std::thread::sleep(Duration::from_millis(50)); | Stopping a speech server: waits at most 5 s for it to exit after the shutdown command, then kills it.
 core/crates/candid-service/src/workflows.rs | std::thread::sleep(Duration::from_millis(50)); | Interactive model call waiting up to 5 s for the interactive lane; bounded, only while a person waits.
 core/crates/candid-service/src/library_conversion.rs | std::thread::sleep(pause); | One-time conversion: a 5 ms pause between screenshots while converting a batch; ends with the batch.
 core/crates/candid-cli/src/process_lifetime.rs | std::thread::sleep(Duration::from_millis(200)); | Process watcher fallback when the OS cannot register for signals and the parent's exit.
