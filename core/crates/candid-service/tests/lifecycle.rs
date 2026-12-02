@@ -108,6 +108,11 @@ fn lifecycle_three_days_through_the_real_worker() {
 
     // 3. Screenshot excerpts: both WeChat frames went to the vision model once; the overlap is not repeated.
     let steps = |name: &str| calls.iter().filter(|c| c["step"] == name).count();
+
+    // Understanding: the fixed workflow made calls, and the core published entries whose sentences all cite evidence.
+    assert!(steps("understanding") >= 1, "the understanding step ran through the core");
+    assert!(q("SELECT COUNT(*) FROM store_meta WHERE key LIKE 'memory.flow/1:%' AND value LIKE '%\"entries_staged\":4%'") >= 1,
+        "A1–A4 were staged with their citations");
     assert_eq!(steps("excerpt"), 2);
     let chat = texts("SELECT actor||':'||text FROM messages WHERE conversation_id LIKE 'chat:%' ORDER BY sent_ms,seq");
     assert_eq!(chat, ["other:周四下午三点开评审会可以吗？", "self:可以，我准时到", "other:报价单记得周三前发我", "self:好的，周三上午发你", "other:顺便把合同草稿也带上"]);
@@ -691,6 +696,8 @@ fn describe(body: &Value) -> Value {
         "activity"
     } else if props.get("results").is_some() {
         "people"
+    } else if system.starts_with("你在为一个人维护「关于我」") {
+        "understanding"
     } else if system.contains("\"ops\"") {
         "items"
     } else if system.contains("\"main\"") && system.contains("\"steps\"") {
@@ -720,7 +727,11 @@ fn describe(body: &Value) -> Value {
         "conversation": conversation,
         "system_prompt": {"sha256": &sha256_hex(system.as_bytes())[..16], "first_line": system.lines().next().unwrap_or("")},
         "response_format": body["response_format"]["type"],
-        "user": user.lines().collect::<Vec<_>>(),
+        // Block ids are random per run; the understanding prompt lists them, so the snapshot keeps their order only.
+        "user": user.lines().map(|l| match l.strip_prefix("# 块 block:").and_then(|r| r.split_once(' ')) {
+            Some((_, rest)) => format!("# 块 block:* {rest}"),
+            None => l.to_string(),
+        }).collect::<Vec<_>>(),
         "image": image,
     })
 }

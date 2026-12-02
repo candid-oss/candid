@@ -157,9 +157,7 @@ import Testing
     }
 
     enum MemoryScenario: String, CaseIterable {
-        case finish, revoke, cancel, modelBudget, toolBudget, unknownUsage, missingFinish, production, productionEmpty
-
-        var durable: Bool { self == .production || self == .productionEmpty }
+        case finish, revoke, cancel, modelBudget, toolBudget, unknownUsage, missingFinish
 
         var model: String {
             switch self {
@@ -169,8 +167,6 @@ import Testing
             case .toolBudget: "memory-tool-budget"
             case .unknownUsage: "memory-no-usage"
             case .missingFinish: "memory-no-finish"
-            case .production: "memory-production"
-            case .productionEmpty: "memory-production-empty"
             }
         }
     }
@@ -206,35 +202,11 @@ import Testing
         let launch = try JSONDecoder().decode(Launch.self, from: Data(try #require(line.split(separator: 0x0A).first)))
         let channel = LocalChannel(socketPath: launch.socket)
         let piDir = root.appendingPathComponent("pi", isDirectory: true)
-        let install: PiInstall
-        let oldExtension = "throw new Error('SYNTHETIC obsolete Pi extension');"
-        if scenario.durable {
-            let managed = root.appendingPathComponent("managed", isDirectory: true)
-            try FileManager.default.createDirectory(at: managed, withIntermediateDirectories: false)
-            try FileManager.default.createSymbolicLink(at: managed.appendingPathComponent("node_modules"),
-                                                       withDestinationURL: Self.extensionDir.appendingPathComponent("node_modules"))
-            try Data(oldExtension.utf8).write(to: managed.appendingPathComponent("index.ts"))
-            install = PiInstall.resolved(environment: ["CANDID_PI_NODE": node.path], managedHome: managed, skeleton: Self.extensionDir)
-            #expect(install.isInstalled)
-        } else {
-            install = PiInstall(node: node, home: Self.extensionDir)
-        }
+        let install = PiInstall(node: node, home: Self.extensionDir)
         let agent = PiAgent(channel: { channel }, install: install, directory: piDir, prepare: nil)
         var events: [PiEvent] = []
         agent.onEvent = { events.append($0) }
-        if scenario.durable {
-            _ = try await post(channel, "/local/workflows", ["action": "set_organization", "enabled": false])
-            try await agent.claimMemory(on: channel)
-            #expect(agent.run == nil)
-            let waiting = try await post(channel, "/local/jobs", ["action": "list"])
-            let queued = try #require((waiting["jobs"] as? [[String: Any]])?.first { $0["kind"] as? String == "memory.organize" })
-            #expect(queued["state"] as? String == "queued")
-            #expect(queued["error_code"] as? String == "waiting_organization")
-            _ = try await post(channel, "/local/workflows", ["action": "set_organization", "enabled": true])
-            try await agent.claimMemory(on: channel)
-        } else {
-            try await agent.startMemory(ticket: try #require(launch.ticket))
-        }
+        try await agent.startMemory(ticket: try #require(launch.ticket))
         let runID = try #require(agent.run?.run_id)
         let run = ["run_id": runID, "attempt": 1] as [String: Any]
         func state() async throws -> [String: Any] { try await post(channel, "/local/pi/memory/status", run) }
@@ -274,7 +246,7 @@ import Testing
             }
         }
         let expectedState = switch scenario {
-        case .finish, .production, .productionEmpty: "finished"
+        case .finish: "finished"
         case .revoke: "invalidated"
         case .cancel: "cancelled"
         case .modelBudget, .toolBudget: "budget_exhausted"
@@ -303,8 +275,7 @@ import Testing
         let ledger = try await post(channel, "/local/models", ["action": "usage"])
         let calls = try #require((ledger["calls"] as? [[String: Any]])?.filter { $0["run_id"] as? String == runID })
         let (expectedCalls, expectedTools) = switch scenario {
-        case .finish, .cancel, .production: (3, 3)
-        case .productionEmpty: (2, 2)
+        case .finish, .cancel: (3, 3)
         case .revoke: (3, 2)
         case .modelBudget: (1, 1)
         case .toolBudget: (2, 1)
@@ -315,36 +286,12 @@ import Testing
         #expect(counters["output_tokens"] == (scenario == .unknownUsage ? 80 : expectedCalls * 2))
         #expect(counters["unknown_model_calls"] == (scenario == .unknownUsage ? 1 : 0))
         #expect(calls.allSatisfy { $0["client"] as? String == "pi" })
-        if scenario.durable {
-            let current = try install.preparedExtension()
-            #expect(current != install.home.appendingPathComponent("index.ts"))
-            #expect(try String(contentsOf: install.home.appendingPathComponent("index.ts"), encoding: .utf8) == oldExtension)
-            #expect(try Data(contentsOf: current) == Data(contentsOf: Self.extensionDir.appendingPathComponent("index.ts")))
-            let receipt = try #require(settled["receipt"] as? [String: Any])
-            #expect(receipt["changed"] as? Int == (scenario == .production ? 1 : 0))
-            let coldstart = try await post(channel, "/local/context", ["action": "coldstart"])
-            let source = try #require((coldstart["sources"] as? [[String: Any]])?.first { $0["source"] as? String == launch.source_id })
-            #expect(source["processed"] as? Int == 1)
-            #expect(source["phase"] as? String == "recent")
-            let jobs = try await post(channel, "/local/jobs", ["action": "list"])
-            let job = try #require((jobs["jobs"] as? [[String: Any]])?.first { $0["kind"] as? String == "memory.organize" })
-            #expect(job["state"] as? String == "done")
-            let energy = try await post(channel, "/v1/energy_summary", [:])
-            let samples = (energy["days"] as? [[String: Any]] ?? []).flatMap { $0["kinds"] as? [[String: Any]] ?? [] }
-            let measurement = try #require(samples.first { $0["kind"] as? String == "memory.organize" })
-            #expect(measurement["runs"] as? Int == 1)
-            let cpu = try #require(measurement["cpu_seconds"] as? Double)
-            let wall = try #require(measurement["wall_seconds"] as? Double)
-            #expect(cpu > 0 && wall > 0)
-            print("SYNTHETIC memory.organize runs 1, CPU \(cpu) s, wall \(wall) s, model calls \(expectedCalls)")
-            try await agent.claimMemory(on: channel)
-            #expect(agent.run == nil)
-        } else if scenario == .finish {
+        if scenario == .finish {
             #expect((settled["receipt"] as? [String: Any])?["receipt_id"] as? String == "synthetic-receipt")
         } else {
             #expect(settled["receipt"] is NSNull)
         }
-        #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("discarded").path) == (!scenario.durable && scenario != .finish))
+        #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("discarded").path) == (scenario != .finish))
         if endedAt != nil {
             #expect(calls.filter { $0["status"] as? String == "cancelled" }.count == 1)
         }

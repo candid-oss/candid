@@ -233,10 +233,13 @@ fn mixed_desktop_and_mail_get_one_model_call_and_both_day_views() {
         eprintln!("I1a lifecycle kind,count,CPU-ms {ledger:?}");
         assert_eq!(
             s.raw_db()
-                .scalar("SELECT COUNT(*) FROM ai_calls", &[])
+                .scalar("SELECT COUNT(*) FROM ai_calls WHERE feature<>'memory-organize'", &[])
                 .unwrap(),
-            1
+            1,
+            "the block is read with one model call"
         );
+        // Understanding reads the whole batch in one call of its own.
+        assert!(s.raw_db().scalar("SELECT COUNT(*) FROM ai_calls WHERE feature='memory-organize'", &[]).unwrap() <= 1);
         s.ingest(&desktop_batch).unwrap();
         s.ingest(&mail_batch).unwrap();
     }
@@ -258,7 +261,10 @@ fn mixed_desktop_and_mail_get_one_model_call_and_both_day_views() {
     }
     stop.store(true, Ordering::SeqCst);
     server.join().unwrap();
-    assert_eq!(*calls.lock().unwrap(), [json!({"context":true})]);
+    // The block reading is the one `context` call; understanding adds one batch call of its own.
+    let seen = calls.lock().unwrap().clone();
+    assert_eq!(seen.iter().filter(|c| **c == json!({"context":true})).count(), 1);
+    assert!(seen.len() <= 2, "understanding makes at most one extra call");
     drop(store);
     std::fs::remove_dir_all(root).unwrap();
 }

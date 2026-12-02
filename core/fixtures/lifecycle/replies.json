@@ -47,6 +47,13 @@
        "steps": [{"statement": "读了量化、稀疏化与误差反馈三部分", "refs": ["e1"]}],
        "links": [], "outputs": [], "side": [], "pending": [], "new": []}},
     {"step": "block", "when": [],
-     "reply": {"title": null, "main": null, "steps": [], "links": [], "outputs": [], "side": [], "pending": [], "new": []}}
+     "reply": {"title": null, "main": null, "steps": [], "links": [], "outputs": [], "side": [], "pending": [], "new": []}},
+    {"step": "understanding", "when": ["评审会"],
+     "reply": {"entries": [
+       {"id": "A1", "line": "和张三合作 Q4 报价与评审", "sentences": [{"text": "最近在和张三推进 Q4 报价单和周四的评审会。", "refs": ["e1"]}]},
+       {"id": "A2", "line": "当前主线：Q4 报价单", "sentences": [{"text": "当前主线是在周三前发出 Q4 报价单。", "refs": ["e1"]}]},
+       {"id": "A3", "line": "张三：微信，评审会", "sentences": [{"text": "张三通过微信约了周四下午三点的评审会。", "refs": ["e1"]}]},
+       {"id": "A4", "line": "答应张三周三上午发报价单", "sentences": [{"text": "你答应张三周三上午发报价单。", "refs": ["e1"]}]}]}},
+    {"step": "understanding", "when": [], "reply": {"entries": []}}
   ]
 }
