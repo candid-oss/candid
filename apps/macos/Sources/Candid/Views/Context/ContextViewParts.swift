@@ -15,6 +15,51 @@ struct ContextFeedback: View {
     }
 }
 
+/// Says why Today and About Me stay empty when the chain from records to understanding is not running,
+/// with the one action that starts it. Shows nothing while it runs, in the demo, or before settings load.
+struct OrganizationStatusRow: View {
+    var changed: () -> Void = {}
+    @ViewState private var workflows = WorkflowControlModel()
+    private let organization = OrganizationControl.shared
+
+    var body: some View {
+        Group {
+            if organization.enabled == false {
+                ContextFeedback(text: L("整理已暂停：仍在记录，但不会生成今天的内容和关于我"), actionTitle: L("继续整理")) {
+                    Task { if await organization.setEnabled(true) { changed() } }
+                }
+            } else if let first = workflows.organizationOff.first {
+                let off = workflows.organizationOff.count
+                ContextFeedback(text: off == 1 ? L("整理没在运行：%@是关的", Self.title(first))
+                                               : L("整理没在运行：%@等 %@ 项是关的", Self.title(first), off),
+                                actionTitle: workflows.saving ? L("正在打开…") : L("打开")) {
+                    Task { await workflows.enableOrganization(); if workflows.organizationOff.isEmpty { changed() } }
+                }
+                .disabled(workflows.saving)
+            }
+            if let error = workflows.error, !workflows.organizationOff.isEmpty {
+                InlineMessage(kind: .error, text: error)
+            }
+        }
+        .task(id: TimelineService.shared.channel?.socketPath) {
+            guard TimelineService.shared.channel != nil else { return }
+            async let setting: Void = organization.refresh()
+            await workflows.refresh(includeActivity: false)
+            await setting
+        }
+    }
+
+    static func title(_ id: String) -> String {
+        switch id {
+        case "screen-excerpt": L("截图摘录")
+        case "screen-episodes": L("活动块概括")
+        case "item-extract": L("条目抽取")
+        case "people-judge": L("人物判断")
+        default: id
+        }
+    }
+}
+
 struct ContextHistoryProgress: View {
     let progress: ContextColdStart
     var openSources: (() -> Void)?

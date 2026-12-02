@@ -367,7 +367,8 @@ struct HomeRootView: View {
                                 openReview: { openContextEvidence($0) }, openAbout: { id in contextEntry = id; page = .aboutMe },
                                 requestedThread: contextThread, previewIdentity: source.previewIdentity,
                                 currentDayFallback: session.isDemo ? nil : AnyView(AITodayColumn(model: assistant.ai)),
-                                selectedBlock: $contextBlock)
+                                selectedBlock: $contextBlock,
+                                dayAmounts: { [session] days in try await session.dayAmounts(days) })
     }
 
     @ViewBuilder private var aboutMe: some View {

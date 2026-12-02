@@ -58,7 +58,7 @@ impl TimelineStore {
             |access| {
                 let args = request.args();
                 match request.action() {
-                    "today" => self.delivery_today(client, args, calendar),
+                    "today" => self.delivery_today(client, args, calendar, access.scope().max_result_bytes),
                     "now" => self.delivery_now(client),
                     "loops" => self.delivery_loop_list(access, args),
                     "attention" => self.delivery_attention(client, calendar),
@@ -102,6 +102,7 @@ impl TimelineStore {
         client: &str,
         args: &Map<String, Value>,
         calendar: &[CalendarOccurrence],
+        max_bytes: i64,
     ) -> Result<Value> {
         let clock = &self.clock;
         let now = clock.now_ms();
@@ -123,39 +124,6 @@ impl TimelineStore {
                 .ok_or_else(|| invalid("date outside supported range"))?,
         );
 
-        let blocks = self.day_blocks_wire(
-            &DayBlocksRequest {
-                date: date.clone(),
-                ..Default::default()
-            },
-            client,
-        )?;
-        // Reuse the cited readings. Show only their short main claims, with the exact cited revisions.
-        let notes = blocks["items"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|block| {
-                let text = block["main"].as_str()?;
-                block["main_refs"]
-                    .as_array()
-                    .filter(|refs| !refs.is_empty())
-                    .map(|refs| (text, refs))
-            })
-            .take(8)
-            .collect::<Vec<_>>();
-        let review = (day < today && !notes.is_empty()).then(|| {
-            notes
-                .iter()
-                .map(|(text, _)| *text)
-                .collect::<Vec<_>>()
-                .join("\n")
-        });
-        let review_refs: Vec<_> = if review.is_some() {
-            notes.iter().flat_map(|(_, refs)| refs.iter()).collect()
-        } else {
-            vec![]
-        };
         let schedule = self.delivery_schedule(client, calendar, start, end)?;
         let near = (day == today).then(|| {
             schedule
@@ -188,13 +156,7 @@ impl TimelineStore {
             &serde_json::from_value::<LedgerRequest>(json!({"date":date}))?,
             client,
         )?;
-        let gaps: Vec<_> = ledger["steps"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|step| step["gaps"].as_array())
-            .flatten()
-            .collect();
+        let gaps = merged_gaps(&ledger, now.min(end));
         let live = if day == today {
             Some(self.delivery_now(client)?)
         } else {
@@ -205,12 +167,49 @@ impl TimelineStore {
         } else {
             None
         };
-        Ok(
-            json!({"date":date,"now":live,"waiting_on_you_total":loops.as_ref().map(Vec::len),
+        let mut out = json!({"date":date,"now":live,"waiting_on_you_total":loops.as_ref().map(Vec::len),
             "waiting_on_you":loops.as_ref().map(|rows| rows.iter().take(3).collect::<Vec<_>>()),
             "near_meetings":near,"schedule":schedule,"threads":threads,"changes":changes,"gaps":gaps,
-            "review":review,"review_refs":review_refs,"activity_blocks":blocks}),
-        )
+            "review":null,"review_refs":[]});
+        // Each section has its own budget; the blocks take what is left (keeping room for a closed day's
+        // review) in one compact read, and the client pages on with `day_blocks` from `next_cursor`.
+        // A busy day used to overflow and fail the whole page.
+        const REVIEW_BYTES: i64 = 6_000;
+        let reserve = if day < today { REVIEW_BYTES } else { 0 };
+        let left = max_bytes - crate::query::core::encoded_len(&out) as i64 - reserve - 256;
+        let blocks = if left > 1024 {
+            let request = DayBlocksRequest { date: date.clone(), limit: Some(20), ..Default::default() };
+            match self.day_blocks_wire_within(&request, client, left) {
+                Ok(page) => Some(page),
+                Err(TimelineError::Denied(_)) => None,
+                Err(e) => return Err(e),
+            }
+        } else {
+            None
+        };
+        // A closed day's review reuses the cited readings: their short main claims with the exact cited revisions.
+        let notes = blocks
+            .as_ref()
+            .and_then(|page| page["items"].as_array())
+            .into_iter()
+            .flatten()
+            .filter_map(|block| {
+                let text = block["main"].as_str()?;
+                block["main_refs"]
+                    .as_array()
+                    .filter(|refs| !refs.is_empty())
+                    .map(|refs| (text, refs))
+            })
+            .take(8)
+            .collect::<Vec<_>>();
+        if day < today && !notes.is_empty() {
+            out["review"] = json!(notes.iter().map(|(text, _)| *text).collect::<Vec<_>>().join("\n"));
+            out["review_refs"] = json!(notes.iter().flat_map(|(_, refs)| refs.iter()).collect::<Vec<_>>());
+        }
+        if let Some(blocks) = blocks {
+            out["activity_blocks"] = blocks;
+        }
+        Ok(out)
     }
 
     fn delivery_now(&self, client: &str) -> Result<Value> {
@@ -544,4 +543,42 @@ fn required<'a>(args: &'a Map<String, Value>, key: &str) -> Result<&'a str> {
         .and_then(Value::as_str)
         .filter(|v| !v.trim().is_empty())
         .ok_or_else(|| invalid(&format!("missing {key}")))
+}
+
+/// Today shows where coverage was missing, not every unreadable moment: overlapping and adjacent
+/// gaps (within a minute) merge, spans under five minutes drop, and an open gap ends at `until`.
+/// At most 20 spans, newest last.
+fn merged_gaps(ledger: &Value, until: i64) -> Vec<Value> {
+    const MIN_MS: i64 = 5 * 60_000;
+    let mut spans: Vec<(i64, i64, Value)> = ledger["steps"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|step| step["gaps"].as_array())
+        .flatten()
+        .filter_map(|gap| {
+            let start = gap["start"].as_i64()?;
+            let end = gap["end"].as_i64().unwrap_or(until).max(start);
+            Some((start, end, gap.clone()))
+        })
+        .collect();
+    spans.sort_by_key(|(start, end, _)| (*start, *end));
+    let mut merged: Vec<(i64, i64, Value)> = Vec::new();
+    for (start, end, gap) in spans {
+        match merged.last_mut() {
+            Some(last) if start <= last.1 + 60_000 && last.2["step"] == gap["step"] => last.1 = last.1.max(end),
+            _ => merged.push((start, end, gap)),
+        }
+    }
+    let kept: Vec<_> = merged
+        .into_iter()
+        .filter(|(start, end, _)| end - start >= MIN_MS)
+        .map(|(start, end, mut gap)| {
+            gap["start"] = json!(start);
+            gap["end"] = if end >= until && gap["end"].is_null() { Value::Null } else { json!(end) };
+            gap
+        })
+        .collect();
+    let skip = kept.len().saturating_sub(20);
+    kept.into_iter().skip(skip).collect()
 }

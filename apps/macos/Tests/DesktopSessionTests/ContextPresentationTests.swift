@@ -115,6 +115,76 @@ import Testing
         #expect(result.value == "new day")
     }
 
+    /// While recording, change events arrive faster than a slow page loads. A refresh must not discard the
+    /// request still in flight: the first answer shows, and later answers replace it in order.
+    @Test func refreshesDuringASlowLoadStillShowTheFirstAnswer() async throws {
+        let result = ContextLoad<String>()
+        let (started, start) = AsyncStream<Void>.makeStream()
+        let (response, reply) = AsyncStream<String>.makeStream()
+        let slow = Task {
+            await result.load {
+                start.yield(())
+                var pending = response.makeAsyncIterator()
+                return try #require(await pending.next())
+            }
+        }
+        for await _ in started { break }
+        // A change event during the slow first load issues a newer request that has not answered yet.
+        let (laterStarted, laterStart) = AsyncStream<Void>.makeStream()
+        let (laterResponse, laterReply) = AsyncStream<String>.makeStream()
+        let later = Task {
+            await result.load(preservingCurrent: true) {
+                laterStart.yield(())
+                var pending = laterResponse.makeAsyncIterator()
+                return try #require(await pending.next())
+            }
+        }
+        for await _ in laterStarted { break }
+        reply.yield("first")
+        reply.finish()
+        #expect(await slow.value)
+        #expect(result.value == "first")
+        laterReply.yield("second")
+        laterReply.finish()
+        #expect(await later.value)
+        #expect(result.value == "second")
+    }
+
+    @Test func aFailedRefreshKeepsWhatIsOnScreen() async throws {
+        let result = ContextLoad<String>()
+        #expect(await result.load { "shown" })
+        struct Offline: Error {}
+        #expect(await !result.load(preservingCurrent: true) { throw Offline() })
+        #expect(result.value == "shown")
+    }
+
+    @Test func refreshCoalescesEventsIntoOneFollowUpRead() async throws {
+        let result = ContextLoad<Int>()
+        let reads = Counter()
+        let (started, start) = AsyncStream<Void>.makeStream()
+        let (response, reply) = AsyncStream<Void>.makeStream()
+        let first = Task {
+            await result.refresh(minInterval: .zero) {
+                start.yield(())
+                var pending = response.makeAsyncIterator()
+                _ = await pending.next()
+                return await reads.next()
+            }
+        }
+        for await _ in started { break }
+        for _ in 0..<5 { await result.refresh(minInterval: .zero) { await reads.next() } }
+        reply.yield(())
+        reply.finish()
+        await first.value
+        #expect(await reads.value == 2, "five events while busy make one follow-up read")
+        #expect(result.value == 2)
+    }
+
+    private actor Counter {
+        var value = 0
+        func next() -> Int { value += 1; return value }
+    }
+
     @Test func theDemoGuideStartsRecordingWithoutInventingDerivedResults() async throws {
         let preview = ContextPreview(arguments: ["--mock", "--onboarding"], day: ContextDates.timestamp(1796192460000))
         #expect(preview.samples?.scenario == .cold)

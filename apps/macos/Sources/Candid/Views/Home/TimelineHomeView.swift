@@ -672,57 +672,12 @@ private struct DayHeader: View {
     let jumper: DateJumperModel?
     let onShift: (Int) -> Void
     let onPick: (Date) -> Void
-    @ViewState private var jumping = false
-    @ViewState private var hovering = false
-
-    private var isToday: Bool { Calendar.current.isDateInToday(date) }
 
     var body: some View {
         let _ = TimelinePerf.tick(.headerBody)
         HStack(alignment: .bottom, spacing: 18) {
             VStack(alignment: .leading, spacing: 6) {
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Button {
-                        // Opening re-reads the amounts it shows (today keeps growing); the cache spares only the wait.
-                        if !jumping { jumper?.refresh() }
-                        jumping.toggle()
-                    } label: {
-                        HStack(alignment: .firstTextBaseline, spacing: 10) {
-                            Text(L("%@月%@日", Calendar.current.component(.month, from: date), Calendar.current.component(.day, from: date)))
-                                .typography(.title)
-                                .contentTransition(.numericText())
-                            Text(isToday ? L("今天") : date.formatted(.dateTime.weekday(.wide)))
-                                .typography(.section, .medium).foregroundStyle(.secondary)
-                            Image(systemName: "chevron.down").typography(.caption, .bold).foregroundStyle(.tertiary)
-                                .rotationEffect(.degrees(jumping ? 180 : 0))
-                                .opacity(hovering || jumping ? 1 : 0)
-                        }
-                        .padding(.horizontal, Space.xs).padding(.vertical, Space.xxs)
-                        .background(RoundedRectangle(cornerRadius: Radius.medium, style: .continuous)
-                            .fill(jumping ? Surface.selected.color : hovering ? Surface.hover.color : .clear))
-                        .contentShape(RoundedRectangle(cornerRadius: Radius.medium, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-                    .padding(.horizontal, -Space.xs).padding(.vertical, -Space.xxs)
-                    .onHover { hovering = $0 }
-                    .animation(Motion.snappy, value: hovering)
-                    .animation(Motion.snappy, value: jumping)
-                    .help(L("选择日期（⌘D）"))
-                    .accessibilityLabel(L("选择日期"))
-                    .accessibilityValue(date.formatted(date: .complete, time: .omitted))
-                    .keyboardShortcut("d", modifiers: .command)
-                    .popover(isPresented: $jumping, arrowEdge: .bottom) {
-                        if let jumper {
-                            DateJumperView(selected: date, model: jumper,
-                                           onPick: { day in jumping = false; onPick(day) },
-                                           onClose: { jumping = false })
-                        }
-                    }
-                    HStack(spacing: 0) {
-                        ChromeButton(systemImage: "chevron.left", help: L("前一天")) { onShift(-1) }
-                        ChromeButton(systemImage: "chevron.right", help: L("后一天")) { onShift(1) }.disabled(isToday)
-                    }
-                }
+                DayTitle(date: date, jumper: jumper, onShift: onShift, onPick: onPick)
                 Text(factLine).typography(.body).foregroundStyle(.secondary)
                     .contentTransition(.opacity)
             }

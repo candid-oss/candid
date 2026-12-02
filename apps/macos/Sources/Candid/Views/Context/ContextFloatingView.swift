@@ -53,7 +53,11 @@ struct ContextFloatingView: View {
             }
         }
         .environment(\.locale, Locale(identifier: Localization.language.rawValue))
-        .task(id: [revision, retry]) { await reload(preservingCurrent: current.value != nil) }
+        .task(id: retry) { await reload(preservingCurrent: current.value != nil) }
+        .onChange(of: revision) {
+            let channel = channel
+            Task { await current.refresh { try await channel.readIfPublished(.now) } }
+        }
         .onReceive(NotificationCenter.default.publisher(for: QASnapshot.command)) { note in
             if ContextPreview.shared.canDrive || ContextPreview.canDriveLive, note.object as? String == "ball question" { showingAttention = true }
         }
@@ -167,7 +171,11 @@ struct ContextAttentionView: View {
                 if mutation.failed { ContextFeedback(text: L("保存失败，请重试。")) }
             }
         }
-        .task(id: [revision, retry]) { await reload() }
+        .task(id: retry) { await reload() }
+        .onChange(of: revision) {
+            let channel = channel
+            Task { await result.refresh { try await channel.readIfPublished(.attention) } }
+        }
         .onReceive(NotificationCenter.default.publisher(for: QASnapshot.command)) { note in
             guard ContextPreview.shared.canDrive, let line = note.object as? String, line.hasPrefix("ball answer "),
                   let item = (result.value ?? nil)?.items.first, let version = item.questionVersion else { return }

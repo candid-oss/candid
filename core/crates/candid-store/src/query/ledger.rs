@@ -162,11 +162,17 @@ impl TimelineStore {
             .unwrap_or(start)
             .max(start);
         let upper = ctx.scope.time.to.unwrap_or(end).min(end);
+        // A gap without an end lasts until the same source records anything else. Capture writes
+        // moments it could not read (`text_unavailable`) this way; treating them as open forever made
+        // every later day, including future ones, show the same old gaps.
         let capture = self.db.query(
             &format!(
-                "SELECT e.event_id,e.start_ms,e.end_ms,json_extract(e.payload_json,'$.reason_code')
-                      FROM events e WHERE {visible} AND e.kind='coverage.gap' AND e.start_ms<?
-                        AND (e.end_ms IS NULL OR e.end_ms>?) ORDER BY e.start_ms,e.event_id"
+                "SELECT id,start_ms,until,code FROM (
+                   SELECT e.event_id AS id,e.start_ms,json_extract(e.payload_json,'$.reason_code') AS code,
+                          COALESCE(e.end_ms,(SELECT MIN(n.start_ms) FROM events n WHERE n.source_id=e.source_id
+                              AND n.start_ms>e.start_ms AND n.kind<>'coverage.gap')) AS until
+                     FROM events e WHERE {visible} AND e.kind='coverage.gap' AND e.start_ms<?)
+                 WHERE until IS NULL OR until>? ORDER BY start_ms,id"
             ),
             &scope.with(vec![int(upper), int(lower)]),
             |r| (r.text(0), r.int(1), r.opt_int(2), r.opt_text(3)),

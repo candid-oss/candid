@@ -321,11 +321,25 @@ impl TimelineStore {
     }
 
     pub fn day_blocks(&self, req: &DayBlocksRequest, client_id: &str) -> Result<Value> {
-        self.read_day_blocks(req, client_id, "blocks", |block| Ok(projection(block)))
+        self.read_day_blocks(req, client_id, "blocks", None, |block| Ok(projection(block)))
     }
 
     pub(crate) fn day_blocks_wire(&self, req: &DayBlocksRequest, client_id: &str) -> Result<Value> {
-        self.read_day_blocks(req, client_id, "items", |block| self.wire_projection(block))
+        self.read_day_blocks(req, client_id, "items", None, |block| self.wire_projection(block))
+    }
+
+    /// A compact page for a larger response, fitted to `bytes`: each block keeps its first `EMBEDDED_REFS`
+    /// references (`ref_count` still gives the total; `day_blocks` returns them all), and `next_cursor`
+    /// continues through `day_blocks`. A real block cites about fifty records, ~10 KB of references.
+    pub(crate) fn day_blocks_wire_within(&self, req: &DayBlocksRequest, client_id: &str, bytes: i64) -> Result<Value> {
+        const EMBEDDED_REFS: usize = 12;
+        self.read_day_blocks(req, client_id, "items", Some(bytes), |block| {
+            let mut wire = self.wire_projection(block)?;
+            if let Some(refs) = wire["refs"].as_array_mut() {
+                refs.truncate(EMBEDDED_REFS);
+            }
+            Ok(wire)
+        })
     }
 
     fn read_day_blocks(
@@ -333,6 +347,7 @@ impl TimelineStore {
         req: &DayBlocksRequest,
         client_id: &str,
         list_key: &str,
+        budget: Option<i64>,
         project: impl Fn(&StoredBlock) -> Result<Value>,
     ) -> Result<Value> {
         self.audited(
@@ -340,7 +355,7 @@ impl TimelineStore {
             client_id,
             req,
             |value: &Value| value[list_key].as_array().map(|items| items.len() as i64),
-            |ctx| self.day_blocks_page(req, ctx, list_key, project),
+            |ctx| self.day_blocks_page(req, ctx, list_key, budget, project),
         )
     }
 
@@ -349,6 +364,7 @@ impl TimelineStore {
         req: &DayBlocksRequest,
         ctx: &ClientContext,
         list_key: &str,
+        budget: Option<i64>,
         project: impl Fn(&StoredBlock) -> Result<Value>,
     ) -> QResult<Value> {
         let date = chrono::NaiveDate::parse_from_str(&req.date, "%Y-%m-%d")
@@ -402,7 +418,8 @@ impl TimelineStore {
             }
             response
         };
-        let (kept, _) = fit(candidates, ctx.scope.max_result_bytes, build)?;
+        let budget = budget.map_or(ctx.scope.max_result_bytes, |b| b.min(ctx.scope.max_result_bytes));
+        let (kept, _) = fit(candidates, budget, build)?;
         if kept.is_empty() && !items.is_empty() {
             return Err(TimelineError::Denied("max_result_bytes_too_small".into()).into());
         }

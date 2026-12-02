@@ -255,3 +255,85 @@ fn mixed_desktop_and_mail_get_one_model_call_and_both_day_views() {
     drop(store);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+/// A busy SYNTHETIC day at real scale: more blocks than one result can hold and capture moments
+/// recorded as gaps without an end. Today still answers within the client's budget, pages the
+/// remaining blocks, and shows only real coverage gaps, on that day and not on later days.
+#[test]
+fn busy_day_fits_today_and_point_gaps_stay_on_their_day() {
+    let root = fixtures::temp_root("busy-day");
+    let at = fixtures::at(9.0);
+    let now = Arc::new(AtomicI64::new(at));
+    let clock = {
+        let now = now.clone();
+        Clock::with(move || now.load(Ordering::SeqCst), Zone::named("Asia/Shanghai").unwrap())
+    };
+    let store = TimelineStore::open(&root, "SYNTHETIC", true, clock).unwrap();
+    store.power_declare(Some(true)).unwrap();
+    let desktop = store
+        .register_source("mac.desktop", "SYNTHETIC desktop", &SourcePolicy::default())
+        .unwrap();
+    let mut events = Vec::new();
+    for i in 0..40i64 {
+        let start = at + i * 15 * 60_000;
+        let mut focus = IngestEvent::new(&format!("focus-{i}"), "app.focus", Some(start));
+        focus.end_ms = Some(start + 6 * 60_000);
+        focus.app_name = Some(format!("SYNTHETIC app {i}"));
+        events.push(focus);
+        // A moment capture could not read: no end, followed by readable text a minute later.
+        let mut moment = IngestEvent::new(&format!("moment-{i}"), "coverage.gap", Some(start + 60_000));
+        moment.payload = json!({"reason_code":"text_unavailable"});
+        events.push(moment);
+        for k in 0..3i64 {
+            let mut screen = IngestEvent::new(&format!("screen-{i}-{k}"), "screen.text", Some(start + (2 + k) * 60_000));
+            screen.app_name = Some(format!("SYNTHETIC app {i}"));
+            screen.title = Some(format!("SYNTHETIC window {i}-{k}"));
+            screen.text.push(IngestText::new("body", &format!("SYNTHETIC body {i} {k} with enough words to keep")));
+            events.push(screen);
+        }
+    }
+    let mut paused = IngestEvent::new("paused", "coverage.gap", Some(at + 3 * 60 * 60_000 + 7 * 60_000));
+    paused.end_ms = Some(at + 3 * 60 * 60_000 + 14 * 60_000);
+    paused.payload = json!({"reason_code":"paused"});
+    events.push(paused);
+    store
+        .ingest(&IngestBatch { source_id: desktop, events, ..Default::default() })
+        .unwrap();
+    let date = store.clock.zone.local(at).date();
+    now.store(at + 11 * 60 * 60_000, Ordering::SeqCst);
+    let store: SharedStore = Arc::new(Mutex::new(store));
+    let mut worker = Background::default();
+    drain(&store, &mut worker);
+    let s = store.lock().unwrap();
+    let all = s
+        .day_blocks(&DayBlocksRequest { date: date.to_string(), limit: Some(200), ..Default::default() },
+            &s.internal_client("SYNTHETIC all", &ClientScope::unbounded()).unwrap())
+        .unwrap()["blocks"]
+        .as_array()
+        .unwrap()
+        .len();
+    assert!(all >= 20, "the synthetic day should cut into many blocks, got {all}");
+
+    let client = s
+        .internal_client("SYNTHETIC app", &ClientScope { max_result_bytes: 12_000, ..ClientScope::unbounded() })
+        .unwrap();
+    let today = |date: String| {
+        s.context_delivery(&context_tools::ContextRequest::from_local(json!({"action":"today","date":date})).unwrap(), &client, &[])
+    };
+    let day = today(date.to_string()).expect("a busy day must not overflow the page");
+    assert!(serde_json::to_vec(&day).unwrap().len() <= 12_000);
+    let shown = day["activity_blocks"]["items"].as_array().map_or(0, Vec::len);
+    assert!(shown > 0 && shown < all, "fit some blocks and page the rest: {shown} of {all}");
+    assert!(day["activity_blocks"]["next_cursor"].is_string());
+    let gaps = day["gaps"].as_array().unwrap();
+    assert_eq!(gaps.len(), 1, "only the real pause is a gap: {gaps:?}");
+    assert_eq!(gaps[0]["reason_code"], "paused");
+
+    let next = date.succ_opt().unwrap().to_string();
+    let ledger = s
+        .context_delivery(&context_tools::ContextRequest::from_local(json!({"action":"today","date":next})).unwrap(), &client, &[])
+        .unwrap();
+    assert_eq!(ledger["gaps"], json!([]), "old moments must not reappear on later days");
+    drop(s);
+    let _ = std::fs::remove_dir_all(&root);
+}

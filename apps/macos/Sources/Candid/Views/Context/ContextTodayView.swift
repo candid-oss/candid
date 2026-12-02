@@ -21,6 +21,8 @@ struct ContextTodayView: View {
     var headerAccessory: AnyView?
     var currentDayFallback: AnyView?
     var selectedBlock: Binding<String?> = .constant(nil)
+    /// Per-day amounts for the date jumper; without it the jumper still picks days, unshaded.
+    var dayAmounts: DateJumperModel.Fetch?
 
     @ViewState private var result = ContextLoad<ContextDayProjection>()
     @ViewState private var progress = ContextLoad<ContextColdStart>()
@@ -30,6 +32,7 @@ struct ContextTodayView: View {
     @ViewState private var progressRetry = 0
     @ViewState private var blockCursor: String?
     @ViewState private var mutation = ContextMutation()
+    @ViewState private var jumper: DateJumperModel?
 
     private var dateKey: String { ContextDates.key(day) }
 
@@ -44,6 +47,7 @@ struct ContextTodayView: View {
             }
         }
         .environment(\.locale, Locale(identifier: Localization.language.rawValue))
+        .onAppear { if jumper == nil { jumper = DateJumperModel(fetch: dayAmounts ?? { _ in [:] }) } }
         .task(id: dateKey) {
             async let main: Void = reload()
             async let others: Void = reloadOtherLoops()
@@ -51,13 +55,14 @@ struct ContextTodayView: View {
         }
         .onChange(of: dateKey) { threadID = nil; blockCursor = nil; selectedBlock.wrappedValue = nil }
         .onChange(of: blockCursor) { Task { await reload() } }
-        .task(id: [revision, progressRetry]) { await loadProgress() }
+        .task(id: progressRetry) { await loadProgress() }
         .onChange(of: retry) { Task { await reload() } }
         .onChange(of: revision) {
             Task {
-                async let main: Void = reload(preservingCurrent: true)
-                async let others: Void = reloadOtherLoops(preservingCurrent: true)
-                _ = await (main, others)
+                async let main: Void = refresh()
+                async let others: Void = refreshOtherLoops()
+                async let state: Void = progress.refresh { try await channel.read(.coldStart) }
+                _ = await (main, others, state)
             }
         }
         .onChange(of: requestedThread, initial: true) { _, id in
@@ -79,6 +84,8 @@ struct ContextTodayView: View {
             }
             if modelConfigured == false, let openModel {
                 ContextFeedback(text: L("尚未配置模型"), actionTitle: L("设置模型"), action: openModel)
+            } else if previewIdentity == nil {
+                OrganizationStatusRow { retry += 1; progressRetry += 1 }
             }
             if dateKey == todayKey {
                 switch progress.phase {
@@ -99,14 +106,11 @@ struct ContextTodayView: View {
     }
 
     private var header: some View {
-        HStack(spacing: Space.xs) {
-            Text(dateKey == todayKey ? L("今天") : L("当天")).typography(.title).accessibilityAddTraits(.isHeader)
+        HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
+            DayTitle(date: day, jumper: jumper, onShift: step,
+                     onPick: { picked in day = min(picked, Date()) })
+                .accessibilityAddTraits(.isHeader)
             Spacer()
-            ChromeButton(systemImage: "chevron.left", help: L("前一天")) { step(-1) }
-            DatePicker(L("日期"), selection: $day, displayedComponents: .date)
-                .labelsHidden().accessibilityLabel(L("日期"))
-            ChromeButton(systemImage: "chevron.right", help: L("后一天")) { step(1) }
-                .disabled(dateKey >= todayKey)
             headerAccessory
         }
     }
@@ -336,7 +340,9 @@ struct ContextTodayView: View {
     }
 
     private func step(_ amount: Int) {
-        if let next = Calendar.current.date(byAdding: .day, value: amount, to: day) { day = next }
+        guard let next = Calendar.current.date(byAdding: .day, value: amount, to: day),
+              ContextDates.key(next) <= todayKey else { return }
+        day = next
     }
 
     private func reloadOtherLoops(preservingCurrent: Bool = false) async {
@@ -352,6 +358,19 @@ struct ContextTodayView: View {
         let key = dateKey
         let cursor = blockCursor
         await result.load(preservingCurrent: preservingCurrent) { try await channel.dayProjection(key, blockCursor: cursor) }
+    }
+
+    private func refresh() async {
+        let key = dateKey
+        let cursor = blockCursor
+        let channel = channel
+        await result.refresh { try await channel.dayProjection(key, blockCursor: cursor) }
+    }
+
+    private func refreshOtherLoops() async {
+        guard dateKey == todayKey else { return }
+        let channel = channel
+        await otherLoops.refresh { try await channel.readIfPublished(.loops(owner: .other)) }
     }
 }
 

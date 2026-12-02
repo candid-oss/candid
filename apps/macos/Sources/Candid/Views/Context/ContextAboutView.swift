@@ -33,6 +33,8 @@ struct ContextAboutView: View {
                     }
                     if modelConfigured == false, let openModel {
                         ContextFeedback(text: L("尚未配置模型"), actionTitle: L("设置模型"), action: openModel)
+                    } else if openProfile == nil {
+                        OrganizationStatusRow { retry += 1; progressRetry += 1 }
                     }
                     switch progress.phase {
                     case .loading: EmptyView()
@@ -50,8 +52,19 @@ struct ContextAboutView: View {
             }
         }
         .environment(\.locale, Locale(identifier: Localization.language.rawValue))
-        .task(id: [revision, retry]) { await reload(preservingCurrent: entries.value != nil) }
-        .task(id: [revision, progressRetry]) { await loadProgress() }
+        .task(id: retry) { await reload(preservingCurrent: entries.value != nil) }
+        .task(id: progressRetry) { await loadProgress() }
+        .onChange(of: revision) {
+            // Change events arrive about once a second while recording; a refresh must not cancel the load.
+            let query = requestedEntry.map { [$0] }
+            let cursor = cursor
+            let channel = channel
+            Task {
+                async let list: Void = entries.refresh { try await channel.read(.aboutMe(entries: query, cursor: cursor)) }
+                async let state: Void = progress.refresh { try await channel.read(.coldStart) }
+                _ = await (list, state)
+            }
+        }
         .onChange(of: requestedEntry, initial: true) { _, id in
             entries.clear()
             expanded = id

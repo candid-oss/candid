@@ -131,7 +131,7 @@ Ordinary controls use neutral colors that adapt to light and dark mode. Sources,
 | Long text, prompts | `PromptEditor`, inside an `InlinePanel` | Editing in a dialog |
 | Content expanded under a row | `InlinePanel` | sheet, popover |
 | Dropdown content of a top-bar button | popover, using only components from this table inside | Hand-drawn floating layers |
-| Choosing a date (home title) | `DateJumperView`: a popover month calendar. The amount of records is shown by shade of the accent color, empty days are faded, today is outlined, the current day is filled | System date picker |
+| Choosing a date (Today and Review titles) | `DayTitle` with `DateJumperView`: the date title opens a popover month calendar. The amount of records is shown by shade of the accent color, empty days are faded, today is outlined, the current day is filled, future days cannot be picked; previous and next day sit beside it | System date picker |
 | A set of selectable starting points | `PresetTile` grid | Long descriptions in a dropdown menu |
 | Default or modified | `StateTag` | Custom text |
 | General label | `Tag`: gray states a fact, color expresses meaning | Custom capsule |

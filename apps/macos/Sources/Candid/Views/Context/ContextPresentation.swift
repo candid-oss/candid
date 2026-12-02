@@ -12,7 +12,16 @@ import Observation
     }
 
     private(set) var phase: Phase = .loading
-    private var generation = 0
+    /// Every request gets a number. A result shows if it is newer than the last one shown and was
+    /// asked after the last `clear()` (a different day or entry). Refreshes never discard a request
+    /// still in flight: while recording, change events arrive about once a second, and dropping
+    /// in-flight results meant a page slower than that never appeared.
+    private var issued = 0
+    private var floor = 0
+    private var shown = 0
+    @ObservationIgnored private var refreshing = false
+    @ObservationIgnored private var pending: (() async throws -> Value)?
+    @ObservationIgnored private var lastRefresh: ContinuousClock.Instant?
 
     var value: Value? {
         if case .loaded(let value) = phase { return value }
@@ -20,23 +29,46 @@ import Observation
     }
 
     func clear() {
-        generation += 1
+        issued += 1
+        floor = issued
         phase = .loading
     }
 
     @discardableResult
     func load(preservingCurrent: Bool = false, _ read: () async throws -> Value) async -> Bool {
-        if preservingCurrent { generation += 1 } else { clear() }
-        let attempt = generation
+        if !preservingCurrent { clear() }
+        issued += 1
+        let attempt = issued
         do {
             let value = try await read()
-            guard attempt == generation, !Task.isCancelled else { return false }
+            guard attempt >= floor, attempt > shown else { return false }
+            shown = attempt
             phase = .loaded(value)
             return true
         } catch {
-            guard attempt == generation, !Task.isCancelled else { return false }
-            phase = .failed
+            guard attempt >= floor, attempt > shown else { return false }
+            // A failed background refresh keeps what is on screen; only a first load shows the failure.
+            if self.value == nil || !preservingCurrent { shown = attempt; phase = .failed }
             return false
+        }
+    }
+
+    /// Refresh for a change event: at most one request in flight, at most one every `minInterval`,
+    /// and the latest request asked meanwhile runs once when the current one returns.
+    func refresh(minInterval: Duration = .seconds(3), _ read: @escaping () async throws -> Value) async {
+        if refreshing { pending = read; return }
+        refreshing = true
+        defer { refreshing = false }
+        var next: (() async throws -> Value)? = read
+        while let current = next {
+            if let last = lastRefresh {
+                let waited = last.duration(to: .now)
+                if waited < minInterval { try? await Task.sleep(for: minInterval - waited) }
+            }
+            lastRefresh = .now
+            await load(preservingCurrent: true, current)
+            next = pending
+            pending = nil
         }
     }
 }

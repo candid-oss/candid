@@ -2643,5 +2643,11 @@
  "观察": "Observation",
  "提示尚未可用": "Prompts are not available yet.",
  "等待整理结果": "Waiting for organized results.",
- "自述": "Personal Note"
+ "自述": "Personal Note",
+ "整理已暂停：仍在记录，但不会生成今天的内容和关于我": "Organizing is paused: recording continues, but Today and About Me won't be updated",
+ "整理没在运行：%@是关的": "Organizing isn't running: %@ is off",
+ "整理没在运行：%@等 %@ 项是关的": "Organizing isn't running: %@ and %@ steps in all are off",
+ "正在打开…": "Turning on…",
+ "活动块概括": "Activity summaries",
+ "继续整理": "Resume organizing"
 }

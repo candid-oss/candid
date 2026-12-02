@@ -161,6 +161,35 @@ import Observation
         } catch { self.error = error.localizedDescription }
     }
 
+    /// The four steps that turn records into what Today and About Me show. Older libraries kept them off.
+    static let organizationFeatures = ["screen-excerpt", "screen-episodes", "item-extract", "people-judge"]
+
+    /// Organization steps that are switched off, once the settings have loaded.
+    var organizationOff: [String] {
+        Self.organizationFeatures.filter { featureSettings.items[$0]?.enabled == false }
+    }
+
+    /// One action for the whole chain, as decided on 2026-12-01: with a model configured, the data layer is on and
+    /// may use the configured cloud services. Sources stay as they were unless none were allowed.
+    func enableOrganization() async {
+        guard !saving, let channel = channel() else { return }
+        saving = true; defer { saving = false }
+        do {
+            var next = featureSettings
+            for id in Self.organizationFeatures {
+                guard var policy = next.items[id] else { continue }
+                policy.enabled = true
+                policy.allow_remote = true
+                if policy.sources.isEmpty { policy.sources = ["*"] }
+                next.items[id] = policy
+            }
+            let config = try JSONSerialization.jsonObject(with: JSONEncoder().encode(next))
+            let body = try JSONSerialization.data(withJSONObject: ["action": "features", "config": config])
+            featureSettings = try JSONDecoder().decode(FeatureSettings.self, from: try await channel.send("POST", "/local/workflows", body: body).checked())
+            error = nil
+        } catch { self.error = error.localizedDescription }
+    }
+
     private func savePolicy(_ id: String, _ policy: FeaturePolicy, channel: LocalChannel) async throws {
         var next = featureSettings; next.items[id] = policy
         let config = try JSONSerialization.jsonObject(with: JSONEncoder().encode(next))
