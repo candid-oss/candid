@@ -63,6 +63,7 @@ Start with the one-page documents, then go to the spec for the part you are chan
 | [自带语音 v1](plans/bundled-voice-v1.md) | App 自己下载和运行语音模型：原生推理程序、核心管下载与进程、声纹进时间线库；设计中，待主人确认方向 |
 | [Windows 界面与系统接入 v1](plans/windows-platform-v1.md) | 界面优先考虑 Flutter，先在 Mac 上与 Avalonia、SwiftUI 版对照；在 Mac 上清理核心与 App 里只适用于 Mac 的设定、补本地通道契约、搭界面骨架；系统接入等 Windows 电脑 |
 | [Windows 本机语音 v1](plans/windows-voice-v1.md) | 核心的语音部分与 Mac 共用，推理程序换成 CPU 上的 sherpa-onnx；准确率在 Mac 上对照，测速等 Windows 电脑 |
+| [手机与多设备同步 v1](plans/mobile-sync-v1.md) | 手机是只在前台工作的第二入口；多台设备同步同一份时间线，重整理只在一台电脑上做；先做同步，再做安卓 App，iOS 随后；设计中 |
 | [功耗 v1](plans/power-v1.md) | 后台工作何时允许花电：一个开关、一处决定、不轮询、有账；代码已合并，待真实使用核对 |
 | [AI 功能 v1](plans/ai-v1-plan.md) | 搬迁对照页：内容已迁入规格、版本记录和待办 |
 | [数据层规划 v1](plans/data-layer-v1.md) | 搬迁对照页：内容已迁入规格、决定流水和待办 |

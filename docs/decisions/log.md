@@ -13,6 +13,7 @@
 
 | 日期 | 决定 | 理由（一两句） | 落在 |
 |---|---|---|---|
+| 2026-12-03 | 手机是用户看得见的第二入口，只在前台工作：给电脑收东西（录音、分享、随手记），也能在手机上问、看、写、确认；不做后台默认采集和重整理，不用时电量开销按零要求；安卓和 iOS 都做，安卓是第一目标，核心与同步共用。多台设备同步同一份时间线：证据同步到各设备，重整理只在一台电脑上做，结果分发。先做同步，再做手机；手机代码放本仓库 `apps/android/`、`apps/ios/`。取代 2026-11-26 起「手机的角色：卫星」的倾向。 | 主人要手机自己能承担 AI 功能，又完全不能接受额外开销；把电脑整理好的结果搬进手机，手机只在用户开口时调用模型，两者才能同时成立。手机直接内嵌核心，和同步协议、表结构版本放在一个仓库里一起改、一起测更稳。 | [手机与多设备同步 v1](../plans/mobile-sync-v1.md) · [产品定位](../product.md#open) · [架构总图](../architecture.md#platforms) |
 | 2026-12-02 | Windows 界面优先考虑 Flutter，Avalonia 作为对照；先用同样三个页面在 Mac 上并排对照两者和现有 SwiftUI 版，再定 Windows 用哪个、Mac 是否也改用同一套界面。取代同日「Windows 界面先用 Avalonia」一条。 | 主人想要 Mac 原生质感，又担心维护两套界面太复杂。Flutter 一套界面能覆盖 Mac、Windows 和以后的手机，是全平台统一时最合适的选项；用对照的结果来定，比凭印象选可靠。 | [Windows 界面与系统接入](../plans/windows-platform-v1.md#cleanup) · [架构总图](../architecture.md#platforms) |
 | 2026-12-02 | 停止改版验收使用云端模型批量回放历史资料。保留已有的标准日结果，后续验收使用合成数据和本地缓存，缓存未命中记为缺口。 | 主人叫停一周回放。本轮不以一周云端结果作为改版完成条件。 | [E2 云端基线](../plans/respec-v2.md#e2-cloud-baseline) |
 | 2026-12-02 | Windows 界面先用 Avalonia（C#）：页面状态与逻辑、系统接入都是不引用界面框架的 C# 代码，页面层可换。真机验收时手感不对，只把页面层换成 WinUI 3。Windows 本机语音另立计划，候选为 CPU 上的 sherpa-onnx，云端作可选来源。 | agent 平时在 Mac 上开发，Avalonia 能在 Mac 上编译、运行和测试；C# 调 Windows 系统接口最方便。主人最后用真机或虚拟机验收。sglang-omni 依赖 MLX 或 N 卡，不适合 Windows。补上 ADR-024 里「Windows 界面未定」一项。 | [Windows 界面与系统接入](../plans/windows-platform-v1.md) · [Windows 本机语音](../plans/windows-voice-v1.md) · [架构总图](../architecture.md#platforms) |
