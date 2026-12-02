@@ -198,6 +198,7 @@ impl TimelineStore {
     }
 
     pub(crate) fn memory_flow_prepare(&self, job: &Value) -> Result<Value> {
+        let _memo = crate::context_blocks::VisibilityMemo::enter();
         let c = self.model_config()?;
         let a = c["roles"]
             .as_array()

@@ -29,6 +29,43 @@ pub(super) struct EvidenceWindow {
     pub layout: Vec<(TimeRange, String)>,
 }
 
+type EventMemo = std::collections::HashMap<(String, bool, String), std::collections::HashMap<String, bool>>;
+
+thread_local! {
+    /// Event visibility answers reused within one read (see [`VisibilityMemo`]).
+    static EVENT_MEMO: std::cell::RefCell<Option<EventMemo>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Reuses event visibility answers for the length of one read on this thread. About me rows each recheck
+/// every event of the dozens of blocks they cite, and the rows cite the same blocks; without this one page
+/// of About me re-evaluates the same events' source rules tens of thousands of times while holding the database.
+/// Nothing is kept after the outermost guard drops, so a policy change is seen by the next read.
+pub(crate) struct VisibilityMemo {
+    owner: bool,
+}
+
+impl VisibilityMemo {
+    pub(crate) fn enter() -> Self {
+        let owner = EVENT_MEMO.with(|m| {
+            let mut m = m.borrow_mut();
+            if m.is_some() {
+                return false;
+            }
+            *m = Some(EventMemo::new());
+            true
+        });
+        Self { owner }
+    }
+}
+
+impl Drop for VisibilityMemo {
+    fn drop(&mut self) {
+        if self.owner {
+            EVENT_MEMO.with(|m| *m.borrow_mut() = None);
+        }
+    }
+}
+
 const EVENT_COLUMNS: &str = "e.event_id,e.source_id,s.kind,e.kind,e.start_ms,e.end_ms,e.time_uncertainty_ms,e.actor,e.thread_id,e.parent_event_id,e.url,e.payload_json";
 
 impl TimelineStore {
@@ -65,9 +102,33 @@ impl TimelineStore {
         ids: &BTreeSet<String>,
         normal_only: bool,
     ) -> Result<BTreeSet<String>> {
-        let scope = self.scope_filter(ctx, "e");
+        let key = (ctx.id.clone(), normal_only, ctx.allowed_sources.join("\u{1f}"));
         let mut allowed = BTreeSet::new();
-        for chunk in ids.iter().collect::<Vec<_>>().chunks(250) {
+        let mut unknown: Vec<&String> = Vec::new();
+        let memo_on = EVENT_MEMO.with(|m| {
+            let m = m.borrow();
+            let Some(m) = m.as_ref() else { return false };
+            let known = m.get(&key);
+            for id in ids {
+                match known.and_then(|k| k.get(id)) {
+                    Some(true) => {
+                        allowed.insert(id.clone());
+                    }
+                    Some(false) => {}
+                    None => unknown.push(id),
+                }
+            }
+            true
+        });
+        if !memo_on {
+            unknown = ids.iter().collect();
+        }
+        if unknown.is_empty() {
+            return Ok(allowed);
+        }
+        let scope = self.scope_filter(ctx, "e");
+        let mut found = BTreeSet::new();
+        for chunk in unknown.chunks(250) {
             let sensitivity = if normal_only {
                 "e.sensitivity='normal'"
             } else {
@@ -85,8 +146,19 @@ impl TimelineStore {
                 .map(|id| text(*id))
                 .chain(scope.params.iter().cloned())
                 .collect::<Vec<_>>();
-            allowed.extend(self.db.query(&sql, &args, |r| r.text(0))?);
+            found.extend(self.db.query(&sql, &args, |r| r.text(0))?);
         }
+        if memo_on {
+            EVENT_MEMO.with(|m| {
+                if let Some(m) = m.borrow_mut().as_mut() {
+                    let known = m.entry(key).or_default();
+                    for id in &unknown {
+                        known.insert((*id).clone(), found.contains(*id));
+                    }
+                }
+            });
+        }
+        allowed.extend(found);
         Ok(allowed)
     }
 

@@ -279,6 +279,7 @@ impl TimelineStore {
         client: &str,
         reader: Audience,
     ) -> Result<Option<MemoryView>> {
+        let _memo = crate::context_blocks::VisibilityMemo::enter();
         let pin = MemorySnapshot::open(&self.root)?;
         let (kind, id) = object_key(key);
         let Some(revision) = self.head_at(kind, id)? else {
@@ -314,6 +315,7 @@ impl TimelineStore {
         reader: Audience,
         through: i64,
     ) -> Result<Vec<MemoryView>> {
+        let _memo = crate::context_blocks::VisibilityMemo::enter();
         if !matches!(kind, "thread" | "observation" | "entry") {
             return Err(invalid("unsupported projection type"));
         }
@@ -339,6 +341,7 @@ impl TimelineStore {
     }
 
     pub fn memory_changes(&self, client: &str, reader: Audience) -> Result<Vec<ChangeNote>> {
+        let _memo = crate::context_blocks::VisibilityMemo::enter();
         let ids = self.db.query(
             "SELECT id,revision FROM memory_heads WHERE kind='change' ORDER BY id",
             &[],
