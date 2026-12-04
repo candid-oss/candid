@@ -159,12 +159,12 @@ import CandidClient
             coreRetryRequested = false
             if case .failed = phase { phase = .opening }
             subscribe()
-        case .failed(let failure):
+        case .failed, .restarting:
             coreConnected = false
             feed?.cancel(); feed = nil
             statusTask?.cancel(); statusTask = nil
             endpoint = nil
-            coreFailure = failure
+            coreFailure = supervisor?.failure
             coreRetryRequested = false
             // Older callers still see the service phase. Keep technical details in diagnostics.
             phase = .failed(CoreInterruptionView.title)

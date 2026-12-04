@@ -86,11 +86,13 @@ public struct CoreLaunch: Sendable, Equatable {
         case starting
         /// `owned`: this App started it and will stop it.
         case running(pid: Int32, owned: Bool)
-        case failed(Failure)
+        case restarting(after: Double, reason: String)
+        case failed(String)
         case stopped
     }
 
     public private(set) var state: State = .idle { didSet { if state != oldValue { onChange?(state) } } }
+    public private(set) var failure: Failure?
     public var onChange: ((State) -> Void)?
     public let launch: CoreLaunch
     public let channel: LocalChannel
@@ -130,7 +132,14 @@ public struct CoreLaunch: Sendable, Equatable {
             while process.isRunning && Date() < deadline { usleep(20_000) }
         }
         process = nil
+        failure = nil
         state = .stopped
+    }
+
+    private func reportFailure(_ reason: String, attempts: Int, retryAfter: Double? = nil) {
+        failure = Failure(reason: reason, attempts: attempts, retryAt: retryAfter.map { Date().addingTimeInterval($0) })
+        if let retryAfter { state = .restarting(after: retryAfter, reason: reason) }
+        else { state = .failed(reason) }
     }
 
     private func run() async {
@@ -144,6 +153,7 @@ public struct CoreLaunch: Sendable, Equatable {
             if let health = existing, health.ok {
                 // Someone else's core (another instance of the App): use it while it answers. Its change feed stays open
                 // until that core goes away, so following it replaces polling its health.
+                failure = nil
                 state = .running(pid: health.pid, owned: false)
                 failures = 0; repetitions = 0; lastReason = nil
                 let followed = ContinuousClock.now
@@ -153,14 +163,14 @@ public struct CoreLaunch: Sendable, Equatable {
                 continue
             }
             guard FileManager.default.isExecutableFile(atPath: launch.executable.path) else {
-                state = .failed(Failure(reason: L("找不到核心程序：%@", launch.executable.path), attempts: failures + 1, retryAt: nil))
+                reportFailure(L("找不到核心程序：%@", launch.executable.path), attempts: failures + 1)
                 return
             }
             state = .starting
             let deadline = ContinuousClock.now + .seconds(startupTimeout)
             let exits: AsyncStream<Exit>
             do { exits = try spawn() } catch {
-                state = .failed(Failure(reason: L("无法启动核心：%@", error.localizedDescription), attempts: failures + 1, retryAt: nil))
+                reportFailure(L("无法启动核心：%@", error.localizedDescription), attempts: failures + 1)
                 return
             }
             var healthySince: ContinuousClock.Instant?
@@ -188,6 +198,7 @@ public struct CoreLaunch: Sendable, Equatable {
                 try? await Task.sleep(for: .milliseconds(100))
             }
             if healthySince != nil, let pid = process?.processIdentifier {
+                failure = nil
                 state = .running(pid: pid, owned: true)
                 exit = await iterator.next()
             }
@@ -206,9 +217,8 @@ public struct CoreLaunch: Sendable, Equatable {
             let detail = exit?.logLine.map { L("%@：%@", code, $0) } ?? code
             repetitions = detail == lastReason ? repetitions + 1 : 1
             lastReason = detail
-            let retryAt = repetitions < 4 ? Date().addingTimeInterval(delay) : nil
-            state = .failed(Failure(reason: detail, attempts: failures, retryAt: retryAt))
-            guard retryAt != nil else { return }
+            reportFailure(detail, attempts: failures, retryAfter: repetitions < 4 ? delay : nil)
+            guard repetitions < 4 else { return }
             try? await Task.sleep(for: .seconds(delay))
             if !Task.isCancelled { restarts += 1 }
         }

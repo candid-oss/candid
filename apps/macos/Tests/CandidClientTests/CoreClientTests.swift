@@ -123,8 +123,8 @@ private struct Sandbox {
         let supervisor = CoreSupervisor(launch: box.launch())
         supervisor.backoff = { 0.2 * pow(2, Double($0)) }
         var delays: [Double] = []
-        supervisor.onChange = {
-            if case .failed(let failure) = $0, let retryAt = failure.retryAt {
+        supervisor.onChange = { [weak supervisor] in
+            if case .restarting = $0, let retryAt = supervisor?.failure?.retryAt {
                 delays.append(retryAt.timeIntervalSinceNow)
             }
         }
@@ -162,7 +162,13 @@ private struct Sandbox {
         let supervisor = CoreSupervisor(launch: launch)
         supervisor.backoff = { _ in 0.05 }
         var failures: [CoreSupervisor.Failure] = []
-        supervisor.onChange = { if case .failed(let failure) = $0 { failures.append(failure) } }
+        supervisor.onChange = { [weak supervisor] state in
+            switch state {
+            case .failed, .restarting:
+                if let failure = supervisor?.failure { failures.append(failure) }
+            default: break
+            }
+        }
         supervisor.start()
         defer { supervisor.stop() }
         try await waitFor("automatic retries stopped") { failures.last?.attempts == 4 && failures.last?.retryAt == nil }
@@ -205,7 +211,7 @@ private struct Sandbox {
         let supervisor = CoreSupervisor(launch: box.launch())
         supervisor.backoff = { _ in 0.2 }
         var reasons: [String] = []
-        supervisor.onChange = { if case .failed(let failure) = $0 { reasons.append(failure.reason) } }
+        supervisor.onChange = { if case .restarting(_, let reason) = $0 { reasons.append(reason) } }
         supervisor.start()
         try await waitFor("busy retry") { !reasons.isEmpty }
         #expect(reasons[0].hasPrefix("另一个核心正在运行"))
