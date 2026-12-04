@@ -261,19 +261,12 @@ import Observation
         return (custom?.isEmpty == false ? custom : nil) ?? PromptCatalog.defaultPrompt(role)
     }
 
-    func isCustomPrompt(_ role: String) -> Bool { config.assignment(role)?.prompt != nil }
 
     /// Saving the default text (or nothing) clears the override.
     func setPrompt(_ text: String, for role: String) {
         var a = config.assignment(role) ?? RoleAssignment(role: role)
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         a.prompt = trimmed.isEmpty || trimmed == PromptCatalog.defaultPrompt(role).trimmingCharacters(in: .whitespacesAndNewlines) ? nil : trimmed
-        commit { try $0.setAssignment(a) }
-    }
-
-    func setLimits(role: String, _ limits: RoleLimits) {
-        guard var a = config.assignment(role) else { return }
-        a.limits = limits
         commit { try $0.setAssignment(a) }
     }
 

@@ -330,7 +330,7 @@ final class FakeAgenda: SystemAgenda, @unchecked Sendable {
         #expect(model.items.isEmpty && model.memos.isEmpty && model.waitingCount == 1)
     }
 
-    @Test func conversationItemsDecodeAndGroupIntoAgendaAndReminders() throws {
+    @Test func conversationItemsDecodeWithTheirKindAndOrigin() throws {
         let json = """
         {"proposals":[],"commitments":[],"review":null,
          "items":[{"item_id":"it-1","kind":"event","owner":"self","title":"和张三见面聊报价","when_text":"周六下午三点","start":"2027-01-16T15:00:00.000+08:00","all_day":false,"person":{"name":"张三","key":"handle:wechat/张三"},"conversation":{"title":"张三","app":"微信"}},
@@ -339,7 +339,7 @@ final class FakeAgenda: SystemAgenda, @unchecked Sendable {
         """
         let snapshot = try JSONDecoder().decode(AgendaSnapshot.self, from: Data(json.utf8))
         #expect(snapshot.items?.map(\.id) == ["it-1", "it-2"] && snapshot.memos?.first?.person?.name == "张三")
-        #expect(snapshot.items?[0].isEvent == true && snapshot.items?[0].origin.hasPrefix("张三 · 周六下午三点") == true)
+        #expect(snapshot.items?[0].kind == "event" && snapshot.items?[0].origin.hasPrefix("张三 · 周六下午三点") == true)
         #expect(snapshot.items?[1].origin == "等对方")
         // Older cores send neither list.
         let old = try JSONDecoder().decode(AgendaSnapshot.self, from: Data(#"{"proposals":[],"commitments":[]}"#.utf8))

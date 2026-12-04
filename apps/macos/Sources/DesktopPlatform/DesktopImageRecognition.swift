@@ -4,12 +4,10 @@ import Vision
 import DesktopCore
 
 public enum DesktopRecognitionError: LocalizedError {
-    case missingModel, busy, emptyResponse, incompleteLayout
+    case emptyResponse, incompleteLayout
 
     public var errorDescription: String? {
         switch self {
-        case .missingModel: L("还没有为「图像理解」选择模型。请在 设置 → 模型 → 角色 里选择一个支持图片的模型。")
-        case .busy: L("已有图片正在识别，请稍候。")
         case .incompleteLayout: L("模型输出达到上限，未保存不完整的布局。请提高输出上限后重试。")
         case .emptyResponse: L("模型没有返回可显示的分析。请确认模型支持图片，关闭模型的深度思考，或提高输出上限后重试。")
         }

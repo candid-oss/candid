@@ -44,7 +44,6 @@ struct AgendaProposal: Decodable, Identifiable, Equatable, Sendable {
                                   "create_calendar_event", "update_calendar_event", "delete_calendar_event"]
     /// The App knows how to carry these out (§4.1 propose kinds).
     var executable: Bool { Self.executableKinds.contains(kind) }
-    var isDelete: Bool { kind.hasPrefix("delete_") }
     static func label(_ kind: String) -> String {
         ["create_reminder": L("加到提醒事项"), "update_reminder": L("修改提醒"), "complete_reminder": L("完成提醒"), "delete_reminder": L("删除提醒"),
          "create_calendar_event": L("加到日历"), "update_calendar_event": L("修改日程"), "delete_calendar_event": L("删除日程")][kind] ?? kind
@@ -83,7 +82,6 @@ struct AgendaItem: Decodable, Identifiable, Equatable, Sendable {
     var person: Person?
     var conversation: Conversation?
     var id: String { item_id }
-    var isEvent: Bool { kind == "event" }
     /// 「张三 · 周六下午三点」 style second line: who, when (their words), where it was said.
     var origin: String {
         let when: String? = when_text ?? AgendaDate.parse(start).map(Self.dayTime)
@@ -153,8 +151,6 @@ enum AgendaDate {
         return nil
     }
 }
-
-// MARK: Layout
 
 // MARK: Chat agent
 
@@ -233,11 +229,6 @@ enum AIRun: Equatable, Sendable {
         }
     }
     func canRunSkill(_ id: String) -> Bool { automation.config.skills[id]?.enabled ?? true }
-    func skillStatus(_ skill: AISkill) -> String {
-        if !canRunSkill(skill.id) { return L("已关闭") }
-        if automation.config.skills[skill.id]?.automatic == true { return automation.passed ? L("自动运行已开") : L("自动运行等待评估") }
-        return L("手动可用")
-    }
     /// What the running (or last) turn was started by.
     private(set) var run: AIRun?
     /// A skill waiting for the user's input in the chat before it runs.
@@ -379,14 +370,9 @@ enum AIRun: Equatable, Sendable {
         }
     }
 
-    /// The page's clock (fixed in tests).
-    var currentTime: Date { now() }
-
     /// Proposals that wait for the user (待你处理).
     var waiting: [AgendaProposal] { proposals.filter { $0.open && !($0.payload.memory_id != nil && $0.status == "approved") } }
     var waitingCount: Int { waiting.count + speakers.count + items.count + memos.count }
-    var eventItems: [AgendaItem] { items.filter(\.isEvent) }
-    var reminderItems: [AgendaItem] { items.filter { !$0.isEvent } }
     // MARK: Decisions
 
     private func agendaCall(_ body: [String: Any]) async throws -> Data {

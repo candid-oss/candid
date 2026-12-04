@@ -1267,24 +1267,20 @@ final class DesktopSession {
 
     func loadEarlierObservations() {
         guard let event = selectedEvent, event.hasEarlier, let boundary = event.observations.first?.id else { return }
-        loadObservationPage(eventID: event.id, before: boundary, after: nil)
+        loadObservationPage(eventID: event.id, before: boundary)
     }
-    func loadLaterObservations() {
-        guard let event = selectedEvent, event.hasLater, let boundary = event.observations.last?.id else { return }
-        loadObservationPage(eventID: event.id, before: nil, after: boundary)
-    }
-    private func loadObservationPage(eventID: String, before: String?, after: String?) {
+    private func loadObservationPage(eventID: String, before: String) {
         guard !observationPageLoading, let store else { return }
         observationPageLoading = true
         observationPageGeneration &+= 1; let generation = observationPageGeneration
         observationPageTask = Task {
             defer { if observationPageGeneration == generation { observationPageLoading = false; observationPageTask = nil } }
             do {
-                guard let page = try await store.activity(id: eventID, before: before, after: after),
+                guard let page = try await store.activity(id: eventID, before: before),
                       !Task.isCancelled, observationPageGeneration == generation, selectedID == eventID,
                       !page.observations.isEmpty else { return }
                 selectedDetail = page; updateLoadedRecords()
-                selectedObservationID = before != nil ? page.observations.last?.id : page.observations.first?.id
+                selectedObservationID = page.observations.last?.id
                 loadSelectedImage()
             } catch { fail(error) }
         }

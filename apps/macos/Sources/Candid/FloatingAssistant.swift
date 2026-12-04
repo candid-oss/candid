@@ -41,10 +41,6 @@ enum FloatingPreferences {
     private(set) var levels: [Float] = Array(repeating: 0, count: 24)
     /// Live words from the system recognizer while speaking.
     private(set) var partial = ""
-    /// The engine 「自动」 or the user's choice resolves to right now.
-    private(set) var resolved: VoiceEngineKind?
-    private(set) var lastEngine: VoiceEngineKind?
-
     private let recorder: any VoiceCapture
     private let authorizeMicrophone: () async -> Bool
     private let authorizeSystemSpeech: () async -> Bool
@@ -81,8 +77,6 @@ enum FloatingPreferences {
     var choice: VoiceEngineChoice { FloatingPreferences.engine(defaults) }
     var isActive: Bool { phase == .listening || phase == .transcribing }
 
-    func refreshResolved() async { resolved = await VoiceEngines.pick(choice, from: engines)?.kind }
-
     /// Microphone on. The best engine is chosen now; the system one also writes live words.
     @discardableResult func begin() -> Task<Void, Never>? {
         guard phase != .listening, phase != .transcribing else { return nil }
@@ -107,7 +101,6 @@ enum FloatingPreferences {
         }
         let engine = await VoiceEngines.pick(choice, from: engines)
         guard hold == id else { return }
-        resolved = engine?.kind
         live = nil; liveKind = nil
         if let engine = engine as? LiveSpeechEngine {
             // macOS recognition needs its own permission; the built-in model only the microphone.
@@ -152,13 +145,11 @@ enum FloatingPreferences {
             self.live = nil
             tried.insert(kind)
             if let text = try? await live.finish(), !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                lastEngine = kind
                 return text.trimmingCharacters(in: .whitespacesAndNewlines)
             }
         }
         do {
             let outcome = try await VoiceEngines.transcribe(clip, choice: choice, engines: engines, skipping: tried)
-            lastEngine = outcome.engine
             return outcome.text
         } catch {
             phase = .failed(error.localizedDescription)

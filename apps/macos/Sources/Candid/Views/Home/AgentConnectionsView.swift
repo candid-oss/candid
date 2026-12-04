@@ -58,23 +58,6 @@ final class AgentConnectionsModel {
         }
     }
 
-    /// The guide adds activity only for detectable sources and waits for the explicit saves before leaving.
-    func enableDetectedHistory() async {
-        guard store == nil else { return }
-        await refresh()
-        if saveError != nil { return }
-        do {
-            for row in rows where row.detection?.state == .found && !row.consent.activity {
-                var consent = row.consent
-                consent.read = true
-                consent.activity = true
-                try await client.save(consent)
-            }
-            await refresh(detect: false)
-            NotificationCenter.default.post(name: .candidAgentConsentChanged, object: self)
-        } catch { saveError = L("无法保存设置") }
-    }
-
     /// Switches answer at once; saves run in the background, one at a time per agent, always with the latest
     /// consent. Turning search or activity on turns reading on; turning reading off turns both off.
     func update(_ agent: String, _ change: (inout AgentConsent) -> Void) {
@@ -125,10 +108,6 @@ final class AgentConnectionsModel {
     func setPaths(_ agent: String, _ text: String) {
         let items = Self.split(text)
         update(agent) { $0.paths = items }
-    }
-    func setExcludedSessions(_ agent: String, _ text: String) {
-        let items = Self.split(text)
-        update(agent) { $0.exclude.sessions = items }
     }
     func setExcludedProjects(_ agent: String, _ text: String) {
         let items = Self.split(text)
