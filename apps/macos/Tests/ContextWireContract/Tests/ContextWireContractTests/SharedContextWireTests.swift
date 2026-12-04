@@ -3,12 +3,18 @@ import Foundation
 import Testing
 
 @Suite struct SharedContextWireTests {
-    private func fixture(_ name: String, _ key: String) throws -> NSDictionary {
+    private func fixtureData(_ path: String) throws -> Data {
         let url = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()
-            .appendingPathComponent("../../../../../../core/fixtures/context-tools/app-wire.json")
+            .appendingPathComponent("../../../../../../core/fixtures")
+            .appendingPathComponent(path)
             .standardizedFileURL
-        let cases = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? NSDictionary)
+        return try Data(contentsOf: url)
+    }
+
+    private func fixture(_ name: String, _ key: String) throws -> NSDictionary {
+        let data = try fixtureData("context-tools/app-wire.json")
+        let cases = try #require(JSONSerialization.jsonObject(with: data) as? NSDictionary)
         let example = try #require(cases[name] as? NSDictionary)
         return try #require(example[key] as? NSDictionary)
     }
@@ -85,5 +91,38 @@ import Testing
         try compareRequest(ContextWrite.answer(question: question.id, version: version, choice: choice), "answer")
         let empty = try read(.attention, "attention_empty")
         #expect(empty.items.isEmpty && empty.nextCursor == nil)
+    }
+
+    @Test func readsTheCoreGeneratedCaptureAndEvidence() throws {
+        let data = try fixtureData("contract/local-capture-and-access.json")
+        let cases = try #require(JSONSerialization.jsonObject(with: data) as? [NSDictionary])
+        func item(_ name: String, _ field: String) throws -> NSDictionary {
+            let example = try #require(cases.first { $0["case"] as? String == name })
+            return try #require(example[field] as? NSDictionary)
+        }
+        func read<Response>(_ request: ContextRead<Response>, _ name: String) throws -> Response {
+            let encoded = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(request)) as? NSDictionary)
+            #expect(encoded == (try item(name, "request")))
+            return try request.decode(JSONSerialization.data(withJSONObject: item(name, "response")))
+        }
+
+        let ingestRequest = try JSONSerialization.data(withJSONObject: item("ingest_capture", "request"))
+        let batch = try JSONDecoder().decode(IngestBatch.self, from: ingestRequest)
+        #expect(batch.on_missing_parent == "detach" && batch.merge_text == false)
+        #expect(batch.events.first?.source_key == "synthetic-capture")
+        #expect(batch.events.first?.text.first?.content == "SYNTHETIC release checklist")
+        let ingestReply = try JSONSerialization.data(withJSONObject: item("ingest_capture", "response"))
+        let admitted = try JSONDecoder().decode(IngestResult.self, from: ingestReply)
+        #expect(admitted.inserted == 1 && admitted.duplicates == 0)
+
+        let day = try read(.dayBlocks("2027-01-15"), "read_day_blocks")
+        let block = try #require(day.items.first)
+        let ref = try #require(block.refs.first)
+        let evidence = try read(.reference(ref), "open_evidence")
+        #expect(evidence.status == .available && evidence.excerpt == "SYNTHETIC release checklist")
+        let today = try read(.today("2027-01-15"), "today")
+        #expect(today.activityBlocks?.items.first?.id == block.id)
+        let entries = try read(.aboutMe(), "about_me")
+        #expect(entries.items.isEmpty)
     }
 }

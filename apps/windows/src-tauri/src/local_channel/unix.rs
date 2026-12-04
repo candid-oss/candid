@@ -1,12 +1,10 @@
-use super::{LocalRequest, LocalResponse};
-use std::io::{self, Read, Write};
+use super::{read_response, LocalRequest, LocalResponse};
+use std::io::{self, Write};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-
-const MAX_RESPONSE: u64 = 16 * 1024 * 1024;
 
 #[derive(Default, Clone)]
 pub(super) struct CoreProcess {
@@ -124,43 +122,5 @@ impl Drop for RunningCore {
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
-    }
-}
-
-fn read_response(stream: impl Read) -> io::Result<LocalResponse> {
-    let invalid = || io::Error::new(io::ErrorKind::InvalidData, "无效的核心回复。");
-    let mut raw = Vec::new();
-    stream.take(MAX_RESPONSE + 1).read_to_end(&mut raw)?;
-    if raw.len() as u64 > MAX_RESPONSE {
-        return Err(invalid());
-    }
-    let split = raw
-        .windows(4)
-        .position(|part| part == b"\r\n\r\n")
-        .ok_or_else(invalid)?;
-    let headers = std::str::from_utf8(&raw[..split]).map_err(|_| invalid())?;
-    let status = headers
-        .lines()
-        .next()
-        .and_then(|line| line.split_whitespace().nth(1))
-        .and_then(|value| value.parse::<u16>().ok())
-        .filter(|value| (100..600).contains(value))
-        .ok_or_else(invalid)?;
-    let body = serde_json::from_slice(&raw[split + 4..]).map_err(|_| invalid())?;
-    Ok(LocalResponse { status, body })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::read_response;
-    use serde_json::json;
-
-    #[test]
-    fn preserves_status_and_json_error_body() {
-        let input: &[u8] = b"HTTP/1.1 403 Forbidden\r\nContent-Type: application/json\r\n\r\n{\"error\":{\"code\":\"denied\"}}";
-        let response = read_response(input).unwrap();
-        assert_eq!(response.status, 403);
-        assert_eq!(response.body, json!({"error": {"code": "denied"}}));
-        assert!(read_response(&b"Not an HTTP response"[..]).is_err());
     }
 }

@@ -7,7 +7,6 @@
 import { spawn, execFileSync } from "node:child_process";
 import { createServer, request as httpRequest } from "node:http";
 import { mkdtempSync, mkdirSync, existsSync, rmSync, realpathSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -20,7 +19,7 @@ const core = process.argv[2] ?? join(process.env.CARGO_TARGET_DIR ?? join(repo, 
 const piHome = process.env.PI_E2E_HOME || extensionDir;
 const nodeBin = process.env.PI_E2E_NODE || process.execPath;
 const piCli = join(piHome, "node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js");
-const base = realpathSync(mkdtempSync(join(tmpdir(), "pv-pi-e2e-")));
+const base = realpathSync(mkdtempSync("/tmp/candid-pi."));
 const root = join(base, "root");
 const socket = join(base, "run", "core.sock");
 const iso = join(base, "pi");
@@ -34,6 +33,27 @@ const check = (ok, what, detail = "") => {
   if (!ok) failures++;
 };
 
+const children = new Set();
+
+function launch(...args) {
+  const child = spawn(...args);
+  const done = new Promise((resolve) => {
+    child.once("exit", (code, signal) => resolve(signal ?? code));
+    child.once("error", (error) => resolve(error.message));
+  });
+  const handle = { child, done };
+  children.add(handle);
+  done.then(() => children.delete(handle));
+  return handle;
+}
+
+async function stop(handle, close) {
+  if (!children.has(handle)) return handle.done;
+  close(handle.child);
+  const watchdog = setTimeout(() => handle.child.kill("SIGKILL"), 3000);
+  try { return await handle.done; } finally { clearTimeout(watchdog); }
+}
+
 // MARK: Core over the socket
 
 function local(method, path, body, token) {
@@ -44,6 +64,7 @@ function local(method, path, body, token) {
     const req = httpRequest({ socketPath: socket, path, method, headers }, (res) => {
       const chunks = [];
       res.on("data", (c) => chunks.push(c));
+      res.on("error", reject);
       res.on("end", () => {
         const text = Buffer.concat(chunks).toString("utf8");
         let json = null;
@@ -52,6 +73,7 @@ function local(method, path, body, token) {
       });
     });
     req.on("error", reject);
+    req.setTimeout(10_000, () => req.destroy(new Error(`Request timed out: ${method} ${path}`)));
     req.end(payload);
   });
 }
@@ -121,9 +143,6 @@ const mock = createServer(async (req, res) => {
   res.writeHead(200, { "content-type": "application/json" });
   res.end(JSON.stringify({ id: `mock-${seen.length}`, object: "chat.completion", created: 1, model: body.model, choices: [{ index: 0, message, finish_reason: finish }], usage: { prompt_tokens: 100 + seen.length, completion_tokens: 10, total_tokens: 110 + seen.length } }));
 });
-await new Promise((r) => mock.listen(0, "127.0.0.1", r));
-const mockURL = `http://127.0.0.1:${mock.address().port}/v1`;
-
 // MARK: Pi over RPC (the same flags the App's PiAgent uses)
 
 function startPi(run) {
@@ -137,9 +156,12 @@ function startPi(run) {
     PATH: "/usr/bin:/bin", HOME: join(iso, "home"), PI_CODING_AGENT_DIR: join(iso, "agent"), PI_OFFLINE: "1", PI_SKIP_VERSION_CHECK: "1", PI_TELEMETRY: "0",
     CANDID_SOCKET: socket, CANDID_PI_TOKEN: run.token, CANDID_PI_TOOLS: run.tools.join(","), CANDID_PI_MODEL: run.model.model_id,
   };
-  const child = spawn(nodeBin, args, { cwd: join(iso, "work"), env, stdio: ["pipe", "pipe", "pipe"] });
+  const process = launch(nodeBin, args, { cwd: join(iso, "work"), env, stdio: ["pipe", "pipe", "pipe"] });
+  const { child } = process;
   const listeners = new Set();
   let buffer = Buffer.alloc(0);
+  let stderr = "";
+  child.stdin.on("error", (error) => { stderr += error.message; });
   child.stdout.on("data", (chunk) => {
     buffer = Buffer.concat([buffer, chunk]);
     let i;
@@ -147,28 +169,45 @@ function startPi(run) {
       const line = buffer.subarray(0, i).toString("utf8").replace(/\r$/, "");
       buffer = buffer.subarray(i + 1);
       if (!line) continue;
-      const record = JSON.parse(line);
-      for (const l of listeners) l(record);
+      try {
+        const record = JSON.parse(line);
+        for (const l of listeners) l(record);
+      } catch (error) {
+        stderr += `Invalid Pi RPC reply: ${error.message}\n`;
+        child.kill("SIGTERM");
+      }
     }
   });
-  let stderr = "";
   child.stderr.on("data", (c) => (stderr += c));
   let n = 0;
   const send = (cmd) => { const id = `c${++n}`; child.stdin.write(JSON.stringify({ id, ...cmd }) + "\n"); return id; };
-  const prompt = (message, { abortAfter } = {}) => new Promise((resolve) => {
+  const prompt = (message, { abortAfter } = {}) => new Promise((resolve, reject) => {
     const events = [];
+    const timeout = setTimeout(() => fail("Pi RPC reply timed out"), 30_000);
+    let abort;
+    const clean = () => {
+      listeners.delete(l);
+      clearTimeout(timeout);
+      clearTimeout(abort);
+    };
+    const fail = (error) => {
+      if (!listeners.has(l)) return;
+      clean();
+      reject(new Error(`${error}\n${stderr.slice(-2000)}`));
+    };
     const l = (r) => {
       events.push(r);
       if (r.type === "agent_settled" || (r.type === "response" && r.command === "prompt" && r.data?.disposition === "handled")) {
-        listeners.delete(l);
+        clean();
         resolve(events);
       }
     };
     listeners.add(l);
+    process.done.then((status) => fail(`Pi exited before replying (${status})`));
     send({ type: "prompt", message });
-    if (abortAfter) setTimeout(() => send({ type: "abort" }), abortAfter);
+    if (abortAfter) abort = setTimeout(() => send({ type: "abort" }), abortAfter);
   });
-  return { child, prompt, send, stderr: () => stderr, close: () => new Promise((r) => { child.on("exit", r); child.stdin.end(); setTimeout(() => child.kill("SIGTERM"), 3000); }) };
+  return { prompt, close: () => stop(process, (child) => child.stdin.end()) };
 }
 
 const toolEnds = (events) => events.filter((e) => e.type === "tool_execution_end");
@@ -180,12 +219,21 @@ const resultText = (e) => (e.result?.content ?? []).map((p) => p.text ?? "").joi
 
 // MARK: Run
 
-const coreProc = spawn(core, ["serve", "--root", root, "--socket", socket, "--run-dir", join(base, "run")], { stdio: ["ignore", "ignore", "pipe"] });
 let coreErr = "";
-coreProc.stderr.on("data", (c) => (coreErr += c));
-for (let i = 0; i < 100 && !existsSync(socket); i++) await new Promise((r) => setTimeout(r, 100));
-
 try {
+  await new Promise((resolve, reject) => {
+    mock.once("error", reject);
+    mock.listen(0, "127.0.0.1", resolve);
+  });
+  const mockURL = `http://127.0.0.1:${mock.address().port}/v1`;
+  const coreProc = launch(core, ["serve", "--root", root, "--socket", socket, "--run-dir", join(base, "run"),
+    "--parent-pid", String(process.pid)], { stdio: ["ignore", "ignore", "pipe"] });
+  coreProc.child.stderr.on("data", (c) => (coreErr += c));
+  for (let i = 0; i < 100 && !existsSync(socket) && children.has(coreProc); i++) {
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  if (!existsSync(socket)) throw new Error("Isolated core did not create its socket.");
+
   const now = Date.now();
   const register = async (kind, display_name) => {
     const r = await local("POST", "/local/sources", { kind, display_name });
@@ -240,7 +288,10 @@ try {
   check((await local("POST", "/local/connectors", { action: "list" }, token1)).status === 403, "Pi 令牌不能动连接设置");
   check((await local("POST", "/local/pi/start", {}, token1)).status === 403, "Pi 令牌不能给自己改范围");
   await pi.close();
-  check((await local("POST", "/local/pi/stop", {})).status === 200 && (await local("POST", "/v1/status", {}, token1)).status === 401, "停止后运行 1 的令牌失效");
+  const ended = await local("POST", "/local/pi/stop", {});
+  const revoked = await local("POST", "/v1/status", {}, token1);
+  check(ended.status === 200 && revoked.status === 401 && revoked.json?.error?.code === "unauthorized",
+    "停止后运行 1 的令牌失效", JSON.stringify(revoked.json));
 
   // Run 2: read-only (no writes granted).
   const start2 = await local("POST", "/local/pi/start", { run_id: "e2e-run-2", writes: [] });
@@ -274,7 +325,7 @@ try {
 } catch (e) {
   check(false, "运行出错", String(e?.stack ?? e));
 } finally {
-  coreProc.kill("SIGTERM");
+  await Promise.all([...children].map((child) => stop(child, (process) => process.kill("SIGTERM"))));
   mock.close();
   if (failures) console.log(`core stderr:\n${coreErr.slice(-2000)}`);
   rmSync(base, { recursive: true, force: true });

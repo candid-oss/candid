@@ -1,8 +1,7 @@
 name: CI
 
-# Basic checks on every push and pull request: fast, and only one macOS job (Rust core, ~3 minutes; its tests use
-# afconvert). The full macOS app suite takes long, waits for scarce macOS runners and has been flaky under load, so it
-# runs only when started by hand (Actions → CI → Run workflow). Run it locally with apps/macos/script/test.sh.
+# Core and Pi share one macOS runner (the audio tests use afconvert).
+# The full Swift suite can also run from Actions → CI → Run workflow.
 on:
   push:
     branches: [main]
@@ -32,11 +31,30 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: core
+      - uses: actions/cache@v4
+        with:
+          path: |
+            data/asr
+            data/speaker-demo/public-audio
+          key: speech-test-samples-${{ hashFiles('services/voice/scripts/fetch_samples.sh') }}
       - name: Public speech samples
         run: sh services/voice/scripts/fetch_samples.sh
       - name: Test
         working-directory: core
+        env:
+          TMPDIR: /tmp
         run: cargo test --workspace --locked
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: agents/pi-extension/package-lock.json
+      - name: Test the Pi extension
+        env:
+          TMPDIR: /tmp
+        run: |
+          npm ci --prefix agents/pi-extension --ignore-scripts
+          node agents/pi-extension/test/e2e.mjs core/target/debug/candid
 
   docs:
     name: Docs
@@ -77,10 +95,36 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+          cache: npm
+          cache-dependency-path: agents/pi-extension/package-lock.json
       - name: Agent extension dependencies
         run: npm ci --prefix agents/pi-extension --ignore-scripts
       - name: Test
         run: CANDID_PI_NODE="$(command -v node)" apps/macos/script/test.sh
+      - name: Shared App wire samples
+        run: apps/macos/script/test.sh --context-wire
+
+  windows:
+    name: Windows host
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/windows/ui/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/windows/src-tauri
+      - name: Build frontend and test the native shell
+        shell: bash
+        run: |
+          npm ci --prefix apps/windows/ui
+          npm --prefix apps/windows/ui run build
+          cargo test --manifest-path apps/windows/src-tauri/Cargo.toml --locked
 
   voice:
     name: Voice service
@@ -108,5 +152,6 @@ jobs:
           fetch-depth: 0
       - name: gitleaks
         run: |
+          set -o pipefail
           curl -fsSL https://github.com/gitleaks/gitleaks/releases/download/v8.18.4/gitleaks_8.18.4_linux_x64.tar.gz | tar xz gitleaks
           ./gitleaks detect --source . --redact --config .gitleaks.toml -v

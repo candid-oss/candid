@@ -6,10 +6,10 @@
 #
 # 用法：scripts/smoke_real_copy.sh [--out 目录] [--work 目录] [--app Candid.app] [--keep] [--keep-pace] [--timeout 秒]
 #   --out        截图与 report.md 的输出目录（默认 $TMPDIR/candid-smoke-<时间>），不得在仓库里
-#   --work       放副本和临时运行目录的目录（默认 $TMPDIR 下新建）；结束时删除，--keep 保留
+#   --work       存放独占工作目录的位置（默认 $TMPDIR）；只清理本次新建的工作目录，--keep 保留
 #   --app        用已构建的 App（默认先用 apps/macos/script/build_and_run.sh --build-only 构建本分支）
 #   --core       用指定的 candid 核心（默认 App 里的 Contents/Helpers/candid）
-#   --source     资料库来源（默认真实资料库，只读）
+#   --source     显式指定资料库（只读）；使用该参数时不复制日常 App 的模型配置
 #   --keep-pace  保留副本原来的后台处理档位（默认改成「手动」，副本核心不跑后台作业、不调模型）
 #   --timeout    每页等加载的上限秒数（默认 30）
 set -euo pipefail
@@ -19,17 +19,16 @@ HELPER="$REPO/scripts/smoke_real_copy.py"
 REAL_SUPPORT="$HOME/Library/Application Support/Candid"
 SOURCE="$REAL_SUPPORT/timeline"
 TMP="${TMPDIR:-/tmp}"; TMP="${TMP%/}"
-OUT=""; WORK=""; APP=""; CORE=""; KEEP=0; KEEP_PACE=0; TIMEOUT=30
-QA_BUNDLE_ID="io.github.candid-oss.candid.qa-smoke"
+OUT=""; WORK_BASE="$TMP"; APP=""; CORE=""; KEEP=0; KEEP_PACE=0; TIMEOUT=30; COPY_AI_CONFIG=1
 
 die() { echo "smoke: $*" >&2; exit 2; }
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --out) OUT="$2"; shift 2 ;;
-    --work) WORK="$2"; shift 2 ;;
+    --work) WORK_BASE="$2"; shift 2 ;;
     --app) APP="$2"; shift 2 ;;
     --core) CORE="$2"; shift 2 ;;
-    --source) SOURCE="$2"; shift 2 ;;
+    --source) SOURCE="$2"; COPY_AI_CONFIG=0; shift 2 ;;
     --keep) KEEP=1; shift ;;
     --keep-pace) KEEP_PACE=1; shift ;;
     --timeout) TIMEOUT="$2"; shift 2 ;;
@@ -40,27 +39,27 @@ done
 
 STAMP="$(date +%Y%m%d-%H%M%S)"
 [[ -n "$OUT" ]] || OUT="$TMP/candid-smoke-$STAMP"
-[[ -n "$WORK" ]] || WORK="$TMP/csmoke-$STAMP"  # 短名：套接字路径不能超过 100 字节
 # 先解析成绝对路径再自查，自查通过前不建任何目录。
 abspath() { python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$1"; }
-OUT="$(abspath "$OUT")"; WORK="$(abspath "$WORK")"; REAL_SUPPORT="$(abspath "$REAL_SUPPORT")"
-ROOT="$WORK/timeline"
-export CANDID_RUN_DIR="$WORK/run"
-SOCK="$CANDID_RUN_DIR/core.sock"
+OUT="$(abspath "$OUT")"; WORK_BASE="$(abspath "$WORK_BASE")"; REAL_SUPPORT="$(abspath "$REAL_SUPPORT")"
+WORK_TEMPLATE="$WORK_BASE/csmoke.XXXXXX"
+SOCK_TEMPLATE="$WORK_TEMPLATE/run/core.sock"
 QA="$OUT/qa"
 
 # ---- 自查：任何一条不满足就退出，什么都不做 ----
-case "$ROOT" in *"Application Support/Candid/timeline"*) die "--root 指向真实资料库：$ROOT" ;; esac
-case "$CANDID_RUN_DIR" in ""|*"Application Support/Candid/run"*) die "必须用自己的 CANDID_RUN_DIR，而不是 $CANDID_RUN_DIR" ;; esac
-case "$WORK/" in "$REAL_SUPPORT/"*|"$REPO/"*) die "--work 不能在真实支持目录或仓库里：$WORK" ;; esac
+case "$WORK_BASE/" in "$REAL_SUPPORT/"*|"$REPO/"*) die "--work 不能在真实支持目录或仓库里：$WORK_BASE" ;; esac
 case "$OUT/" in "$REAL_SUPPORT/"*|"$REPO/"*) die "--out 不能在真实支持目录或仓库里（输出含真实数据）：$OUT" ;; esac
-[[ ${#SOCK} -le 100 ]] || die "运行目录路径太长，套接字超过 100 字节：$SOCK（换个短的 --work）"
+[[ "$(LC_ALL=C printf '%s' "$SOCK_TEMPLATE" | wc -c)" -le 100 ]] || die "运行目录路径太长，套接字超过 100 字节（换个短的 --work）"
 [[ -f "$SOURCE/timeline.sqlite" ]] || die "找不到资料库：$SOURCE/timeline.sqlite"
-[[ -z "$(ls -A "$WORK" 2>/dev/null)" ]] || die "--work 必须是空目录或不存在：$WORK"
 command -v sqlite3 >/dev/null || die "需要 sqlite3"
-mkdir -p "$OUT" "$WORK"; chmod 700 "$OUT" "$WORK"
+mkdir -p "$OUT" "$WORK_BASE"; chmod 700 "$OUT"
+WORK="$(mktemp -d "$WORK_TEMPLATE")"
+ROOT="$WORK/timeline"
+export CANDID_RUN_DIR="$WORK/run"
+SOCK="$CANDID_RUN_DIR/core.sock"
+QA_BUNDLE_ID="io.github.candid-oss.candid.qa-smoke.${WORK##*.}"
 
-CORE_PID=""; APP_PID=""; DEMO_BEFORE="$WORK/.demo-before"
+CORE_PID=""; APP_PID=""
 STARTED="$(date '+%Y-%m-%d %H:%M:%S')"; TODAY="$(date +%Y-%m-%d)"
 NOTES=()
 note() { NOTES+=("$1"); echo "smoke: $1"; }
@@ -80,13 +79,8 @@ cleanup() {
     stop_pid "$APP_PID" 5
   fi
   stop_pid "$CORE_PID" 10
-  # App 在隔离模式下可能在 $TMPDIR 建 candid-timeline-demo-*，只删这次新出现的。
-  if [[ -f "$DEMO_BEFORE" ]]; then
-    for d in "$TMP"/candid-timeline-demo-*; do
-      [[ -d "$d" ]] && ! grep -qxF "$d" "$DEMO_BEFORE" && rm -rf "$d"
-    done
-  fi
-  defaults delete "$QA_BUNDLE_ID" >/dev/null 2>&1
+  [[ -z "$APP_PID" ]] || wait "$APP_PID"
+  [[ -z "$CORE_PID" ]] || wait "$CORE_PID"
   if [[ $KEEP -eq 0 ]]; then rm -rf "$WORK"; echo "smoke: 已删除副本 $WORK"; else echo "smoke: 副本保留在 $WORK"; fi
   echo "smoke: 输出在 $OUT"
   exit $code
@@ -161,19 +155,18 @@ PB=/usr/libexec/PlistBuddy
 rm -rf "$QA_APP/Contents/PlugIns"
 codesign --force --deep --sign - "$QA_APP" >/dev/null 2>&1
 
-mkdir -p "$WORK/home" "$WORK/media-profile"
+mkdir -p "$WORK/home" "$WORK/media-profile" "$WORK/tmp"
 # 模型配置（只有服务商与分配，不含密钥）拷一份进临时用户目录，页面才和主人看到的一样显示「已配置模型」。
 # 密钥在钥匙串里，App 副本签名不同、读取不弹窗，读不到就不调用。
 AI_CONFIG="$REAL_SUPPORT/ai-providers/config.json"
-if [[ -f "$AI_CONFIG" ]]; then
+if [[ $COPY_AI_CONFIG -eq 1 && -f "$AI_CONFIG" ]]; then
   mkdir -p "$WORK/home/Library/Application Support/Candid/ai-providers"
   cp "$AI_CONFIG" "$WORK/home/Library/Application Support/Candid/ai-providers/config.json"
   keyed="$(python3 -c 'import json,sys; c=json.load(open(sys.argv[1])); p=[x for x in c.get("providers",[]) if x.get("enabled")]; print(len(p), "个启用的服务商，其中", sum(1 for x in p if x.get("secret_ref")), "个需要密钥")' "$AI_CONFIG" 2>/dev/null || echo "?")"
   note "模型：${keyed}。App 副本读不到钥匙串，需要密钥的服务商在页面上算「未连接」，所以「尚未配置模型」提示可能与主人实际看到的不同"
 fi
-ls -d "$TMP"/candid-timeline-demo-* 2>/dev/null >"$DEMO_BEFORE" || true
 echo "smoke: 起 App（QA 实例，不采集）"
-env CFFIXED_USER_HOME="$WORK/home" CANDID_RUN_DIR="$CANDID_RUN_DIR" CANDID_CORE_BIN="$CORE" \
+env TMPDIR="$WORK/tmp" CFFIXED_USER_HOME="$WORK/home" CANDID_RUN_DIR="$CANDID_RUN_DIR" CANDID_CORE_BIN="$CORE" \
   "$QA_APP/Contents/MacOS/Candid" --qa-snapshot-dir "$QA" --media-profile "$WORK/media-profile" --floating-ball \
   >"$WORK/app.log" 2>&1 &
 APP_PID=$!

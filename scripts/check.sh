@@ -19,7 +19,12 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --list) LIST=1 ;;
     --all) ALL=1 ;;
-    --base) BASE="${2:-}"; shift ;;
+    --base)
+      if [[ $# -lt 2 || -z "$2" || "$2" == --* ]]; then
+        echo "--base requires a Git ref" >&2
+        exit 2
+      fi
+      BASE="$2"; shift ;;
     -h|--help) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
@@ -27,9 +32,18 @@ while [[ $# -gt 0 ]]; do
 done
 
 if [[ -z "$BASE" ]]; then
-  if git rev-parse --verify -q main >/dev/null; then BASE=main; else BASE=origin/main; fi
+  if git rev-parse --verify -q main >/dev/null; then
+    BASE=main
+  elif git rev-parse --verify -q origin/main >/dev/null; then
+    BASE=origin/main
+  else
+    BASE=HEAD
+  fi
 fi
-MERGE_BASE="$(git merge-base HEAD "$BASE" 2>/dev/null || git rev-parse HEAD)"
+if ! MERGE_BASE="$(git merge-base HEAD "$BASE")"; then
+  echo "Could not find a merge base with $BASE" >&2
+  exit 2
+fi
 # Committed on this branch, changed in the working tree, and new untracked files.
 CHANGED="$( (git diff --name-only "$MERGE_BASE"; git ls-files --others --exclude-standard) | sort -u)"
 
@@ -68,35 +82,53 @@ fi
 run "Docs" python3 scripts/check_docs.py
 
 if touches '^core/'; then
-  # Includes the lifecycle run and the MCP/CLI contract snapshots.
-  run "Rust core" cargo test --manifest-path core/Cargo.toml --workspace
+  # Includes the lifecycle run and the MCP, CLI and local-channel contract snapshots.
+  run "Rust core" cargo test --manifest-path core/Cargo.toml --workspace --locked
 fi
 
+AGENT_DEPS_CHECKED=0
+agent_dependencies() {
+  if [[ $AGENT_DEPS_CHECKED -eq 1 ]]; then return; fi
+  AGENT_DEPS_CHECKED=1
+  if ! command -v npm >/dev/null; then
+    blocked "Agent extension dependencies" "npm is not installed"
+  elif [[ ! -d agents/pi-extension/node_modules ]] || touches '^agents/pi-extension/package(-lock)?\.json$'; then
+    run "Agent extension dependencies" npm ci --prefix agents/pi-extension --ignore-scripts
+  fi
+}
+
 if touches '^apps/macos/'; then
+  agent_dependencies
   run "macOS app: build" swift build --package-path apps/macos
   run "macOS app: style, localization, tests" apps/macos/script/test.sh
 fi
 
-if touches '^apps/windows/'; then
+if touches '^(apps/macos/Tests/ContextWireContract/|apps/macos/Sources/CandidClient/|core/fixtures/(context-tools/app-wire\.json|contract/local-))'; then
+  run "macOS app: shared wire contract" apps/macos/script/test.sh --context-wire
+fi
+
+if touches '^(apps/windows/|core/fixtures/contract/local-)'; then
   if ! command -v npm >/dev/null; then
     blocked "Windows app frontend" "npm is not installed"
   else
-    if [[ ! -d apps/windows/ui/node_modules ]]; then
+    if [[ ! -d apps/windows/ui/node_modules ]] || touches '^apps/windows/ui/package(-lock)?\.json$'; then
       run "Windows app frontend: dependencies" npm ci --prefix apps/windows/ui
     fi
     run "Windows app frontend: build" npm --prefix apps/windows/ui run build
-    run "Windows app frontend: tests" npm --prefix apps/windows/ui run test --if-present
+  fi
+  if ! command -v cargo >/dev/null; then
+    blocked "Windows app host" "cargo is not installed"
+  else
+    run "Windows app host: tests" cargo test --manifest-path apps/windows/src-tauri/Cargo.toml --locked
   fi
 fi
 
 if touches '^agents/'; then
+  agent_dependencies
   if ! command -v node >/dev/null; then
     blocked "Agent extension" "node is not installed"
   else
-    if [[ ! -d agents/pi-extension/node_modules ]]; then
-      run "Agent extension: dependencies" npm ci --prefix agents/pi-extension --ignore-scripts
-    fi
-    run "Agent extension: core binary" cargo build --manifest-path core/Cargo.toml -p candid-cli
+    run "Agent extension: core binary" cargo build --manifest-path core/Cargo.toml -p candid-cli --locked
     run "Agent extension: end to end" node agents/pi-extension/test/e2e.mjs
   fi
 fi
