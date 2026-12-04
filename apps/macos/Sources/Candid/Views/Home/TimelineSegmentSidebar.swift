@@ -17,6 +17,11 @@ struct TimelineSegmentSidebar: View {
         prompts.filter { $0.kind != .work && segment.contains($0.start) }
     }
 
+    var hasContent: Bool {
+        screenshotEvidence != nil || segment.curated || !distinctWindows.isEmpty
+            || !segment.away.isEmpty || !alongside.isEmpty || !recordings.isEmpty
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {

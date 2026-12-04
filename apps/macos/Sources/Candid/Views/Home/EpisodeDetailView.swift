@@ -166,11 +166,12 @@ struct EpisodeDetailView: View {
                 } else {
                     textEvidence
                 }
-                TimelineSegmentSidebar(segment: segment,
-                                       prompts: prompts, recordings: recordings, onOpen: onOpen,
-                                       screenshotEvidence: screenshotEvidence)
-                    .frame(width: 300, alignment: .topLeading)
-                    .overlay(alignment: .leading) { HairlineDivider().frame(width: Surface.hairlineWidth).frame(maxHeight: .infinity) }
+                let sidebar = TimelineSegmentSidebar(segment: segment, prompts: prompts, recordings: recordings,
+                                                     onOpen: onOpen, screenshotEvidence: screenshotEvidence)
+                if sidebar.hasContent {
+                    sidebar.frame(width: 300, alignment: .topLeading)
+                        .overlay(alignment: .leading) { HairlineDivider().frame(width: Surface.hairlineWidth).frame(maxHeight: .infinity) }
+                }
             }
             .frame(maxHeight: showsImages ? .infinity : 236, alignment: .top)
         }
@@ -296,11 +297,10 @@ struct EpisodeDetailView: View {
                     .fixedSize()
                 }
                 if let text = selected.text {
-                    ScrollView {
-                        Text(text).typography(.body).lineSpacing(4).textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                    ViewThatFits(in: .vertical) {
+                        evidenceText(text)
+                        ScrollView { evidenceText(text) }
                     }
-                    .defaultScrollAnchor(.top)
                     .id(selected.id)
                 } else {
                     Text(selected.isProtected ? L("受保护的内容，没有读取文字") : L("这一刻没有截图，也没有读到文字"))
@@ -314,6 +314,12 @@ struct EpisodeDetailView: View {
         }
         .padding(.horizontal, 16).padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .topLeading)
+    }
+
+    private func evidenceText(_ text: String) -> some View {
+        Text(text).typography(.body).lineSpacing(4).textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     // MARK: Moment list

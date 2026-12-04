@@ -13,35 +13,33 @@ import Observation
     private(set) var date: String?
     private(set) var blocks: [ContextTimelineBlock] = []
     private(set) var organizedUntil: Date?
-    private(set) var waiting: [ContextLoop] = []
-    private(set) var waitingTotal = 0
-    private(set) var nextMeeting: ContextSchedule?
+    private(set) var today: ContextToday?
+    private(set) var todayFailed = false
     /// The day's blocks have loaded once (an empty day included).
     private(set) var loaded = false
 
     @ObservationIgnored private let blockLoad = ContextLoad<ContextTimelinePage>()
     @ObservationIgnored private let todayLoad = ContextLoad<ContextToday?>()
-    @ObservationIgnored private var todayKey: String { ContextDates.key(Date()) }
 
     /// Organizing has read at least one block of the day: the organizing lane and organized names show.
     var hasCuration: Bool { blocks.contains { $0.read && $0.main != nil } }
     var curatedMarks: [TimelineBlockMark] { blocks.filter { $0.read && $0.main != nil }.map(TimelineBlockMark.init) }
 
-    func load(_ date: String, channel: ContextChannel) async {
+    func load(_ date: String, channel: ContextChannel, includeToday: Bool = false) async {
         if date != self.date {
             self.date = date
-            blocks = []; organizedUntil = nil; waiting = []; waitingTotal = 0; nextMeeting = nil; loaded = false
+            blocks = []; organizedUntil = nil; today = nil; todayFailed = false; loaded = false
             blockLoad.clear(); todayLoad.clear()
         }
         async let blocks: Void = loadBlocks(date, channel: channel, refresh: false)
-        async let glance: Void = loadGlance(date, channel: channel, refresh: false)
+        async let glance: Void = includeToday ? loadToday(date, channel: channel, refresh: false) : ()
         _ = await (blocks, glance)
     }
 
-    func refresh(channel: ContextChannel) async {
+    func refresh(channel: ContextChannel, includeToday: Bool = false) async {
         guard let date else { return }
         async let blocks: Void = loadBlocks(date, channel: channel, refresh: true)
-        async let glance: Void = loadGlance(date, channel: channel, refresh: true)
+        async let glance: Void = includeToday ? loadToday(date, channel: channel, refresh: true) : ()
         _ = await (blocks, glance)
     }
 
@@ -66,17 +64,12 @@ import Observation
         loaded = true
     }
 
-    private func loadGlance(_ date: String, channel: ContextChannel, refresh: Bool) async {
-        guard date == todayKey else { return }
+    private func loadToday(_ date: String, channel: ContextChannel, refresh: Bool) async {
         let read: () async throws -> ContextToday? = { try await channel.readIfPublished(.today(date)) }
         if refresh { await todayLoad.refresh(read) } else { await todayLoad.load(read) }
-        guard date == self.date, let today = todayLoad.value ?? nil, today.date == date else { return }
-        let sections = ContextDaySections(today, today: todayKey)
-        waiting = sections.waiting
-        waitingTotal = sections.waitingTotal
-        let now = Date()
-        nextMeeting = (sections.meetings + sections.schedule)
-            .filter { ContextDates.timestamp($0.start) > now }
-            .min { $0.start < $1.start }
+        guard date == self.date else { return }
+        if case .failed = todayLoad.phase { todayFailed = true }
+        else { todayFailed = false }
+        if let response = todayLoad.value ?? nil, response.date == date { today = response }
     }
 }

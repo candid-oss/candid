@@ -6,7 +6,7 @@ import SwiftUI
 
 enum TimelineMode: Hashable { case episodes, rhythm }
 
-/// Today: the day as a horizontal timeline (docs/design/mockups/timeline-home.html, sizes in
+/// The day as a horizontal timeline (docs/design/mockups/timeline-home.html, sizes in
 /// docs/design/timeline.md#timeline-sizes). Top to bottom: the day row, at most three things worth a glance,
 /// the organized segment under the playhead (its screenshots, the current one, what it was about), and the lanes.
 /// Any past day opens here too. The playhead is the single source of "where am I".
@@ -16,22 +16,30 @@ struct TimelineHomeView: View {
     @Binding var ambientTint: Color
     /// Set by other pages (library, assistant) to show a moment here.
     @Binding var pendingJump: Date?
+    var search: Binding<String> = .constant("")
     var autofocus = true
+    var windowVisibility: Bool? = nil
     var openLibrary: (() -> Void)? = nil
+    var returnToToday: (() -> Void)? = nil
     var evidenceTime: Date?
     var evidencePreview: ContextReviewEvidenceView?
     /// What organizing made of the day comes through the context channel; without one the page shows the raw day.
     var context: ContextChannel?
-    var modelConfigured = true
     /// Bumped by core job and data changes; the organized day refreshes on it (at most every few seconds).
     var revision = 0
-    var openModel: (() -> Void)?
 
     @ViewState private var mediaSearch = TimelineMediaSearch()
+    @ViewState private var searchResult: SearchResult?
+    @ViewState private var searchFailed = false
+    @ViewState private var searchRetry = 0
+    @ViewState private var displayedInput: TimelineInput?
+    @ViewState private var promptInput: TimelineInput?
+    @ViewState private var navigationTime: Date?
     private let dayContext = TimelineDayContext.shared
 
     @ViewState private var interactions = AIInteractionTimeline()
-    @ViewState private var timelineVisible = true
+    @ViewState private var nativeVisibility = true
+    private var timelineVisible: Bool { windowVisibility ?? nativeVisibility }
     @ViewState private var cache: TimelineMediaCache?
     @ViewState private var scene = TimelineScene(events: [], day: Date(), now: Date())
     /// Playhead and visible stretch; read only by the views that draw them, so moving them never re-evaluates this page.
@@ -72,6 +80,27 @@ struct TimelineHomeView: View {
     /// Per-day amounts for the date jumper, kept while the page lives so reopening it is instant.
     @ViewState private var jumper: DateJumperModel?
 
+    private struct TimelineInput: Hashable {
+        let day: Date
+        let query: String
+    }
+
+    private struct SearchResult {
+        let input: TimelineInput
+        let events: [DesktopTimelineEvent]
+        let media: [MediaLibraryRecord]
+    }
+
+    private var input: TimelineInput {
+        .init(day: Calendar.current.startOfDay(for: session.selectedDate),
+              query: search.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+    private var searching: Bool { !input.query.isEmpty }
+    private var showsScene: Bool { displayedInput == input }
+    private var visibleBlocks: [ContextTimelineBlock] {
+        !searching && dayContext.date == ContextDates.key(session.selectedDate) ? dayContext.blocks : []
+    }
+
     var body: some View {
         let _ = TimelinePerf.tick(.homeBody)
         timelineBody
@@ -86,9 +115,7 @@ struct TimelineHomeView: View {
     private var stageContent: some View {
         VStack(spacing: 0) {
             header.padding(.horizontal, 22).padding(.top, 62).padding(.bottom, 10)
-            TimelineGlanceStrip(isToday: isToday, modelConfigured: modelConfigured, context: dayContext, openModel: openModel)
-                .padding(.horizontal, 22).padding(.bottom, 10)
-            ZStack {
+            ZStack(alignment: .top) {
                 if let evidencePreview {
                     VStack {
                         evidencePreview
@@ -96,24 +123,26 @@ struct TimelineHomeView: View {
                     }
                     .padding(.horizontal, 22)
                     .zIndex(7)
+                } else if !showsScene {
+                    emptyState
                 } else if let cache { stage(cache) }
-                if evidencePreview == nil, let openedID, let episode = scene.episodes.first(where: { $0.id == openedID }), episode.kind != .app {
+                if showsScene, evidencePreview == nil, let openedID, let episode = scene.episodes.first(where: { $0.id == openedID }), episode.kind != .app {
                     mediaDetail(episode).padding(.horizontal, 22).zIndex(5)
                 }
-                if evidencePreview == nil, let openedPrompt {
+                if showsScene, evidencePreview == nil, let openedPrompt {
                     AIPromptDetailView(model: interactions, mark: promptMarks.first { $0.id == openedPrompt }, scene: scene,
-                                       position: promptPosition, onStep: stepPrompt, onOpen: openTarget, onClose: close)
+                                       position: promptPosition, onStep: stepPrompt, onOpen: openTarget, onClose: { close() })
                         .padding(.horizontal, 22)
                         .transition(.opacity.combined(with: .scale(scale: 0.985)))
                         .zIndex(6)
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .padding(.bottom, 12)
-            if let cache, !scene.isEmpty || !interactions.entries.isEmpty {
+            if showsScene, let cache, !scene.isEmpty || !promptMarks.isEmpty {
                 TimelineScrubber(scene: scene, cursor: cursor, playing: $playing, speed: $speed,
                                  followingNow: followingNow, isToday: isToday, cache: cache,
-                                 prompts: promptMarks, blocks: dayContext.curatedMarks,
+                                 prompts: promptMarks, blocks: searching ? [] : dayContext.curatedMarks,
                                  opened: openedTarget, revealRequest: revealRequest, interacting: $interacting,
                                  onScrub: { followingNow = false },
                                  onReturnToNow: returnToNow, onLocate: locateTarget,
@@ -127,23 +156,25 @@ struct TimelineHomeView: View {
             }
         }
         .background {
-            DesktopTimelineVisibility(onChange: { visible in
-                timelineVisible = visible || QASnapshot.isActive
-                session.setTimelineVisible(timelineVisible)
-            })
+            if windowVisibility == nil {
+                DesktopTimelineVisibility(onChange: { visible in
+                    nativeVisibility = visible || QASnapshot.isActive
+                    session.setTimelineVisible(nativeVisibility)
+                })
                 .frame(width: 0, height: 0).allowsHitTesting(false).accessibilityHidden(true)
+            }
         }
         .task(id: dayContextKey) {
-            guard let context, timelineVisible else { return }
+            guard let context, timelineVisible, !searching else { return }
             await dayContext.load(ContextDates.key(session.selectedDate), channel: context)
         }
         .onChange(of: revision) { _, _ in
-            guard let context, timelineVisible else { return }
+            guard let context, timelineVisible, !searching else { return }
             Task { await dayContext.refresh(channel: context) }
         }
     }
 
-    private var dayContextKey: String { "\(ContextDates.key(session.selectedDate))|\(context != nil)|\(timelineVisible)" }
+    private var dayContextKey: String { "\(ContextDates.key(session.selectedDate))|\(context != nil)|\(timelineVisible)|\(searching)" }
 
     private var timelineBodyCore: some View {
         AnyView(interactiveContent)
@@ -155,12 +186,23 @@ struct TimelineHomeView: View {
             if visible { rebuild(); rebuildPromptMarks() } else { playing = false }
         }
         .onDisappear { sceneScheduler.setVisible(false) }
-        .onChange(of: session.searchText) { _, _ in rebuild() }
+        .onChange(of: input) { _, _ in
+            searchResult = nil
+            searchFailed = false
+            promptMarks = []
+            promptInput = nil
+            playing = false
+            interacting = false
+            rebuildPending = false
+            close(restoreFocus: false)
+            rebuild()
+        }
         .onChange(of: pendingJump, initial: true) { _, _ in consumePendingJump() }
         .onChange(of: session.isRecording) { _, _ in requestRebuild() }
         .task(id: mediaSearchToken) { await refreshMediaSearch() }
         .onChange(of: mediaSearch.version) { _, _ in requestRebuild() }
-        .onChange(of: session.timelineEvents) { _, _ in requestRebuild() }
+        .onChange(of: session.timelineEvents) { _, _ in if !searching { requestRebuild() } }
+        .onChange(of: session.loadedDay) { _, _ in if !searching { requestRebuild() } }
         .onChange(of: mediaRevision) { _, _ in requestRebuild(); Task { await refreshMediaSearch() } }
         .onChange(of: session.selectedDate) { _, _ in
             cache?.reset(); openedID = nil; cursor.viewportReady = false; followingNow = isToday; rebuild()
@@ -171,9 +213,11 @@ struct TimelineHomeView: View {
     private var timelineBody: some View {
         AnyView(timelineBodyCore)
         .background {
-            PlayheadEffects(scene: scene, cursor: cursor, openedID: openedID, selectedID: session.selectedID,
-                            onSelectSpan: { session.selectedID = $0 },
-                            onFocus: { episode in ambientTint = episode.kind == .app ? AppTint.color(for: episode.bundleID) : MediaGlyph.tint(episode.kind) })
+            if showsScene {
+                PlayheadEffects(scene: scene, cursor: cursor, openedID: openedID, selectedID: session.selectedID,
+                                onSelectSpan: { session.selectedID = $0 },
+                                onFocus: { episode in ambientTint = episode.kind == .app ? AppTint.color(for: episode.bundleID) : MediaGlyph.tint(episode.kind) })
+            }
         }
         .onChange(of: interactions.entries, initial: true) { _, _ in rebuildPromptMarks() }
         .onChange(of: interactions.sources) { _, _ in rebuildPromptMarks() }
@@ -191,7 +235,7 @@ struct TimelineHomeView: View {
     }
 
     /// Library changes already arrive through `media`; the core's change counter only matters while searching.
-    private var mediaSearchToken: String { !timelineVisible ? "hidden" : session.searchText.isEmpty ? "" : session.searchText + "#" + String(TimelineService.shared.dataVersion) }
+    private var mediaSearchToken: Bool { timelineVisible && !searching }
     /// A digest of what the timeline shows from the library (ids, titles, notes, transcript size); hashing avoids
     /// building and comparing one string per record on every evaluation of this page.
     private var mediaRevision: Int {
@@ -202,15 +246,19 @@ struct TimelineHomeView: View {
         return hasher.finalize()
     }
     private func refreshMediaSearch() async {
-        guard timelineVisible else { return }
-        await mediaSearch.refresh(query: session.searchText, media: media)
+        guard timelineVisible, !searching else { return }
+        await mediaSearch.refresh(query: "", media: media)
         requestRebuild()
     }
 
     private var interactiveContent: some View {
         stageContent
         .focusable().focusEffectDisabled().focused($focused)
-        .onKeyPress(.space) { if detailZoomed != nil { detailZoomed = nil } else { playing.toggle() }; return .handled }
+        .onKeyPress(.space) {
+            guard showsScene else { return .ignored }
+            if detailZoomed != nil { detailZoomed = nil } else { playing.toggle() }
+            return .handled
+        }
         // ↑↓ the previous or next segment, ←→ the previous or next screenshot in it (prompts when one is open).
         .onKeyPress(.upArrow) { stepSegment(-1); return .handled }
         .onKeyPress(.downArrow) { stepSegment(1); return .handled }
@@ -259,11 +307,18 @@ struct TimelineHomeView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .candidAgentConsentChanged)) { _ in
             interactions.clear()
-            if timelineVisible { Task { await interactions.refresh(day: session.selectedDate, search: session.searchText) } }
+            promptMarks = []
+            promptInput = nil
+            searchResult = nil
+            if searching { displayedInput = nil }
+            searchRetry &+= 1
         }
         .task(id: interactionRefreshKey) {
-            guard timelineVisible else { return }
-            do { try await Task.sleep(for: .milliseconds(180)) } catch { return }
+            let key = interactionRefreshKey
+            guard key.visible else { return }
+            if !key.input.query.isEmpty {
+                do { try await Task.sleep(for: .milliseconds(180)) } catch { return }
+            }
             var loadedVersion: Int?
             var lastLoad: ContinuousClock.Instant?
             // Woken by the change feed only. Capture and OCR can publish several changes per second: reload at most
@@ -275,18 +330,49 @@ struct TimelineHomeView: View {
                 }
                 let current = TimelineService.shared.dataVersion
                 lastLoad = ContinuousClock.now
-                await interactions.refresh(day: session.selectedDate, search: session.searchText)
-                if interactions.error == nil { loadedVersion = current }
+                if key.input.query.isEmpty {
+                    await interactions.refresh(day: key.input.day)
+                    guard !Task.isCancelled, key.input == input else { return }
+                    promptInput = key.input
+                    rebuildPromptMarks()
+                } else {
+                    await readSearch(key.input)
+                }
+                loadedVersion = current
             }
         }
     }
     private struct InteractionRefreshKey: Hashable {
-        var day: Date
-        var query: String
+        var input: TimelineInput
         var visible: Bool
+        var retry: Int
     }
     private var interactionRefreshKey: InteractionRefreshKey {
-        .init(day: session.selectedDate, query: session.searchText, visible: timelineVisible)
+        .init(input: input, visible: timelineVisible, retry: searchRetry)
+    }
+
+    private func readSearch(_ requested: TimelineInput) async {
+        guard let store = session.store, let interval = Calendar.current.dateInterval(of: .day, for: requested.day) else { return }
+        let mediaResults = TimelineMediaSearch()
+        do {
+            async let activities = store.activities(from: interval.start, to: interval.end, query: requested.query)
+            async let prompts: Void = interactions.refresh(day: requested.day, search: requested.query)
+            async let files: Void = mediaResults.refresh(query: requested.query, media: media)
+            let ((events, _), _, _) = try await (activities, prompts, files)
+            guard !Task.isCancelled, requested == input else { return }
+            if interactions.error != nil || mediaResults.loadedQuery == nil {
+                searchFailed = searchResult == nil
+                return
+            }
+            searchResult = SearchResult(input: requested, events: events, media: mediaResults.items)
+            searchFailed = false
+            promptInput = requested
+            rebuildPromptMarks()
+            rebuild()
+        } catch {
+            guard !Task.isCancelled, requested == input else { return }
+            searchFailed = searchResult == nil
+        }
     }
     private func tickClock() async {
         while !Task.isCancelled {
@@ -305,14 +391,15 @@ struct TimelineHomeView: View {
 
     private func mediaRecord(_ episode: TimelineEpisode) -> MediaLibraryRecord? {
         guard let id = episode.mediaID else { return nil }
-        return media?.records.first { $0.id.uuidString == id } ?? mediaSearch.items.first { $0.id.uuidString == id }
+        return media?.records.first { $0.id.uuidString == id }
+            ?? (searching ? searchResult?.media : mediaSearch.items)?.first { $0.id.uuidString == id }
     }
 
     // MARK: Header
 
     private var header: some View {
-        TimelineDayHeader(date: session.selectedDate, factLine: factLine, showsModes: !scene.isEmpty, mode: $mode, jumper: jumper,
-                          onShift: shiftDay, onPick: pick(day:), openLibrary: openLibrary)
+        TimelineDayHeader(date: session.selectedDate, factLine: factLine, showsModes: showsScene && !scene.isEmpty, mode: $mode, jumper: jumper,
+                          onShift: shiftDay, onPick: pick(day:), openLibrary: openLibrary, returnToToday: returnToToday)
             .background {
                 // ⌘[ ⌘] the previous or next day.
                 Button(L("前一天")) { shiftDay(-1) }.keyboardShortcut("[", modifiers: .command).opacity(0).allowsHitTesting(false)
@@ -321,13 +408,19 @@ struct TimelineHomeView: View {
     }
 
     private var factLine: String {
-        if scene.isEmpty && !dayRead { return L("正在读取这一天") }
-        if scene.isEmpty { return session.searchText.isEmpty ? L("还没有记录") : L("没有匹配「%@」的记录", session.searchText) }
-        var parts = [L("记录 %@", scene.recordedSeconds.spokenDuration), L("%@ 个应用", Set(scene.activities.map(\.bundleID)).count)]
-        let blocks = dayContext.date == ContextDates.key(session.selectedDate) ? dayContext.blocks.count : 0
+        if !showsScene {
+            if searchFailed { return L("资料搜索暂不可用，可重试") }
+            return searching ? L("正在搜索「%@」…", input.query) : L("正在读取这一天")
+        }
+        if scene.isEmpty && promptMarks.isEmpty { return searching ? L("没有匹配「%@」的记录", input.query) : L("还没有记录") }
+        var parts: [String] = []
+        if !scene.activities.isEmpty {
+            parts += [L("记录 %@", scene.recordedSeconds.spokenDuration), L("%@ 个应用", Set(scene.activities.map(\.bundleID)).count)]
+        }
+        let blocks = visibleBlocks.count
         if blocks > 0 { parts.append(L("%@ 段", blocks)) }
         if !scene.audio.isEmpty { parts.append(L("%@ 段录音", scene.audio.count)) }
-        if !session.searchText.isEmpty { parts.insert(L("搜索「%@」", session.searchText), at: 0) }
+        if searching { parts.insert(L("搜索「%@」", input.query), at: 0) }
         return parts.joined(separator: " · ")
     }
 
@@ -340,10 +433,10 @@ struct TimelineHomeView: View {
             ZStack {
                 switch mode {
                 case .episodes:
-                    SegmentDetailHost(scene: scene, blocks: dayContext.date == ContextDates.key(session.selectedDate) ? dayContext.blocks : [],
+                    SegmentDetailHost(scene: scene, blocks: visibleBlocks,
                                       cursor: cursor) { segment in
                         EpisodeDetailView(segment: segment, session: session, cache: cache, cursor: cursor, stepRequest: $detailStep,
-                                          zoomed: $detailZoomed, prompts: promptMarks,
+                                          zoomed: $detailZoomed, prompts: promptMarks, visible: timelineVisible,
                                           recordings: scene.episodes.filter { $0.kind == .audio && $0.start < segment.end && $0.end > segment.start },
                                           onOpen: openTarget,
                                           onJump: { followingNow = false; playing = false; playhead = $0; revealRequest &+= 1 },
@@ -366,16 +459,12 @@ struct TimelineHomeView: View {
         }
     }
 
-    /// The selected day's records have been read at least once; before that an empty scene means "still reading".
-    private var dayRead: Bool {
-        session.isDemo || session.loadedDay == Calendar.current.startOfDay(for: session.selectedDate)
-    }
-
     private var emptyState: some View {
         VStack(spacing: 16) {
-            if !dayRead {
-                ProgressView().controlSize(.small)
-                if session.error != nil { QuietButton(title: L("重试")) { session.refresh() } }
+            if !showsScene {
+                if searchFailed { QuietButton(title: L("重试")) { searchFailed = false; searchRetry &+= 1 } }
+                else if session.error != nil && !searching { QuietButton(title: L("重试")) { session.refresh() } }
+                else { ProgressView().controlSize(.small).accessibilityLabel(factLine) }
             } else {
                 emptyHint
             }
@@ -386,8 +475,8 @@ struct TimelineHomeView: View {
     @ViewBuilder private var emptyHint: some View {
         Image(systemName: "circle.dotted").typography(.display, .ultraLight).foregroundStyle(.tertiary)
             .symbolEffect(.pulse, options: .repeating, isActive: session.isRecording)
-        if !session.searchText.isEmpty {
-            QuietButton(title: L("清除搜索")) { session.searchText = "" }
+        if searching {
+            QuietButton(title: L("清除搜索")) { search.wrappedValue = "" }
         } else if isToday && !session.isRecording && !session.isDemo {
             Button { session.startRecording() } label: {
                 Text(L("开始记录")).typography(.headline).padding(.horizontal, 20).frame(height: 34)
@@ -417,7 +506,7 @@ struct TimelineHomeView: View {
                             .typography(.secondary).foregroundStyle(.secondary).monospacedDigit()
                     }
                     Spacer()
-                    ChromeButton(systemImage: "xmark", help: L("收起（Esc）"), action: close)
+                    ChromeButton(systemImage: "xmark", help: L("收起（Esc）"), action: { close() })
                 }
                 .padding(.horizontal, 26).padding(.top, 20).padding(.bottom, 4)
                 if let media, let record = mediaRecord(episode) {
@@ -448,7 +537,18 @@ struct TimelineHomeView: View {
     /// Inputs are read here; the scene itself is built off the main thread and applied when ready.
     private func rebuildNow() async {
         guard timelineVisible, !Task.isCancelled else { return }
-        let records = mediaSearch.records(query: session.searchText, media: media)
+        let requested = input
+        let records: [MediaLibraryRecord]
+        let events: [DesktopTimelineEvent]
+        if requested.query.isEmpty {
+            guard session.loadedDay == requested.day else { return }
+            events = session.timelineEvents
+            records = mediaSearch.records(query: "", media: media)
+        } else {
+            guard let searchResult, searchResult.input == requested else { return }
+            events = searchResult.events
+            records = searchResult.media
+        }
         let audio = records.compactMap { record -> TimelineAudioSpan? in
             guard record.kind == .audio, Calendar.current.isDate(record.displayedDate, inSameDayAs: session.selectedDate) else { return nil }
             let length = max(30, record.segments.map(\.endSeconds).max() ?? 60)
@@ -465,25 +565,30 @@ struct TimelineHomeView: View {
             return TimelineImagePin(id: record.id.uuidString, date: record.displayedDate, title: record.displayTitle, source: record.source.label)
         }
         let now = Date()
-        let events = session.timelineEvents, day = session.selectedDate, live = session.isRecording && isToday ? now : nil
+        let day = requested.day, live = requested.query.isEmpty && session.isRecording && isToday ? now : nil
         TimelinePerf.tick(.sceneBuild)
         let built = await Task.detached(priority: .userInitiated) {
             TimelineScene(events: events, audio: audio, images: images, day: day, now: now, liveUntil: live)
         }.value
         guard timelineVisible, !Task.isCancelled else { return }
-        guard day == session.selectedDate else { rebuild(); return }
+        guard requested == input else { return }
+        // Publish the scene and the input it belongs to together.
+        displayedInput = requested
         // An identical scene is not reassigned, so a refresh that found nothing new redraws nothing.
         if built != scene { scene = built } else { TimelinePerf.tick(.sceneUnchanged) }
         if let evidenceTime {
             followingNow = false
             playhead = min(max(evidenceTime, scene.bounds.lowerBound), scene.bounds.upperBound)
+        } else if let navigationTime {
+            self.navigationTime = nil
+            jump(to: min(max(navigationTime, scene.bounds.lowerBound), scene.bounds.upperBound))
         } else if followingNow {
             playhead = isToday ? min(now, scene.bounds.upperBound) : (scene.activities.last?.end ?? scene.bounds.upperBound)
         } else {
             playhead = min(max(playhead, scene.bounds.lowerBound), scene.bounds.upperBound)
         }
         if let openedID, !scene.episodes.contains(where: { $0.id == openedID }) { self.openedID = nil }
-        if !TimelineService.isolated(isDemo: session.isDemo), session.searchText.isEmpty,
+        if !TimelineService.isolated(isDemo: session.isDemo), requested.query.isEmpty,
            now.timeIntervalSince(widgetPublishedAt) > 15 {
             widgetPublishedAt = now
             WidgetPublisher.publish(scene: scene, day: session.selectedDate, isDemo: session.isDemo,
@@ -501,6 +606,7 @@ struct TimelineHomeView: View {
     // MARK: Lanes
 
     private func rebuildPromptMarks() {
+        guard promptInput == input else { return }
         let marks = TimelinePromptMark.build(entries: interactions.entries, sources: interactions.sources)
         if marks != promptMarks { promptMarks = marks }
     }
@@ -520,7 +626,7 @@ struct TimelineHomeView: View {
             guard let span = scene.spans.first(where: { $0.id == spanID }) else { return }
             jump(to: span.start.addingTimeInterval(1))
         case .block(let id):
-            guard let block = dayContext.blocks.first(where: { $0.id == id }) else { return }
+            guard let block = visibleBlocks.first(where: { $0.id == id }) else { return }
             let start = ContextDates.timestamp(block.start)
             if !(start...ContextDates.timestamp(block.end)).contains(playhead) { jump(to: start.addingTimeInterval(1)) }
         default: openTarget(target)
@@ -594,7 +700,7 @@ struct TimelineHomeView: View {
 
     /// The previous or next segment: organized blocks where there are, app windows elsewhere.
     private func stepSegment(_ direction: Int) {
-        let blocks = dayContext.date == ContextDates.key(session.selectedDate) ? dayContext.blocks : []
+        let blocks = visibleBlocks
         guard let current = TimelineSegment.at(playhead, blocks: blocks, scene: scene) else { return }
         let probe = direction < 0 ? current.start.addingTimeInterval(-1) : current.end.addingTimeInterval(1)
         guard probe >= scene.bounds.lowerBound, probe <= scene.bounds.upperBound,
@@ -607,7 +713,8 @@ struct TimelineHomeView: View {
         pendingJump = nil
         if !Calendar.current.isDate(date, inSameDayAs: session.selectedDate) { session.selectedDate = date }
         mode = .episodes
-        jump(to: date)
+        if showsScene { jump(to: date) }
+        else { navigationTime = date }
     }
 
     /// An app window is always shown by the detail under the day row; a recording or an image opens over it.
@@ -622,11 +729,11 @@ struct TimelineHomeView: View {
         withAnimation(Motion.spring) { openedID = episode.id }
     }
 
-    private func close() {
+    private func close(restoreFocus: Bool = true) {
         detailZoomed = nil
         if openedPrompt != nil { interactions.close() }
         withAnimation(Motion.spring) { openedID = nil; openedPrompt = nil }
-        focused = true
+        if restoreFocus { focused = true }
     }
 
     private func shiftDay(_ days: Int) {
