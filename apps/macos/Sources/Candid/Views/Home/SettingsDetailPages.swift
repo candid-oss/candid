@@ -1,5 +1,6 @@
 import AppKit
 import AIProviders
+import CandidClient
 import CandidLocalization
 import SwiftUI
 
@@ -55,6 +56,12 @@ struct DiagnosticsSettingsPage: View {
     var body: some View {
         SettingsPage(title: L("诊断"), note: L("出问题时看这里：哪一步卡住、花了多少电和钱、组件是否在线。")) {
             SettingsGroup(title: "") {
+                if let failure = TimelineService.shared.coreFailure {
+                    FoldRow(title: L("核心故障"), initiallyOpen: route == CoreInterruptionView.diagnosticsRoute) {
+                        CoreFailureDetails(failure: failure)
+                    }
+                    HairlineDivider()
+                }
                 FoldRow(title: L("健康检查"), initiallyOpen: route == "health") {
                     HealthSettingsGroup()
                     DesktopSystemView(session: session)
@@ -86,6 +93,24 @@ struct DiagnosticsSettingsPage: View {
                 }
             }
         }
+    }
+}
+
+private struct CoreFailureDetails: View {
+    let failure: CoreSupervisor.Failure
+    private let timeline = TimelineService.shared
+
+    var body: some View {
+        FunctionProblemView(title: CoreInterruptionView.title, available: CoreInterruptionView.available,
+                            next: CoreInterruptionView.nextStep(failure),
+                            actionTitle: failure.retryAt == nil && !timeline.coreRetryRequested ? L("重试核心") : nil,
+                            action: timeline.retryCore)
+        Text(failure.reason).typography(.caption).foregroundStyle(.secondary)
+            .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            .padding(.top, Space.xs)
+            .onReceive(NotificationCenter.default.publisher(for: QASnapshot.command)) { note in
+                if QASnapshot.isActive, note.object as? String == "core retry" { timeline.retryCore() }
+            }
     }
 }
 

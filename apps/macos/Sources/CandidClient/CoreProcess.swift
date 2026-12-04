@@ -63,17 +63,24 @@ public struct CoreLaunch: Sendable, Equatable {
 }
 
 /// Keeps one core answering on the socket. It starts `candid serve`, restarts it with backoff when it exits
-/// (1, 2, 4 … 60 s; reset after a minute of healthy running), and stops it on request. A healthy core already on
+/// (1, 2, 4 … 60 s; reset after a minute of healthy running). Four identical failures stop automatic retries.
+/// A healthy core already on
 /// the socket (another instance of the App) is used as is and never started twice; the data root's lock refuses a
 /// second writer anyway (exit 75), which is retried like any other exit.
 @MainActor public final class CoreSupervisor {
+    public struct Failure: Equatable, Sendable {
+        public let reason: String
+        public let attempts: Int
+        /// Nil when automatic retries have stopped.
+        public let retryAt: Date?
+    }
+
     public enum State: Equatable, Sendable {
         case idle
         case starting
         /// `owned`: this App started it and will stop it.
         case running(pid: Int32, owned: Bool)
-        case restarting(after: Double, reason: String)
-        case failed(String)
+        case failed(Failure)
         case stopped
     }
 
@@ -103,6 +110,7 @@ public struct CoreLaunch: Sendable, Equatable {
         guard loop == nil else { return }
         stopping = false
         loop = Task { [weak self] in await self?.run() }
+        state = .starting
     }
 
     /// Stops the core this App started: SIGTERM, then up to `wait` seconds for it to finish its current pass. A core
@@ -120,12 +128,18 @@ public struct CoreLaunch: Sendable, Equatable {
     }
 
     private func run() async {
+        defer { if !Task.isCancelled { loop = nil } }
         var failures = 0
+        var repetitions = 0
+        var lastReason: String?
         while !Task.isCancelled && !stopping {
-            if let health = try? await channel.health(), health.ok {
+            let existing = try? await channel.health()
+            guard !Task.isCancelled else { return }
+            if let health = existing, health.ok {
                 // Someone else's core (another instance of the App): use it while it answers. Its change feed stays open
                 // until that core goes away, so following it replaces polling its health.
                 state = .running(pid: health.pid, owned: false)
+                failures = 0; repetitions = 0; lastReason = nil
                 let followed = ContinuousClock.now
                 for await _ in channel.events() where Task.isCancelled || stopping { break }
                 // A feed refused at once (too many subscribers) must not become a busy loop.
@@ -133,40 +147,61 @@ public struct CoreLaunch: Sendable, Equatable {
                 continue
             }
             guard FileManager.default.isExecutableFile(atPath: launch.executable.path) else {
-                state = .failed(L("找不到核心程序：%@", launch.executable.path))
+                state = .failed(Failure(reason: L("找不到核心程序：%@", launch.executable.path), attempts: failures + 1, retryAt: nil))
                 return
             }
             state = .starting
-            let started = Date()
+            let deadline = ContinuousClock.now + .seconds(startupTimeout)
             let exit: AsyncStream<Int32>
             do { exit = try spawn() } catch {
-                state = .failed(L("无法启动核心：%@", error.localizedDescription))
+                state = .failed(Failure(reason: L("无法启动核心：%@", error.localizedDescription), attempts: failures + 1, retryAt: nil))
                 return
             }
-            var healthy = false
+            var healthySince: ContinuousClock.Instant?
             var exitCode: Int32?
+            var terminatingSince: ContinuousClock.Instant?
             var iterator = exit.makeAsyncIterator()
             // Wait until it answers, exits, or takes too long.
             while !Task.isCancelled && !stopping {
                 if process?.isRunning != true { exitCode = await iterator.next(); break }
-                if let health = try? await channel.health(timeout: 1), health.pid == process?.processIdentifier {
-                    healthy = true; break
+                let health = try? await channel.health(timeout: 1)
+                guard !Task.isCancelled else { return }
+                if let health, health.ok, health.pid == process?.processIdentifier, terminatingSince == nil {
+                    healthySince = .now; break
                 }
-                if Date().timeIntervalSince(started) > startupTimeout { process?.terminate() }
+                if let terminatingSince, ContinuousClock.now - terminatingSince > .seconds(2),
+                   let process, process.isRunning {
+                    kill(process.processIdentifier, SIGKILL)
+                    exitCode = await iterator.next()
+                    break
+                }
+                if terminatingSince == nil, ContinuousClock.now >= deadline {
+                    terminatingSince = .now
+                    if process?.isRunning == true { process?.terminate() }
+                }
                 try? await Task.sleep(for: .milliseconds(100))
             }
-            if healthy, let pid = process?.processIdentifier {
+            if healthySince != nil, let pid = process?.processIdentifier {
                 state = .running(pid: pid, owned: true)
                 exitCode = await iterator.next()
             }
             if stopping || Task.isCancelled { break }
-            if Date().timeIntervalSince(started) > 60 { failures = 0 }
+            process = nil
+            if let healthySince, ContinuousClock.now - healthySince >= .seconds(60) {
+                failures = 0; repetitions = 0; lastReason = nil
+            }
             let delay = backoff(failures)
-            failures += 1; restarts += 1
-            let code = exitCode.map { $0 == 75 ? L("另一个核心正在运行") : L("退出码 %@", $0) } ?? L("已退出")
+            failures += 1
+            let code = terminatingSince != nil ? L("核心启动超时") :
+                exitCode.map { $0 == 75 ? L("另一个核心正在运行") : L("退出码 %@", $0) } ?? L("已退出")
             let detail = log.lastLine.map { L("%@：%@", code, $0) } ?? code
-            state = .restarting(after: delay, reason: detail)
+            repetitions = detail == lastReason ? repetitions + 1 : 1
+            lastReason = detail
+            let retryAt = repetitions < 4 ? Date().addingTimeInterval(delay) : nil
+            state = .failed(Failure(reason: detail, attempts: failures, retryAt: retryAt))
+            guard retryAt != nil else { return }
             try? await Task.sleep(for: .seconds(delay))
+            if !Task.isCancelled { restarts += 1 }
         }
         if stopping { state = .stopped }
     }

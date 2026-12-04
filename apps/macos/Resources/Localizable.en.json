@@ -1,4 +1,13 @@
 {
+ "%@ 自动重试": "Retrying automatically at %@",
+ "回看和整理暂不可用": "Review and organization are temporarily unavailable",
+ "已有资料保留在本机。仍可录音，录音会先留在本机。": "Your saved materials are on this Mac. You can still record audio and save it here.",
+ "查看原因": "View cause",
+ "核心启动超时": "Core startup timed out",
+ "核心故障": "Core failure",
+ "正在重试": "Retrying",
+ "自动重试已停止。": "Automatic retries have stopped.",
+ "重试核心": "Retry core",
  "还没有发布协作说明": "No collaboration profile has been published",
  "预览协作说明": "Preview collaboration profile",
  "发布协作说明": "Publish collaboration profile",
