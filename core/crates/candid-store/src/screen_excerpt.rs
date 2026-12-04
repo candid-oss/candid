@@ -301,7 +301,7 @@ impl TimelineStore {
         };
         let cursor: i64 = self.automation_get(CURSOR)?.as_i64().unwrap_or(0);
         let mut sql = format!(
-            "SELECT event_id,COALESCE(start_ms,ingested_ms),app_name,title,ingest_seq,source_id,json_extract(payload_json,'$.legacy.activity_id'),parent_event_id
+            "SELECT event_id,COALESCE(start_ms,ingested_ms),app_name,title,ingest_seq,source_id,json_extract(payload_json,'$.legacy.activity_id'),parent_event_id,url
              FROM events WHERE kind='screen.shot' AND ingest_seq>? AND sensitivity<>'protected' AND COALESCE(start_ms,ingested_ms)>=? AND app_bundle_id IS NOT ? AND source_id IN ({})",
             crate::db::placeholders(sources.len())
         );
@@ -309,13 +309,13 @@ impl TimelineStore {
         let mut params = vec![int(cursor), int(since), text(CANDID_BUNDLE)];
         params.extend(sources.iter().map(text));
         params.push(int(BATCH));
-        let shots = self.db.query(&sql, &params, |r| (r.text(0), r.int(1), r.text(2), r.text(3), r.int(4), r.text(5), r.opt_text(6), r.opt_text(7)))?;
+        let shots = self.db.query(&sql, &params, |r| (r.text(0), r.int(1), r.text(2), r.text(3), r.int(4), r.text(5), r.opt_text(6), r.opt_text(7), r.opt_text(8)))?;
         let version = self.excerpt_version()?;
         let batching = self.automation_get("excerpt.chat-batch/1")? != json!(false);
         let rate_ms = self.automation_get("excerpt.rate-ms/1")?.as_i64().unwrap_or(WINDOW_RATE_MS);
         let history_before = self.fresh_start_history_cutoff()?;
         let (mut last, mut queued) = (cursor, 0);
-        for (shot, start, app, title, seq, source, activity, parent) in shots {
+        for (shot, start, app, title, seq, source, activity, parent, url) in shots {
             last = seq;
             // A window showing an AI session that its transcript connector already records (same title, e.g. a
             // Codex thread in the ChatGPT app) needs no screenshot reading: the record is the better copy.
@@ -334,9 +334,24 @@ impl TimelineStore {
             )? > 0 {
                 continue;
             }
-            let window = format!("excerpt.window/2:{}", sha256_hex(&serde_json::to_vec(&json!([source, app, title, activity]))?));
-            let state = self.automation_get(&window)?;
             let chat = chat_app(&app);
+            let old_window = format!("excerpt.window/2:{}", sha256_hex(&serde_json::to_vec(&json!([source, app, title, activity]))?));
+            let url = url.as_deref().filter(|value| !value.is_empty());
+            // Focus changes assign a new activity ID even when the same document or chat is revisited.
+            // Use the source and stable visible identity so returning does not start reading it again.
+            let window = if (!app.is_empty() && !title.trim().is_empty()) || url.is_some() {
+                let key = json!([source, excerpt_order_group(&app, &title), if chat { None } else { url }]);
+                format!("excerpt.window/3:{}", sha256_hex(&serde_json::to_vec(&key)?))
+            } else {
+                old_window.clone()
+            };
+            let mut state = self.automation_get(&window)?;
+            if state.is_null() && window != old_window && (url.is_none() || chat) {
+                state = self.automation_get(&old_window)?;
+                if !state.is_null() {
+                    self.automation_put(&window, &state)?;
+                }
+            }
             let encoder = base64::engine::general_purpose::STANDARD;
             let previous_thumb = state["thumb"].as_str().and_then(|thumb| encoder.decode(thumb).ok()).unwrap_or_default();
             let (fresh, lines, thumb) = match self.shot_ocr(&shot)? {

@@ -96,7 +96,7 @@ Goal: get a clean excerpt for each window out of many screenshots, with senders 
 
 Mac frontmost-window and manual region capture exclude Candid windows by process ID or bundle ID. Curation skips older screenshots from that bundle.
 
-`excerpt_scan` scans incrementally by the `ingest_seq` of screenshot events (cursor `excerpt.cursor/1`, 500 per batch). For each window (source, app, title) it remembers the OCR line hashes and the gray thumbnail of the last screenshot it sent. A screenshot whose window title (at least 4 characters) equals the title of a recorded AI session (`agent_session`) is skipped: the session record is the better copy, for example a Codex thread shown in the ChatGPT app.
+`excerpt_scan` scans incrementally by the `ingest_seq` of screenshot events (cursor `excerpt.cursor/1`, 500 per batch). It keeps the last submitted frame's OCR line hashes and gray thumbnail by source, app, and window identity. Returning to a named window reuses the baseline. Page identities include the URL when available, and chat titles omit the group member count. A screenshot whose window title (at least 4 characters) equals the title of a recorded AI session (`agent_session`) is skipped: the session record is the better copy, for example a Codex thread shown in the ChatGPT app.
 
 | Case | Condition for "has new content" |
 |---|---|
