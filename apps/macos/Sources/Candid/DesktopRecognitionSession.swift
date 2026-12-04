@@ -293,8 +293,7 @@ final class DesktopRecognitionSession {
 
     // MARK: Model roles
 
-    /// 「图像理解」: the same evidence-rich request as before, sent through the shared client so the call is
-    /// recorded and the model, key and fallbacks come from 设置 → 模型.
+    /// 「图像理解」 uses the configured role and sends its visual evidence through the core.
     private func modelVision(_ jpeg: Data, prompt: String, ocrReference: DesktopRecognitionResult?, windowContext: [String: String],
                              focusMainPane: Bool?, axEvidence: DesktopAXEvidence?) async throws -> DesktopRecognitionResult {
         let prepared = try DesktopVisionClient.prepare(jpeg, prompt: prompt, ocrReference: ocrReference, windowContext: windowContext,

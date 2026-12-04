@@ -42,27 +42,3 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
 
 func json(_ text: String) -> Data { Data(text.utf8) }
 func bodyJSON(_ data: Data) -> [String: Any] { (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:] }
-
-/// Test rig: one provider/model on a unique stub host.
-struct Rig {
-    let host: String
-    let provider: AIProvider
-    let model: AIModel
-    let secrets: InMemorySecretStore
-    let sink = InMemoryUsageSink()
-    let store: InMemoryProviderConfigStore
-    let client: AIClient
-
-    init(api: ProviderAPI, destination: Destination = .cloud, key: String? = "sk-test-SECRET-123", cost: ModelCost? = nil,
-         handler: @escaping @Sendable (URLRequest, Data) -> StubProtocol.Reply) {
-        host = "h\(UUID().uuidString.prefix(8).lowercased()).stub.test"
-        let ref = key == nil ? nil : "provider.test"
-        provider = AIProvider(providerID: "p1", name: "Test", api: api, baseURL: "https://\(host)" + (api == .anthropicMessages ? "" : "/v1"),
-                              secretRef: ref, destination: destination)
-        model = AIModel(providerID: "p1", modelID: "m1", cost: cost)
-        secrets = InMemorySecretStore(key.map { ["provider.test": $0] } ?? [:])
-        store = InMemoryProviderConfigStore(ProviderConfig(providers: [provider], models: [model]))
-        client = AIClient(configStore: store, secrets: secrets, usage: sink, usageSource: sink,
-                          session: StubProtocol.session(host: host, handler: handler))
-    }
-}

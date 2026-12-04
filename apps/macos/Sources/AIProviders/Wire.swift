@@ -1,19 +1,6 @@
 import Foundation
 
-// Per-API request building and response parsing. Pure functions over Data/URLRequest so they can be tested
-// without a network. Parsing is deliberately tolerant: compatible servers omit or rename fields freely.
-
-struct ParsedChat { var text: String; var usage: TokenUsage; var finishReason: String?; var servedModel: String? }
-
-protocol StreamAccumulator {
-    /// Feeds one line of the HTTP body; returns a text delta if the line carried one.
-    mutating func feed(line: String) throws -> String?
-    var usage: TokenUsage { get }
-    var finishReason: String? { get }
-    var servedModel: String? { get }
-    var finished: Bool { get }
-}
-
+// Provider discovery requests and capability parsing. Model inference runs in the core.
 enum WireURL {
     /// `base + path`, tolerating a trailing slash and a base that already ends in the version segment.
     static func join(_ base: String, _ path: String) -> URL? {
@@ -27,7 +14,6 @@ enum WireURL {
 
 func jsonObject(_ data: Data) -> [String: Any]? { (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] }
 private func int(_ any: Any?) -> Int? { (any as? NSNumber).map { Int(truncating: $0) } }
-private func dbl(_ any: Any?) -> Double? { (any as? NSNumber).map { Double(truncating: $0) } }
 
 func errorMessage(from data: Data) -> String {
     if let o = jsonObject(data) {
@@ -38,30 +24,7 @@ func errorMessage(from data: Data) -> String {
     return String(data: data.prefix(200), encoding: .utf8) ?? ""
 }
 
-/// OpenAI Chat: text-only messages keep a string `content`; with images it becomes content parts.
-func openAIMessage(_ m: ChatMessage) -> [String: Any] {
-    guard m.hasImages else { return ["role": m.role.rawValue, "content": m.content] }
-    var parts: [[String: Any]] = [["type": "text", "text": m.content]]
-    for image in m.images ?? [] {
-        parts.append(["type": "image_url", "image_url": ["url": "data:\(image.mimeType);base64," + image.data.base64EncodedString()]])
-    }
-    return ["role": m.role.rawValue, "content": parts]
-}
-
-/// Anthropic Messages: images go first as base64 blocks, then the text.
-func anthropicMessage(_ m: ChatMessage) -> [String: Any] {
-    guard m.hasImages else { return ["role": m.role.rawValue, "content": m.content] }
-    var blocks: [[String: Any]] = (m.images ?? []).map {
-        ["type": "image", "source": ["type": "base64", "media_type": $0.mimeType, "data": $0.data.base64EncodedString()]]
-    }
-    blocks.append(["type": "text", "text": m.content])
-    return ["role": m.role.rawValue, "content": blocks]
-}
-
 protocol WireFormat {
-    static func chatRequest(provider: AIProvider, model: String, request: ChatRequest, stream: Bool, apiKey: String?) throws -> URLRequest
-    static func parseChat(_ data: Data) throws -> ParsedChat
-    static func makeStreamAccumulator() -> StreamAccumulator
     static func modelsRequest(provider: AIProvider, apiKey: String?) throws -> URLRequest
     static func parseModels(_ data: Data, providerID: String) throws -> [AIModel]
 }
@@ -85,68 +48,6 @@ enum OpenAIChatWire: WireFormat {
         if provider.api == .ollama, !b.hasSuffix("/v1") { b += "/v1" }
         return b
     }
-
-    static func chatRequest(provider: AIProvider, model: String, request: ChatRequest, stream: Bool, apiKey: String?) throws -> URLRequest {
-        var body: [String: Any] = [
-            "model": model,
-            "messages": request.messages.map(openAIMessage),
-            "stream": stream
-        ]
-        if let t = request.maxTokens {
-            let official = URL(string: provider.baseURL)?.host == "api.openai.com"
-            body[official ? "max_completion_tokens" : "max_tokens"] = t
-        }
-        if let t = request.temperature { body["temperature"] = t }
-        if request.jsonMode { body["response_format"] = ["type": "json_object"] }
-        if stream { body["stream_options"] = ["include_usage": true] }
-        let data = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
-        var r = try baseRequest(url: WireURL.join(v1Base(provider), "/chat/completions"), method: "POST", provider: provider, body: data)
-        if let apiKey, !apiKey.isEmpty { r.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization") }
-        if stream { r.setValue("text/event-stream", forHTTPHeaderField: "Accept") }
-        return r
-    }
-
-    static func usage(from object: [String: Any]?) -> TokenUsage {
-        guard let u = object else { return TokenUsage() }
-        let prompt = int(u["prompt_tokens"])
-        let details = u["prompt_tokens_details"] as? [String: Any]
-        let cached = int(details?["cached_tokens"]) ?? int(u["cache_read_input_tokens"])
-        let written = int(details?["cache_write_tokens"]) ?? int(details?["cache_creation_tokens"])
-        let uncached = prompt.map { max(0, $0 - (cached ?? 0) - (written ?? 0)) }
-        let cost = dbl(u["cost"])
-        return TokenUsage(input: uncached, output: int(u["completion_tokens"]), cacheRead: cached, cacheWrite: written,
-                          reportedCost: cost, reportedCurrency: cost == nil ? nil : "USD")
-    }
-
-    static func parseChat(_ data: Data) throws -> ParsedChat {
-        guard let o = jsonObject(data) else { throw AIError.decoding("response is not a JSON object") }
-        let choice = (o["choices"] as? [[String: Any]])?.first
-        guard let message = choice?["message"] as? [String: Any] else { throw AIError.decoding("no choices[0].message") }
-        let text = message["content"] as? String ?? ""
-        return ParsedChat(text: text, usage: usage(from: o["usage"] as? [String: Any]),
-                          finishReason: choice?["finish_reason"] as? String, servedModel: o["model"] as? String)
-    }
-
-    struct Accumulator: StreamAccumulator {
-        var usage = TokenUsage()
-        var finishReason: String?
-        var servedModel: String?
-        var finished = false
-        mutating func feed(line: String) throws -> String? {
-            guard line.hasPrefix("data:") else { return nil }
-            let payload = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
-            if payload == "[DONE]" { finished = true; return nil }
-            guard let o = jsonObject(Data(payload.utf8)) else { return nil }
-            if let e = o["error"] as? [String: Any] { throw AIError.http(status: 500, message: e["message"] as? String ?? "stream error") }
-            servedModel = o["model"] as? String ?? servedModel
-            if let u = o["usage"] as? [String: Any] { usage.merge(OpenAIChatWire.usage(from: u)) }
-            guard let choice = (o["choices"] as? [[String: Any]])?.first else { return nil }
-            if let f = choice["finish_reason"] as? String { finishReason = f }
-            let text = (choice["delta"] as? [String: Any])?["content"] as? String
-            return (text?.isEmpty == false) ? text : nil
-        }
-    }
-    static func makeStreamAccumulator() -> StreamAccumulator { Accumulator() }
 
     static func modelsRequest(provider: AIProvider, apiKey: String?) throws -> URLRequest {
         var r = try baseRequest(url: WireURL.join(v1Base(provider), "/models"), method: "GET", provider: provider, body: nil, timeout: 15)
@@ -256,71 +157,6 @@ enum LMStudioNative {
 
 enum AnthropicWire: WireFormat {
     static let version = "2023-06-01"
-    static let defaultMaxTokens = 1024
-
-    static func chatRequest(provider: AIProvider, model: String, request: ChatRequest, stream: Bool, apiKey: String?) throws -> URLRequest {
-        let system = request.messages.filter { $0.role == .system }.map(\.content).joined(separator: "\n\n")
-        var body: [String: Any] = [
-            "model": model,
-            "max_tokens": request.maxTokens ?? defaultMaxTokens,
-            "messages": request.messages.filter { $0.role != .system }.map(anthropicMessage),
-            "stream": stream
-        ]
-        if !system.isEmpty { body["system"] = system }
-        if let t = request.temperature { body["temperature"] = t }
-        let data = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
-        var r = try baseRequest(url: WireURL.join(provider.baseURL, "/v1/messages"), method: "POST", provider: provider, body: data)
-        if let apiKey, !apiKey.isEmpty { r.setValue(apiKey, forHTTPHeaderField: "x-api-key") }
-        r.setValue(version, forHTTPHeaderField: "anthropic-version")
-        if stream { r.setValue("text/event-stream", forHTTPHeaderField: "Accept") }
-        return r
-    }
-
-    static func usage(from u: [String: Any]?) -> TokenUsage {
-        guard let u else { return TokenUsage() }
-        return TokenUsage(input: int(u["input_tokens"]), output: int(u["output_tokens"]),
-                          cacheRead: int(u["cache_read_input_tokens"]), cacheWrite: int(u["cache_creation_input_tokens"]))
-    }
-
-    static func parseChat(_ data: Data) throws -> ParsedChat {
-        guard let o = jsonObject(data), let blocks = o["content"] as? [[String: Any]] else { throw AIError.decoding("no content[]") }
-        let text = blocks.compactMap { $0["type"] as? String == "text" ? $0["text"] as? String : nil }.joined()
-        return ParsedChat(text: text, usage: usage(from: o["usage"] as? [String: Any]),
-                          finishReason: o["stop_reason"] as? String, servedModel: o["model"] as? String)
-    }
-
-    struct Accumulator: StreamAccumulator {
-        var usage = TokenUsage()
-        var finishReason: String?
-        var servedModel: String?
-        var finished = false
-        mutating func feed(line: String) throws -> String? {
-            guard line.hasPrefix("data:") else { return nil }
-            guard let o = jsonObject(Data(line.dropFirst(5).trimmingCharacters(in: .whitespaces).utf8)) else { return nil }
-            switch o["type"] as? String {
-            case "message_start":
-                let message = o["message"] as? [String: Any]
-                servedModel = message?["model"] as? String
-                usage.merge(AnthropicWire.usage(from: message?["usage"] as? [String: Any]))
-            case "content_block_delta":
-                let delta = o["delta"] as? [String: Any]
-                if delta?["type"] as? String == "text_delta", let t = delta?["text"] as? String, !t.isEmpty { return t }
-            case "message_delta":
-                finishReason = (o["delta"] as? [String: Any])?["stop_reason"] as? String ?? finishReason
-                // message_delta usage carries cumulative output_tokens (and sometimes the input fields again).
-                usage.merge(AnthropicWire.usage(from: o["usage"] as? [String: Any]))
-            case "message_stop": finished = true
-            case "error":
-                let e = o["error"] as? [String: Any]
-                let overloaded = e?["type"] as? String == "overloaded_error"
-                throw AIError.http(status: overloaded ? 529 : 500, message: e?["message"] as? String ?? "stream error")
-            default: break
-            }
-            return nil
-        }
-    }
-    static func makeStreamAccumulator() -> StreamAccumulator { Accumulator() }
-
     static func modelsRequest(provider: AIProvider, apiKey: String?) throws -> URLRequest {
         var r = try baseRequest(url: WireURL.join(provider.baseURL, "/v1/models?limit=100"), method: "GET", provider: provider, body: nil, timeout: 15)
         if let apiKey, !apiKey.isEmpty { r.setValue(apiKey, forHTTPHeaderField: "x-api-key") }

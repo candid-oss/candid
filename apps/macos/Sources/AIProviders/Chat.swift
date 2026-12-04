@@ -18,7 +18,6 @@ public struct ChatMessage: Codable, Sendable, Hashable {
     public init(_ role: ChatRole, _ content: String, images: [ChatImage]? = nil) {
         self.role = role; self.content = content; self.images = images
     }
-    var hasImages: Bool { !(images ?? []).isEmpty }
 }
 
 public struct ChatRequest: Sendable {
@@ -50,14 +49,6 @@ public struct TokenUsage: Sendable, Hashable, Codable {
         self.input = input; self.output = output; self.cacheRead = cacheRead; self.cacheWrite = cacheWrite
         self.reportedCost = reportedCost; self.reportedCurrency = reportedCurrency
     }
-    public var isEmpty: Bool { input == nil && output == nil && cacheRead == nil && cacheWrite == nil }
-
-    /// Fields present in `other` replace fields here (streams report usage in pieces).
-    mutating func merge(_ other: TokenUsage) {
-        input = other.input ?? input; output = other.output ?? output
-        cacheRead = other.cacheRead ?? cacheRead; cacheWrite = other.cacheWrite ?? cacheWrite
-        reportedCost = other.reportedCost ?? reportedCost; reportedCurrency = other.reportedCurrency ?? reportedCurrency
-    }
 }
 
 public struct ChatResponse: Sendable {
@@ -70,11 +61,6 @@ public struct ChatResponse: Sendable {
     /// Model name the server answered with (may differ from the alias that was requested).
     public var servedModel: String?
     public var callID: String
-}
-
-public enum StreamEvent: Sendable {
-    case text(String)
-    case finished(ChatResponse)
 }
 
 public enum AIError: Error, Equatable, Sendable {
@@ -105,15 +91,6 @@ public enum AIError: Error, Equatable, Sendable {
         case .providerDisabled: "disabled"
         case .unsupportedAPI: "unsupported_api"
         case .budgetExceeded: "budget"
-        }
-    }
-
-    /// Worth trying the next fallback: the model could not be reached, not "the request is wrong".
-    var allowsFallback: Bool {
-        switch self {
-        case .network, .timeout, .missingSecret, .providerDisabled: true
-        case .http(let status, _): status == 408 || status == 429 || status >= 500
-        default: false
         }
     }
 }

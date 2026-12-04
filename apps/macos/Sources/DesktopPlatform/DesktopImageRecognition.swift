@@ -1,20 +1,15 @@
 import Foundation
 import CandidLocalization
-import CandidShared
 import Vision
 import DesktopCore
 
 public enum DesktopRecognitionError: LocalizedError {
-    case invalidEndpoint, missingModel, busy, unauthorized, rejected(Int), invalidResponse, emptyResponse, incompleteLayout
+    case missingModel, busy, emptyResponse, incompleteLayout
 
     public var errorDescription: String? {
         switch self {
-        case .invalidEndpoint: L("请输入本机 API 地址，例如 http://127.0.0.1:1234/v1。")
         case .missingModel: L("还没有为「图像理解」选择模型。请在 设置 → 模型 → 角色 里选择一个支持图片的模型。")
         case .busy: L("已有图片正在识别，请稍候。")
-        case .unauthorized: L("本地模型服务需要有效的 API 令牌，请在设置中填写。")
-        case .rejected(let status): L("模型服务拒绝了请求（HTTP %@）。请检查模型是否已加载并支持图片。", status)
-        case .invalidResponse: L("模型服务没有返回兼容的结果，请检查 API 地址。")
         case .incompleteLayout: L("模型输出达到上限，未保存不完整的布局。请提高输出上限后重试。")
         case .emptyResponse: L("模型没有返回可显示的分析。请确认模型支持图片，关闭模型的深度思考，或提高输出上限后重试。")
         }
@@ -54,18 +49,7 @@ public actor DesktopOCR {
     }
 }
 
-// A local endpoint is an explicit trust boundary. Redirects must never carry
-// image data or credentials outside the configured endpoint.
-private final class LocalVisionTransport: NSObject, URLSessionTaskDelegate {
-    func urlSession(
-        _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-        newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void
-    ) {
-        completionHandler(nil)
-    }
-}
-
-public struct DesktopVisionClient: Sendable {
+public enum DesktopVisionClient {
     public static let defaultEndpoint = "http://127.0.0.1:1234/v1"
     public static let defaultMaximumTokens = 3_072
     public static let defaultPrompt = """
@@ -85,45 +69,7 @@ public struct DesktopVisionClient: Sendable {
     public static let documentPrompt = """
         将主视图可见内容还原为 Markdown，保留标题层级、自然段落、代码围栏和表格，不要逐行列项目符号。保留当前会话标题和画面明示的任务状态，区分草稿、正文和独立面板。侧栏最后简列可见会话名及选中项。裁切或看不清时注明，不推断隐藏内容。
         """
-    /// Follows 设置 → 模型 → 网络代理 (system proxy by default).
-    private static let sessions: ProxyAwareSession = {
-        let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = 90
-        config.timeoutIntervalForResource = 120
-        return ProxyAwareSession(configuration: config, delegate: LocalVisionTransport())
-    }()
-    private let baseURL: URL
-    private let token: String
-
-    public init(endpoint: String, token: String = "") throws {
-        let endpoint = endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard var parts = URLComponents(string: endpoint),
-              let scheme = parts.scheme?.lowercased(), ["http", "https"].contains(scheme),
-              let host = parts.host?.lowercased(), ["localhost", "127.0.0.1", "[::1]", "::1"].contains(host),
-              parts.user == nil, parts.password == nil, parts.query == nil, parts.fragment == nil,
-              parts.port.map({ (1...65535).contains($0) }) ?? true
-        else { throw DesktopRecognitionError.invalidEndpoint }
-        if host == "localhost" { parts.host = "127.0.0.1" }
-        while parts.path.hasSuffix("/") { parts.path.removeLast() }
-        if parts.path.isEmpty { parts.path = "/v1" }
-        guard let url = parts.url else { throw DesktopRecognitionError.invalidEndpoint }
-        baseURL = url
-        self.token = token.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    public func models() async throws -> [String] {
-        struct ModelList: Decodable {
-            struct Model: Decodable { let id: String }
-            let data: [Model]
-        }
-        var request = makeRequest("models")
-        request.timeoutInterval = 8
-        let result = try await decode(ModelList.self, request: request)
-        return Array(Set(result.data.map(\.id).filter { !$0.isEmpty })).sorted()
-    }
-
     /// The text and image to send for one screenshot: the user's prompt plus window, AX and OCR evidence.
-    /// Shared by this client and by the model-role path, so both build the same request.
     public struct PreparedRequest: @unchecked Sendable {
         public let instruction: String
         public let image: Data
@@ -168,64 +114,5 @@ public struct DesktopVisionClient: Sendable {
         let result = prepared.evidence.resolve(text)
         guard !result.body.isEmpty else { throw DesktopRecognitionError.emptyResponse }
         return DesktopRecognitionResult(source: source, text: result.body, usedOCRReference: prepared.usesOCRReference, windowMarkdown: result)
-    }
-
-    public func analyze(_ jpeg: Data, model: String, prompt: String = Self.defaultPrompt,
-                        maximumTokens: Int = Self.defaultMaximumTokens, ocrReference: DesktopRecognitionResult? = nil,
-                        windowContext: [String: String] = [:], focusMainPane: Bool? = nil,
-                        axEvidence: DesktopAXEvidence? = nil) async throws -> DesktopRecognitionResult {
-        let model = model.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !model.isEmpty else { throw DesktopRecognitionError.missingModel }
-        try Task.checkCancellation()
-        let prepared = try Self.prepare(jpeg, prompt: prompt, ocrReference: ocrReference, windowContext: windowContext,
-                                        focusMainPane: focusMainPane, axEvidence: axEvidence)
-        let instruction = prepared.instruction
-        var request = makeRequest("chat/completions")
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        var payload: [String: Any] = [
-            "model": model, "stream": false, "temperature": 0, "max_tokens": min(max(maximumTokens, 256), 4_096),
-            "chat_template_kwargs": ["enable_thinking": false],
-            "messages": [["role": "user", "content": [
-                ["type": "text", "text": instruction],
-                ["type": "image_url", "image_url": ["url": "data:image/jpeg;base64," + prepared.image.base64EncodedString()]]
-            ]]]
-        ]
-        request.httpBody = try JSONSerialization.data(withJSONObject: payload)
-        struct Completion: Decodable {
-            struct Choice: Decodable {
-                struct Message: Decodable { let content: String? }
-                let message: Message
-                let finish_reason: String?
-            }
-            let model: String?
-            let choices: [Choice]
-        }
-        let response: Completion
-        do {
-            response = try await decode(Completion.self, request: request)
-        } catch DesktopRecognitionError.rejected(let status) where status == 400 || status == 422 {
-            // Some compatible servers reject template options as unknown fields.
-            payload.removeValue(forKey: "chat_template_kwargs")
-            request.httpBody = try JSONSerialization.data(withJSONObject: payload)
-            response = try await decode(Completion.self, request: request)
-        }
-        let choice = response.choices.first
-        return try Self.finish(choice?.message.content ?? "", finishReason: choice?.finish_reason, source: response.model ?? model, prepared: prepared)
-    }
-
-    private func makeRequest(_ path: String) -> URLRequest {
-        var request = URLRequest(url: baseURL.appendingPathComponent(path))
-        if !token.isEmpty { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
-        return request
-    }
-
-    private func decode<T: Decodable>(_ type: T.Type, request: URLRequest) async throws -> T {
-        let (data, response) = try await Self.sessions.current.data(for: request)
-        guard let response = response as? HTTPURLResponse else { throw DesktopRecognitionError.invalidResponse }
-        if [401, 403].contains(response.statusCode) { throw DesktopRecognitionError.unauthorized }
-        guard (200..<300).contains(response.statusCode) else { throw DesktopRecognitionError.rejected(response.statusCode) }
-        guard let value = try? JSONDecoder().decode(type, from: data) else { throw DesktopRecognitionError.invalidResponse }
-        return value
     }
 }

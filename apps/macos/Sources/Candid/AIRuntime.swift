@@ -43,19 +43,16 @@ import Foundation
     let secrets: SecretStore
     let sink: AIUsageSink & AIUsageSource
     private let coreChannel: @MainActor () -> LocalChannel?
-    let client: AIClient
+    lazy var client = AIClient(configStore: store, coreComplete: { [weak self] request, model, context in
+        guard let self else { throw AIError.network(L("时间线库尚未打开")) }
+        return try await self.coreComplete(request, model: model, context: context)
+    })
 
     init(store: ProviderConfigStore = JSONFileProviderConfigStore(), secrets: SecretStore = KeychainSecretStore(),
          sink: AIUsageSink & AIUsageSource = JSONLUsageSink(),
          coreChannel: @escaping @MainActor () -> LocalChannel? = { TimelineService.shared.channel }) {
         self.store = store; self.secrets = secrets; self.sink = sink
         self.coreChannel = coreChannel
-        let bridge: AIClient.CoreComplete?
-        if Self.isTesting { bridge = nil }
-        else { bridge = { request, model, context in
-            try await AIRuntime.shared.coreComplete(request, model: model, context: context)
-        } }
-        client = AIClient(configStore: store, secrets: secrets, usage: sink, usageSource: sink, coreComplete: bridge)
     }
 
     func config() -> ProviderConfig { (try? store.load()) ?? ProviderConfig() }
