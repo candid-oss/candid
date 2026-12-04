@@ -27,10 +27,10 @@ struct TimelineSegmentSidebar: View {
                     if !block.outputs.isEmpty || !block.pending.isEmpty || !block.steps.isEmpty {
                         section(L("留下了什么")) { left(block) }
                     }
-                } else {
+                } else if !distinctWindows.isEmpty {
                     section(L("这段的窗口")) {
                         VStack(spacing: 0) {
-                            ForEach(Array(segment.windows.prefix(4).enumerated()), id: \.offset) { index, window in
+                            ForEach(Array(distinctWindows.prefix(4).enumerated()), id: \.offset) { index, window in
                                 row(window.title, window.seconds.spokenDuration, first: index == 0, titleProminent: true)
                             }
                         }
@@ -69,6 +69,12 @@ struct TimelineSegmentSidebar: View {
             .padding(.horizontal, 14).padding(.vertical, 12)
         }
         .scrollIndicators(.never)
+    }
+
+    private var distinctWindows: [(title: String, seconds: TimeInterval)] {
+        let windows = segment.windows
+        if windows.count == 1, let only = windows.first, segment.title.hasSuffix(only.title) { return [] }
+        return windows
     }
 
     /// Outputs and open ends in the block's own words; without either, its first steps. Counts of screenshots or
