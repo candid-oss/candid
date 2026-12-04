@@ -4,9 +4,9 @@
 
 # Candid
 
-**Your day, on your Mac, for any AI.**
+**Understand your day. Give the AI you choose useful context.**
 
-A local-first capture and context foundation: Candid quietly records what you choose, keeps it as evidence on your own machine, and lets the AI of your choice understand you — with scoped, audited, revocable access.
+Candid organizes the material you choose to record on your Mac. You can see what an insight is based on, correct it, and control which AI can read it.
 
 [![CI](https://github.com/candid-oss/candid/actions/workflows/ci.yml/badge.svg)](https://github.com/candid-oss/candid/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
@@ -21,46 +21,13 @@ A local-first capture and context foundation: Candid quietly records what you ch
 > [!NOTE]
 > Candid is in early development (0.1). Builds are not yet signed with a Developer ID. Expect rough edges, and please [report them](https://github.com/candid-oss/candid/issues).
 
-## Why Candid
+## What you can do
 
-AI assistants are only as useful as what they know about you — and today you re-explain your context in every chat. The tools that capture that context tend to either upload it to someone else's cloud, or record everything and hand it over wholesale.
+- Choose what to record. Today shows windows, screenshots, and AI prompts on a timeline. Library lets you find and replay recordings and open files.
+- Connect earlier AI sessions, project folders, mail, or calendar data. With models set up, About Me shows the first insights and their sources as organizing progresses.
+- Give a client such as Codex or Claude Code access through MCP. Each client has its own scope and access log. You can revoke access.
 
-Candid takes the other path:
-
-- 🔒 **Local first.** Everything stays on your Mac. No telemetry, no account, no cloud of ours.
-- 👁️ **Visible capture.** Every launch starts paused. The dot in the menu bar always tells you whether Candid is recording.
-- 🧾 **Evidence, not guesses.** Raw records, episodes and memories are stored separately; every AI inference keeps its source, model and confidence.
-- 🔑 **Scoped access.** Each AI client gets its own token and scope. Every query is audited and can be revoked.
-- 🧩 **Bring your own AI.** Claude Code, Codex or any MCP client reads your timeline through the same tools and permissions.
-
-## What it captures
-
-| Source | What is kept |
-|---|---|
-| 🖥️ Desktop activity | Apps, windows, focused and selected text, readable page text — per app, with exclusions |
-| 📸 Screenshots | Only when you turn them on, for the apps you choose; OCR runs on device |
-| 🎙️ Recordings | Microphone and system audio (e.g. calls), saved in segments that survive crashes |
-| 🗣️ Speech | Optional local transcription and speaker separation (Apple Silicon) |
-| ✉️ Mail & calendar | Mail.app data or IMAP, with filter rules; calendar and reminders on the AI page |
-| 🤖 AI sessions | Your Claude Code and Codex prompts, linked to what you were doing |
-
-## How it works
-
-```mermaid
-flowchart LR
-    subgraph Mac["Your Mac"]
-        A["Candid app<br/>SwiftUI · capture · UI"] -- "Unix socket" --> C["Candid core<br/>Rust · timeline · audit"]
-        C --> D[("Timeline library<br/>SQLite + blobs")]
-        V["Voice service<br/>optional · local"] <-- "HTTP 127.0.0.1" --> C
-    end
-    C -- "MCP / local API<br/>scoped tokens" --> E["Your AI<br/>Claude Code · Codex · …"]
-```
-
-- **[core/](core/README.md)** — the Rust core: storage, ingest, query tools, permissions and audit, background processing, the MCP server and the `candid` CLI.
-- **[apps/macos/](apps/macos/README.md)** — the SwiftUI app; it runs the core as a helper process.
-- **[agents/](agents/README.md)** — the extension and skills for the attached agent on the AI page.
-- **[services/voice/](services/voice/README.md)** — an optional local speech service.
-- **[docs/](docs/README.md)** — [product](docs/product.md), [architecture](docs/architecture.md), [engineering rules](docs/engineering.md), contracts, module specs and decisions.
+See [first use](docs/specs/fresh-start.en.md), the [current feature specs](docs/specs/README.md), and the [product intent](docs/product.md).
 
 ## Quick start
 
@@ -87,17 +54,13 @@ cd candid
 apps/macos/script/build_and_run.sh
 ```
 
-The app opens paused. Try it without touching real data:
+To try a demo with synthetic data:
 
 ```bash
 apps/macos/script/build_and_run.sh --mock
 ```
 
-Then, optionally:
-
-- **AI page**: Settings → Components installs Node and the agent runtime on demand (nothing is bundled).
-- **Transcription**: set up the [voice service](services/voice/README.md).
-- **Your own AI**: Settings → External access registers a client and gives you a ready-made MCP snippet for Claude Code or Codex.
+On a fresh install, choose your capture permissions and history sources, then click Start Recording. You can skip model setup and turn on organizing later. Download an on-device transcription model under **Settings → AI → Speech**. For your own AI clients, open **Settings → Connections → External AI Tools**.
 
 ## Privacy and security
 

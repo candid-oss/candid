@@ -1,6 +1,6 @@
 # 重定规格总规划 v2
 
-**状态**：已结束（2026-12-03 移入记录）。各张派活卡片都已合并，见[派活和验收进度](#dispatch-status)；之后的工作由[体验重整](../plans/experience-reset.md)承接。只作历史，现行行为以规格为准。
+**状态**：已结束（2026-12-03 移入记录）。各张派活卡片都已合并，见[派活和验收进度](#dispatch-status)；之后的工作由[体验重整](../archive/experience-reset.md)承接。只作历史，现行行为以规格为准。
 
 **目标**：按新的产品理解（核心是人本身，Candid 认识用户并带来增量），把规格从上往下重新定一遍，并拆成可以交给多个 agent 并行完成的工作流，每个工作流的输入、产出、边界和验收都写清楚。
 **不做**：推倒重来。存储、入库协议、连接器、功耗闸门、权限与审计、对外契约这些底座保留，只在需要时扩展。
@@ -225,7 +225,7 @@ C 阶段（并行实现）
 ### D1 记忆设计稿
 
 - **分支**：`codex/memory-design`。**依赖**：无。
-- **先读**：第 2.2 节 M1 至 M15；[开源记忆系统调研](../research/memory-systems-survey.md)；[认识框架 v1](../plans/understanding-v1.md#candidates)；第 7 节的链路；[整理层](../specs/curation.md)、[人物与条目](../specs/people-items.md)、[存储](../specs/storage.md)、[数据模型](../specs/data-model.md)；[工作链路闭环](pipeline-loop-v1.md)。
+- **先读**：第 2.2 节 M1 至 M15；[开源记忆系统调研](../research/memory-systems-survey.md)；[认识框架 v1](../archive/understanding-v1-draft.md#candidates)；第 7 节的链路；[整理层](../specs/curation.md)、[人物与条目](../specs/people-items.md)、[存储](../specs/storage.md)、[数据模型](../specs/data-model.md)；[工作链路闭环](pipeline-loop-v1.md)。
 - **产出**：`docs/plans/memory-design.md`。块的切法（「同主题」怎么判）与读懂块的输入输出；事的串联、分叉与状态；观察的抽取（哪些规则算、哪些 agent 写）与失效；认识条目的更新与变更说明；冷启动两遍；日常增量与触发门槛；纠正、否认、负记忆；删除级联；敏感信息；检索与分层汇总；读者范围；换模型时的修订；评测；表结构草案与现有 `memories`、`corrections`、`entities`、`items` 的关系；每类作业的成本类别与触发。每条注明借鉴自哪里或为什么不同。
 - **可以做**：在真实数据副本上离线试两种块切法，只报计数和差异。
 - **验收**：M1 至 M15 每条有答案或列为待定；不违背接缝；开头有一页给主人看的摘要。
@@ -441,7 +441,7 @@ C 阶段（并行实现）
 | 卡片 | 分支 | 状态 |
 |---|---|---|
 | D1 记忆设计 | `codex/memory-design` | [设计稿](../design/memory.md)已合并，已纳入 C1 |
-| D2 界面设计 | `codex/surfaces-design` | [设计稿](../design/surfaces.md)已合并，已纳入 C1 |
+| D2 界面设计 | `codex/surfaces-design` | [设计稿](../archive/surfaces.md)已合并，已纳入 C1 |
 | D3 AI 任务设计 | `codex/ai-tasks-design` | [设计稿](../design/ai-tasks.md)已合并，已纳入 C1 |
 | E1 链路稳健性 | `codex/pipeline-robust` | 已合并，Rust 与契约检查通过，设置接线由 E3 完成 |
 | E2 云端基线 | `codex/cloud-baseline` | [标准日结果和中断记录](../research/data-layer-lab.md#cloud-baseline)已合并。一周云端回放已停止。合成验收通过，标准日离线对照报告已有缓存覆盖，未完成 E7 处理组对照 |

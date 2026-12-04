@@ -4,7 +4,7 @@
 
 **目标**：Windows 版能装、能用：托盘常驻，管住核心进程，采集前台应用、截图、窗口文字和录音，界面能看时间线、回看和设置。核心与 Mac 版共用，平台端只做界面和系统接入。
 **不做**：Windows 上的本机语音推理（见 [Windows 本机语音 v1](windows-voice-v1.md)）；手机；不带界面的服务器版；系统「邮件」App、MailKit、小组件在 Windows 上的对应物；微软应用商店上架。
-**完成后**：结论并入[架构总图](../architecture.md#platforms)、[查询接口](../specs/local-channel.md#local-channel)、[连接器与入库协议](../specs/connectors.md)、[数据位置与迁移](../data-migration.md)和[契约清单](../contracts/README.md)；新增 `apps/windows/README.md`；本文件删除。
+**完成后**：结论并入[架构总图](../architecture.md#platforms)、[查询接口](../specs/local-channel.md#local-channel)、[连接器与入库协议](../specs/connectors.md)、[数据位置与迁移](../data-migration.md)和[契约清单](../contracts/README.md)；相应更新 [Windows README](../../apps/windows/README.md)，把已结束的计划归档。
 
 依据：[ADR-024](../decisions/024-rust-core.md)（Rust 核心加各平台原生壳）、[架构总图的欠账](../architecture.md#debts)、[Voxt、VoxtMini 与 opencode 调研](../research/voice-and-platform-survey.md)；2026-12-02 主人定 Windows 界面直接用 Tauri 写第一版，不做对照，Mac 保持 SwiftUI（[决定流水](../decisions/log.md)）。
 
@@ -90,11 +90,11 @@ App 的 `preferences.json`（`DesktopCore/DesktopModels.swift` 的 `DesktopPrefe
 
 - 核心经本地通道提供「读设定 / 改设定」，App 只显示和提交。旧的 `preferences.json` 一次性导入核心。
 - 核心本身的保留规则（`retention.rs`、`screen_cleanup.rs`）和 Swift 的超限清理是否重复，搬的时候核对（未验证）。
-- 这一项和[架构总图的欠账](../architecture.md#debts)第 7 项相邻，一起处理。
+- 这一项和[采集会话里保留的切分与匹配](../architecture.md#debts)相邻，一起处理。
 
 ### A4. 还清其余欠账
 
-[架构总图的欠账表](../architecture.md#debts)按顺序逐项搬进核心，每项一个改动。具体清单以那张表为准，这里不重复。其中第 3 项（云端语音由 Swift 直连服务商）和[自带语音 v1](bundled-voice-v1.md) 相关，先做。
+[架构总图的欠账表](../architecture.md#debts)按顺序逐项搬进核心，每项一个改动。具体清单以那张表为准，这里不重复。其中云端语音目前由 Swift 直连服务商，收口工作见[大修待办](../roadmap.md#overhaul)。
 
 ### A5. 平台能力上报，代替写死 Mac
 
@@ -110,7 +110,7 @@ App 的 `preferences.json`（`DesktopCore/DesktopModels.swift` 的 `DesktopPrefe
 - 入库协议（`IngestBatch`）的字段同样补上快照。
 - 补齐后更新[契约清单](../contracts/README.md)的缺口。
 
-### A7. Tauri 界面骨架（在 Mac 上做）
+### A7. Tauri 界面骨架（原型可在 Mac 预览）
 
 - 按[分层](#layers)建 `apps/windows/`：Rust 后台先有进程管理和本地通道转发，系统接入只有假实现；前端先做三个页面：时间线（今天）、回看一个时刻、设置首页。
 - Tauri 在 Mac 上也能跑。开发时连 Mac 上运行的核心，显示合成数据。Mac 上用的是 WebKit，和 Windows 的 WebView2 有细小差异，样式以 Windows 真机为准。

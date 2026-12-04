@@ -173,7 +173,7 @@
 |---|---|---|
 | 核心版本号升到 0.2 | [版本记录][u1] | `core/Cargo.toml` 仍是 0.1.0，下次发布时升 |
 | `candid-store` 过大时按职责拆分 | [架构总图·欠账][u19] | 单个文件接近一千行时拆子模块，不单独开重构 |
-| 核对已结束计划的遗留步骤 | [产品重塑](records/product-reshape-v1.md#decisions)、[工作链路闭环](records/pipeline-loop-v1.md)、[这一版的问题](records/release-recovery.md#decide) | 三份计划已移到过程记录，各自的「步骤」和「等主人决定」没有逐条核对：还没做的转进本页或[体验重整](plans/experience-reset.md)，已做的不再提 |
+| 核对已结束计划的遗留步骤 | [产品重塑](records/product-reshape-v1.md#decisions)、[工作链路闭环](records/pipeline-loop-v1.md)、[这一版的问题](records/release-recovery.md#decide) | 三份计划已移到过程记录，各自的「步骤」和「等主人决定」没有逐条核对：还没做的转进本页，已做的从待办删掉 |
 | 代码注释里的旧章节号改成新链接，然后删除旧文档对照页 | [文档规范](standard.md#links) | 约 90 处注释按旧章节号引用 `timeline-v1`、`agent-platform-v1`、`data model v1` 等，改完后 [legacy/](legacy/README.md) 可以删除 |
 | 6 个超过一千行的文件按职责拆分 | [工程规范](engineering.md) | `DesktopSession.swift`、`TimelineScrubber.swift`、`query/app.rs` 及三个测试文件；碰到时拆 |
 

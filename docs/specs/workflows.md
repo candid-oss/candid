@@ -153,32 +153,24 @@ App 经[本地通道](local-channel.md#local-organization)读写。核心新增�
 
 ## 5. 两种方式：核心内自动与挂接的 agent
 
-App 的「今天」和悬浮球可以与 AI 对话、操作内容。agent 不自己做：挂接外部的 Pi，用我们自己的界面、插件和严格护栏，不用 pi-agent-core 自建循环。
+固定后台作业由核心处理。悬浮面板的对话与技能使用挂接的 Pi。[挂接的 agent 与技能](agents.md)
 
-AI 页的对话历史由核心保存。打开 AI 页时导入旧对话文件，核心确认对话身份后移除该旧文件。用户消息长期保留，助手回复和工具结果到 30 天后供回看的是摘要与引用。App 启动的 Pi 把运行中的会话保存在内存。
-
-Pi 的接入、工具三档护栏、技能与钩子、自动触发的质量门槛见[挂接的 agent 与技能](agents.md)。
+对话历史由核心保存。App 可以导入旧对话文件，核心核对身份后再移除旧文件。用户消息长期保留，助手回复和工具结果在 30 天后保留摘要和引用。Pi 在内存中保留正在运行的会话。
 
 <a id="ai-page"></a>
 
-### 5.1 「今天」与日程
+### 5.1 「今天」与悬浮面板
 
-设置页的模型、功能与技能开关见 [模型](models.md)。App 的「今天」呈现日程和对话：
+Mac 的「今天」打开[横向时间线](design-system.md#timeline-lanes)。主窗口的对话动作打开悬浮面板，在那里提问或继续对话。点击回答中的引用会重新读取当前仍获授权的证据。
 
-- 日程、提醒、待你处理和日回顾沿同一列排列。对话接在这些内容下方，输入框固定在页底。点「问 AI」把日程或候选带到输入框。悬浮球与「今天」共用当前对话。有排队中、运行中或失败的处理任务时，「今天」显示计数，可展开取消或重试。
-- 「今天」打开时通过 EventKit 现读今天的日程与今天到期或逾期的提醒。可另行开启[日历与提醒入库](connectors.md#calendar-sync)。你自己新建、修改、完成、删除提醒与日程不走提案（删除再确认一次）；Pi 做同样的改动只能提案，删除的提案批准时同样再确认一次。
-- 技能与耗时操作点后变成进度加「取消」，取消即中止这一轮。
-- 对话的呈现：回答上方一行写它查了什么，可展开看每次调用；引用写成 `[[event_id]]`，界面显示为可点的引用并跳到时间线；输入 `@` 可引用一条记录。对话只存在本机，可搜索、可删除。
-- 每条 AI 产出都能看到谁生成的（规则、模型或 Pi）、依据哪些记录、什么时候；都能改、确认或拒绝，改动写进 `corrections`，重算后仍生效。
-
-以上界面行为在 Swift 侧（`AISkills.swift`、`AutomationModel.swift` 等）存在，逐项形态未逐一核对（未验证）。
+App 经 EventKit 读日历。开启[日历与提醒入库](connectors.md#calendar-sync)后，核心查询和菜单栏可以使用这些日程。主窗口的日程、待办和提问入口见[已选首页设计](../design/today.md)。
 
 <a id="commitments"></a>
 
 ## 6. 承诺与提醒
 
 1. 抽取（`item-extract`，见 [人物与条目](people-items.md)）从对话、邮件、录音里产出承诺、请求、截止时间等候选；候选也可由 Pi 的 `pv_commitment` 写入，存为 `memories`（`kind = commitment`，候选状态）。
-2. 候选出现在日回顾和 「今天」的「待你处理」，可以确认、修改或忽略。
+2. App 的日程接口可以读取候选，接受确认或忽略。「今天」首页的完整操作待接入。
 3. 确认后生成提案（`create_reminder` 或 `create_calendar_event`）；你逐条批准后，App 通过系统接口写入「提醒事项」或日历，回执写回提案。暂不做自动批准。
 4. 你的处理回传给下一次抽取：抽取的输入带上最近被你忽略的条目；只有明确的完成操作才算完成，「后来没再出现」不算（`core/crates/candid-store/src/item_extract.rs`）。
 
@@ -190,7 +182,7 @@ Pi 的接入、工具三档护栏、技能与钩子、自动触发的质量门�
 | `proposal`（`decision`：`approve`、`reject`、`executed`、`failed`；可带 `receipt`、`error`） | 推进提案：`pending → approved → executed \| failed`；失败可重试或拒绝；`approve` 只对 `pending`、`failed` 且属于可执行种类的提案有效；批准先记入核心再写系统，回执（`receipt.item_id`）或失败原因写回提案 |
 | `commitment`（`decision`：`confirm`、`ignore`；可带 `due`） | 决定候选；`confirm` 生成 `create_reminder` 提案 |
 
-可执行种类是 `AGENDA_EXECUTABLE_KINDS`（七种，同[工具三档](agents.md#pi-guardrails)的提案档）。「今天」里点「加到提醒」= 确认候选 + 生成提案 + 批准。
+可执行种类是 `AGENDA_EXECUTABLE_KINDS`（七种，同[工具三档](agents.md#pi-guardrails)的提案档）。把抽取出的承诺加到「提醒事项」，要先确认候选，再批准生成的提案。
 
 <a id="references-skill"></a>
 

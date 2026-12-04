@@ -46,5 +46,5 @@ This supersedes the transcription part of the 2026-11-12 line in ADR-024 ("trans
 - [Speech](../specs/speech.en.md)
 - [Architecture](../architecture.md)
 - [Data locations and migration](../data-migration.md)
-- [Bundled voice v1](../plans/bundled-voice-v1.md)
-- [Experience reset, section 4](../plans/experience-reset.md#voice)
+- [Bundled voice v1](../archive/bundled-voice-v1.md)
+- [Experience reset, section 4](../archive/experience-reset.md#voice)
