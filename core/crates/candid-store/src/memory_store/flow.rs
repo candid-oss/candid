@@ -269,20 +269,19 @@ impl TimelineStore {
         let mut context: Vec<BlockRevision> = Vec::new();
         if !events.is_empty() {
             let rows = self.db.query(
-                "SELECT DISTINCT b.block_id,b.current_rev,b.end_ms,be.event_id FROM block_evidence be
+                "SELECT DISTINCT b.block_id,b.current_rev,b.end_ms
+                 FROM json_each(?) wanted JOIN block_evidence be ON be.event_id=wanted.value
                  JOIN blocks b ON b.block_id=be.block_id AND b.current_rev=be.rev
                  JOIN block_revisions r ON r.block_id=b.block_id AND r.rev=b.current_rev AND r.invalidated=0
-                 WHERE r.reading_json IS NOT NULL ORDER BY b.end_ms DESC",
-                &[],
-                |r| (r.text(0), r.int(1), r.text(3)),
+                 WHERE r.reading_json IS NOT NULL ORDER BY b.end_ms DESC,b.block_id",
+                &[text(serde_json::to_string(&events)?)],
+                |r| (r.text(0), r.int(1)),
             )?;
-            for (id, revision, event) in rows {
+            for (id, revision) in rows {
                 if context.len() >= CONTEXT_BLOCKS {
                     break;
                 }
-                if events.contains(&event)
-                    && !in_batch.contains(&id)
-                    && !context.iter().any(|b| b.id == id)
+                if !in_batch.contains(&id)
                     && self.memory_block_input(&id, revision, &client)?.is_some()
                 {
                     context.push(BlockRevision { id, revision });

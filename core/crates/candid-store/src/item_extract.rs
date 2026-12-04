@@ -128,11 +128,20 @@ impl TimelineStore {
             |r| (r.text(0), r.int(1), r.int(2), r.text(3)),
         )?;
         let busy = self.excerpt_busy_conversations()?;
+        // A waiting job reads from the live conversation cursor when claimed. One outstanding job
+        // covers newly arrived messages too. Its completion exposes the next page if more than 40 are ready.
+        let pending = self.db.query(
+            "SELECT DISTINCT input_ref FROM jobs WHERE kind=? AND state IN ('queued','running')",
+            &[text(JOB_KIND)], |r| r.text(0),
+        )?.into_iter().collect::<HashSet<_>>();
         let mut queued = 0;
         // When the clock alone makes a conversation ready (or an item expire), so the worker sleeps until then.
         let mut next_due = self.items_next_expiry()?;
         let mut due_at = |t: i64| next_due = Some(next_due.map_or(t, |n: i64| n.min(t)));
         for (conversation, max_seq, last, kind) in rows {
+            if pending.contains(&conversation) {
+                continue;
+            }
             let cursor = self.extract_cursor(&conversation)?;
             let batch = json!([cursor, max_seq]);
             let queued_batch = self.automation_get(&format!("{QUEUED}{conversation}"))?;

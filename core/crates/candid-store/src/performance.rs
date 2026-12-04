@@ -2,6 +2,18 @@
 //! Revisions contain no user content; permission checks still run when work executes.
 use crate::{db::{int, text, Db, RowExt}, Result, TimelineStore};
 use serde_json::{json, Value};
+use std::collections::HashMap;
+
+struct QueuedJob {
+    id: String,
+    kind: String,
+    feature: Option<String>,
+    input_ms: i64,
+    order_group: Option<String>,
+    order_ms: i64,
+    ingest_seq: i64,
+    manual: i64,
+}
 
 pub(crate) fn install(db: &Db) -> Result<()> {
     db.script("CREATE INDEX events_source_key ON events(source_key);\n\
@@ -67,8 +79,9 @@ impl TimelineStore {
         Ok(json!({"jobs":jobs}))
     }
 
-    /// Due background jobs as `(job_id, kind, feature)` in the order the worker should try them: priority first,
-    /// then oldest first. Cheap, so the worker can hydrate jobs one by one and stop at the first runnable one.
+    /// Due jobs as `(job_id, kind, feature)`. Explicit requests lead, then the automatic day/kind order.
+    /// Ordered jobs inherit their group's best priority and remain chronological within the group.
+    /// First-run groups use a separate rank for each local day.
     ///
     /// The power gate applies here first, so held work is not prepared only to be refused every round: in the
     /// manual pace only manual jobs come back; while heavy work is held, kinds registered as heavy and jobs already
@@ -114,36 +127,62 @@ impl TimelineStore {
                        (SELECT COALESCE(end_ms,start_ms) FROM events WHERE source_key='media:'||j.input_ref
                         AND kind IN ('audio.recording','image.capture') ORDER BY ingest_seq LIMIT 1))
                   END,created_ms),
-                CASE WHEN e.event_id IS NOT NULL THEN COALESCE(e.app_name,'')||char(1)||COALESCE(e.title,'') END,
+                e.app_name,e.title,CASE WHEN j.kind='items.extract' THEN j.input_ref END,
                 -- Blocks queued in one scan are read in time order, not in the order of their random job ids.
                 CASE WHEN j.kind='context.read' THEN COALESCE((SELECT start_ms FROM blocks WHERE block_id=j.input_ref),j.created_ms)
-                     ELSE COALESCE(e.start_ms,e.ingested_ms,j.created_ms) END
+                     ELSE COALESCE(e.start_ms,e.ingested_ms,j.created_ms) END,
+                COALESCE(e.ingest_seq,0),j.manual
              FROM jobs j INDEXED BY jobs_pending
-             LEFT JOIN (SELECT event_id,start_ms,ingested_ms,app_name,title FROM events) e
+             LEFT JOIN (SELECT event_id,start_ms,ingested_ms,app_name,title,ingest_seq FROM events) e
                ON j.kind='screen.excerpt' AND e.event_id=j.input_ref
              WHERE state IN ('queued','running') AND ((state='queued' AND (next_run_ms IS NULL OR next_run_ms<=?) AND {organization_filter} {skip})
                OR (state='running' AND lease_until_ms<=?)) AND {kinds}");
-        let rows = self.db.query(&sql, &[int(now), int(now)], |r| (r.text(0), r.text(1), r.opt_text(2), r.int(3), r.opt_text(4), r.int(5)))?;
+        let mut rows = self.db.query(&sql, &[int(now), int(now)], |r| QueuedJob {
+            id: r.text(0),
+            kind: r.text(1),
+            feature: r.opt_text(2),
+            input_ms: r.int(3),
+            order_group: r.opt_text(6).map(|id| format!("items\u{1}{id}")).or_else(|| {
+                (r.int(8) != 0).then(|| crate::screen_excerpt::excerpt_order_group(&r.text(4), &r.text(5)))
+            }),
+            order_ms: r.int(7),
+            ingest_seq: r.int(8),
+            manual: r.int(9),
+        })?;
         let today = self.clock.zone.local(now).date();
         let from = self.clock.zone.day_start(today);
         let to = self.next_local_midnight();
         let today_input = |at| (from..to).contains(&at);
-        // A window with work today can go first, but its earlier frames must be appended before today's frames.
-        let today_windows: std::collections::HashSet<_> = rows.iter()
-            .filter(|row| today_input(row.3)).filter_map(|row| row.4.clone()).collect();
-        let mut rows = rows;
         // During the first processing run the newest day goes through end to end before older days start
-        // (docs/specs/fresh-start.md#first-run); outside it every row has the same first key.
+        // (docs/specs/fresh-start.md#first-run). Within each day, append a window's frames in order.
         let newest_first = self.fresh_start_running()?;
-        rows.sort_by(|a, b| {
-            let rank = |row: &(String, String, Option<String>, i64, Option<String>, i64)| (
-                if newest_first && crate::fresh_start::run::RUN_KINDS.contains(&row.1.as_str()) { -self.clock.zone.day_start(self.clock.zone.local(row.3).date()) } else { 0 },
-                !(today_input(row.3) || row.4.as_ref().is_some_and(|window| today_windows.contains(window))),
-                crate::job_priority::job_priority(&row.1), row.5,
-            );
-            rank(a).cmp(&rank(b)).then_with(|| a.0.cmp(&b.0))
+        let rank = |row: &QueuedJob| (
+            !crate::job_priority::requested_priority(&row.kind, row.manual, newest_first),
+            if newest_first && crate::fresh_start::run::RUN_KINDS.contains(&row.kind.as_str()) {
+                -self.clock.zone.day_start(self.clock.zone.local(row.input_ms).date())
+            } else { 0 },
+            !today_input(row.input_ms),
+            crate::job_priority::job_priority(&row.kind),
+        );
+        let mut groups = HashMap::new();
+        for row in &rows {
+            if let Some(group) = &row.order_group {
+                let priority = rank(row);
+                let days = groups.entry(group.clone()).or_insert_with(HashMap::new);
+                let best = days.entry(priority.1).or_insert(priority);
+                *best = (*best).min(priority);
+            }
+        }
+        rows.sort_by_cached_key(|row| {
+            let own = rank(row);
+            let priority = row.order_group.as_ref()
+                .and_then(|group| groups.get(group))
+                .and_then(|days| days.get(&own.1))
+                .copied()
+                .unwrap_or(own);
+            (priority, row.order_ms, row.ingest_seq, row.id.clone())
         });
-        Ok(rows.into_iter().map(|(id, kind, feature, _, _, _)| (id, kind, feature)).collect())
+        Ok(rows.into_iter().map(|row| (row.id, row.kind, row.feature)).collect())
     }
 
     /// Abandons queued jobs only for kinds with an explicit useful-age policy.

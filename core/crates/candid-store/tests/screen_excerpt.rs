@@ -302,3 +302,37 @@ fn a_scrolling_window_is_read_at_most_once_in_three_minutes() {
     shot_in(&fx, "合成助手", "back", at + 600_000 + 400_000, &page(0, 30));
     assert_eq!(fx.store.excerpt_scan().unwrap()["queued"], 0);
 }
+
+#[test]
+fn returning_to_a_window_does_not_start_reading_it_again() {
+    let fx = Fx::make("excerpt-revisited");
+    let store = &fx.store;
+    enable(store);
+    store.excerpt_scan().unwrap();
+    let start = store.clock.now_ms();
+    let record = |source: &str, i: usize, title: &str, url: &str, body: &str| {
+        let key = format!("synthetic-{i}");
+        let at = start + i as i64 * 30_000;
+        let mut frame = IngestEvent::new(&key, "screen.shot", Some(at));
+        frame.app_name = Some("SYNTHETIC Assistant".into());
+        frame.title = Some(title.into());
+        frame.url = Some(url.into());
+        frame.payload = json!({"legacy":{"activity_id":format!("synthetic-switch-{i}")}});
+        let mut ocr = IngestEvent::new(&format!("{key}-ocr"), "image.text", Some(at));
+        ocr.parent_key = Some(key);
+        ocr.payload = json!({"method":"ocr","image_event_id":"pending"});
+        ocr.text = vec![IngestText::new("ocr", body)];
+        store.ingest(&IngestBatch::events(source, vec![frame, ocr])).unwrap();
+    };
+    let body = "合成窗口第一行文字\n合成窗口第二行文字";
+    for i in 0..128 {
+        record(&fx.source, i, "合成窗口", "https://example.invalid/one", body);
+    }
+    record(&fx.source, 128, "合成窗口", "https://example.invalid/two", body);
+    record(&fx.source, 129, "合成窗口", "https://example.invalid/one", "一段新的合成回复\n更多新的合成内容");
+    let other = store.register_source("mac.desktop", "SYNTHETIC second device", &SourcePolicy::new(true, true)).unwrap();
+    record(&other, 130, "合成窗口", "https://example.invalid/one", body);
+    assert_eq!(store.excerpt_scan().unwrap()["queued"], 4, "128 visits to the same unchanged document cost one job");
+    assert_eq!(fx.scalar("SELECT COUNT(*) FROM events WHERE kind='screen.shot'"), 131);
+    assert_eq!(store.excerpt_scan().unwrap()["queued"], 0);
+}

@@ -252,12 +252,14 @@ pub(crate) struct QueueOutcome {
 /// Prepares due jobs in priority order and runs the first runnable one. The caller holds the background lane.
 pub(crate) fn run_queue(store: &SharedStore, on_start: &dyn Fn()) -> QueueOutcome {
     let mut outcome = QueueOutcome::default();
-    // Reserve before claiming so a concurrent Pi attempt and the work queue cannot take the same slot.
-    let Some(remote_slot) = RemoteSlot::acquire() else { return outcome; };
     let request = {
         let s = lock(store);
         // Kinds that hit their daily limit this round; their remaining jobs are skipped without preparing.
         let mut blocked: std::collections::HashSet<String> = Default::default();
+        // A fixed job kind selects one model route under this store lock. Once that route needs an
+        // unavailable remote slot, avoid preparing the rest of that kind while looking for local work.
+        let mut remote_blocked = std::collections::HashSet::new();
+        let mut held_groups = std::collections::HashSet::new();
         let queue = match s.pending_job_queue() {
             Ok(v) => v,
             Err(_) => return outcome,
@@ -267,6 +269,9 @@ pub(crate) fn run_queue(store: &SharedStore, on_start: &dyn Fn()) -> QueueOutcom
             let kind = kind.as_str();
             if blocked.contains(kind) {
                 let _ = s.workflow_wait(&id, "waiting_feature_budget");
+                continue;
+            }
+            if remote_blocked.contains(kind) {
                 continue;
             }
             let Ok(j) = s.job_command(&json!({"action":"get","id":id})) else { continue };
@@ -280,17 +285,21 @@ pub(crate) fn run_queue(store: &SharedStore, on_start: &dyn Fn()) -> QueueOutcom
             if j["state"] != "queued" {
                 continue;
             }
+            let group = order_key(&s, j);
+            if group.as_ref().is_some_and(|key| {
+                held_groups.contains(key) || ORDERED_IN_FLIGHT.get_or_init(Default::default).lock().unwrap().contains(key)
+            }) {
+                continue;
+            }
+            // "About Me" shares an execution slot, but a block waiting for its own source's
+            // consent does not prevent another authorized block from being processed.
+            let ordered = group.as_ref().filter(|_| kind != "memory.organize");
             // Check route/permissions before claiming. Waiting remains explicitly queued with a reason.
             match s.workflow_prepare(j).and_then(|r| {
                 s.workflow_spending_check(&r)?;
                 Ok(r)
             }) {
                 Ok(r) => {
-                    // Results that append in order (a chat window's frames, a conversation's items) wait while a job
-                    // for the same window or conversation is still running elsewhere.
-                    if order_key(&s, j, &r).is_some_and(|k| ORDERED_IN_FLIGHT.get_or_init(Default::default).lock().unwrap().contains(&k)) {
-                        continue;
-                    }
                     if let Some(reference) = r["provider"]["secret_ref"].as_str() {
                         if !SECRETS
                             .get_or_init(Default::default)
@@ -302,6 +311,7 @@ pub(crate) fn run_queue(store: &SharedStore, on_start: &dyn Fn()) -> QueueOutcom
                                 j["id"].as_str().unwrap_or(""),
                                 "waiting_authorization",
                             );
+                            held_groups.extend(ordered.cloned());
                             continue;
                         }
                     }
@@ -309,23 +319,32 @@ pub(crate) fn run_queue(store: &SharedStore, on_start: &dyn Fn()) -> QueueOutcom
                     if let Some(until) = retry["until_ms"].as_i64().filter(|until| *until > s.clock.now_ms()) {
                         let _ = s.workflow_wait(&id, retry["reason"].as_str().unwrap_or("waiting_model_offline"));
                         outcome.next_retry_ms = Some(outcome.next_retry_ms.map_or(until, |other| other.min(until)));
+                        held_groups.extend(ordered.cloned());
                         continue;
                     }
-                    let claimed=match s.job_command(&json!({"action":"claim","id":j["id"],"kind":kind,"owner":"fixed-workflow/1","lease_ms":180000})){Ok(v)if !v.is_null()=>v,_=>continue};
-                    let mut r = if claimed["id"] == j["id"] {
-                        r
+                    // Reserve only for remote work, and before claiming to respect the limit shared with Pi.
+                    let permit = if runs_remote(&r) {
+                        let Some(permit) = RemoteSlot::acquire() else {
+                            remote_blocked.insert(kind.to_string());
+                            held_groups.extend(ordered.cloned());
+                            continue;
+                        };
+                        Some(permit)
                     } else {
-                        match s.workflow_prepare(&claimed) {
-                            Ok(r) => r,
-                            Err(_) => continue,
-                        }
+                        None
                     };
+                    let Ok(claimed) = s.job_command(&json!({"action":"claim","id":j["id"],"kind":kind,"owner":"fixed-workflow/1","lease_ms":180000})) else {
+                        held_groups.extend(ordered.cloned());
+                        continue;
+                    };
+                    if claimed.is_null() { continue; }
+                    let mut r = r;
                     if retry.is_object() {
                         let _ = s.workflow_probe_route(&r["provider"], claimed["lease_until_ms"].as_i64().unwrap(), retry);
                         r["retry_probe"] = json!(true);
                     }
                     r["job"] = claimed;
-                    prepared = Some(r);
+                    prepared = Some((r, group, permit));
                     break;
                 }
                 Err(e) => {
@@ -344,11 +363,13 @@ pub(crate) fn run_queue(store: &SharedStore, on_start: &dyn Fn()) -> QueueOutcom
                             j["id"].as_str().unwrap_or(""),
                             reason.split('：').next_back().unwrap_or(&reason),
                         );
+                        held_groups.extend(ordered.cloned());
                     } else if matches!(e, candid_store::TimelineError::Database(_) | candid_store::TimelineError::Io(_)) {
                         log_waiting(kind, "waiting_store");
                         let _ = s.workflow_wait(&id, "waiting_store");
                         let deadline = s.clock.now_ms() + candid_store::background::RETRY_FAILED_MS;
                         outcome.next_retry_ms = Some(outcome.next_retry_ms.map_or(deadline, |other| other.min(deadline)));
+                        held_groups.extend(ordered.cloned());
                     } else {
                         eprintln!("任务：{kind} 作废 {}", code_only(&reason));
                         let _ = s.workflow_invalidate(&id, &reason);
@@ -358,12 +379,11 @@ pub(crate) fn run_queue(store: &SharedStore, on_start: &dyn Fn()) -> QueueOutcom
         }
         prepared
     };
-    let Some(r) = request else { return outcome };
+    let Some((r, group, permit)) = request else { return outcome };
     outcome.ran = true;
-    if runs_remote(&r) {
-        spawn_remote(store, r, on_start, remote_slot);
+    if let Some(permit) = permit {
+        spawn_remote(store, r, group, on_start, permit);
     } else {
-        drop(remote_slot);
         run_job(store, r, on_start, || {});
     }
     outcome
@@ -436,12 +456,9 @@ static ORDERED_IN_FLIGHT: OnceLock<Mutex<std::collections::HashSet<String>>> = O
 
 /// What a job's result is appended to in order: the window of a screenshot excerpt (app and title of its first
 /// frame), the conversation of an item extraction. Two jobs with the same key never run at the same time.
-fn order_key(s: &candid_store::TimelineStore, job: &Value, r: &Value) -> Option<String> {
+fn order_key(s: &candid_store::TimelineStore, job: &Value) -> Option<String> {
     match job["kind"].as_str()? {
-        "screen.excerpt" => {
-            let frame = r["frames"][0].as_str().or_else(|| job["input_ref"].as_str())?;
-            Some(format!("excerpt\u{1}{}", s.excerpt_window(frame).ok().flatten()?))
-        }
+        "screen.excerpt" => s.excerpt_window(job["input_ref"].as_str()?).ok().flatten(),
         "items.extract" => Some(format!("items\u{1}{}", job["input_ref"].as_str()?)),
         // One understanding batch at a time: every batch rewrites the same four entries.
         "memory.organize" => Some("memory\u{1}".into()),
@@ -449,7 +466,7 @@ fn order_key(s: &candid_store::TimelineStore, job: &Value, r: &Value) -> Option<
     }
 }
 
-fn spawn_remote(store: &SharedStore, r: Value, on_start: &dyn Fn(), permit: RemoteSlot) {
+fn spawn_remote(store: &SharedStore, r: Value, key: Option<String>, on_start: &dyn Fn(), permit: RemoteSlot) {
     struct Slot { order_key: Option<String>, _permit: RemoteSlot }
     impl Drop for Slot {
         fn drop(&mut self) {
@@ -459,7 +476,6 @@ fn spawn_remote(store: &SharedStore, r: Value, on_start: &dyn Fn(), permit: Remo
         }
     }
     on_start();
-    let key = order_key(&lock(store), &r["job"], &r);
     if let Some(k) = &key {
         ORDERED_IN_FLIGHT.get_or_init(Default::default).lock().unwrap().insert(k.clone());
     }
@@ -735,6 +751,23 @@ mod tests {
     }
 
     #[test]
+    fn full_remote_slots_do_not_block_a_local_job() {
+        let permits: Vec<_> = (0..remote_parallel()).map(|_| RemoteSlot::acquire().unwrap()).collect();
+        assert!(RemoteSlot::acquire().is_none());
+        let shared = store();
+        let job = {
+            let s = lock(&shared);
+            s.power_declare(Some(true)).unwrap();
+            s.job_command(&json!({"action":"enqueue","kind":"store.retention",
+                "input_ref":"synthetic","config_version":"synthetic/1"})).unwrap()
+        };
+        let _lane = Execution::acquire(&shared, Lane::Background).unwrap();
+        assert!(run_queue(&shared, &|| {}).ran);
+        assert_eq!(lock(&shared).job_command(&json!({"action":"get","id":job["id"]})).unwrap()["state"], "done");
+        assert_eq!(remote_in_flight(), permits.len());
+    }
+
+    #[test]
     fn one_window_or_conversation_at_a_time() {
         let s = store();
         let st = lock(&s);
@@ -747,12 +780,12 @@ mod tests {
             st.raw_db().first("SELECT event_id FROM events WHERE source_key=?", &[candid_store::testing::rusqlite::types::Value::Text(key.into())], |r| r.get::<_, String>(0).unwrap()).unwrap().unwrap()
         };
         let (a1, a2, b) = (shot("a1", "张三"), shot("a2", "张三"), shot("b", "李四"));
-        let excerpt = |f: &str| order_key(&st, &json!({"kind": "screen.excerpt", "input_ref": f}), &json!({"frames": [f]}));
+        let excerpt = |f: &str| order_key(&st, &json!({"kind": "screen.excerpt", "input_ref": f}));
         assert_eq!(excerpt(&a1), excerpt(&a2));
         assert_ne!(excerpt(&a1), excerpt(&b));
-        let items = |c: &str| order_key(&st, &json!({"kind": "items.extract", "input_ref": c}), &json!({}));
+        let items = |c: &str| order_key(&st, &json!({"kind": "items.extract", "input_ref": c}));
         assert_ne!(items("conv-1"), items("conv-2"));
-        assert_eq!(order_key(&st, &json!({"kind": "screen.summarize", "input_ref": "x"}), &json!({})), None);
+        assert_eq!(order_key(&st, &json!({"kind": "screen.summarize", "input_ref": "x"})), None);
     }
 
     #[test]
