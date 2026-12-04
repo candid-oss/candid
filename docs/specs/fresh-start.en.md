@@ -8,9 +8,11 @@
 
 ## 1. From an empty library to About Me
 
-On a new Mac, choose what to record and grant the permissions you need. Set up models or choose to record only. Under History Sources, you can opt in to detected AI sessions, mail, project folders, and calendar data. Then click Start Recording. These choices import earlier material from your own sources. Each source follows its own authorization and import rules. [Connectors](connectors.en.md#connector-table)
+On a new Mac, use one app list to choose activity only, allow text and screenshots, or exclude an app. The guide explains what current permissions let Candid capture. Start recording locally or open the optional model setup. Once the first activity is saved, the guide shows the app, time and type of record. While waiting, open the optional synthetic example to inspect a cited source, then close it to return to your own records.
 
-With models ready, onboarding starts the first processing run and opens About Me when that start succeeds. The run processes the last three days by default and gives the newest day priority. About Me shows progress and displays insights with evidence as they are published. The sources' import windows and the first processing window are independent. With Record Only selected, recording and review are available and organizing stays paused.
+Once recording starts, you can preview and confirm detected AI sessions, mail, project folders and calendar data. Each source defines its own import window. [Connectors](connectors.en.md#connector-table)
+
+With models configured and organizing selected, the guide can start the first processing run. About Me shows progress and publishes insights with evidence. The run processes the last three days by default, newest first. Choosing to record locally pauses automatic organizing for a new library. Reopening the guide for an existing library preserves its current organization setting.
 
 "Start from the last few days" is a maintenance action for an existing Candid library. It keeps the old library as an archive and creates a smaller one. A new user can import old conversations, projects, and mail without using this action. [Archive and undo](#archive)
 

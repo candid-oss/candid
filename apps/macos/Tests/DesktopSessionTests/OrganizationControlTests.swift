@@ -22,11 +22,9 @@ import Testing
         #expect(try await readCore())
 
         let guide = OnboardingModel()
-        guide.advance(modelsReady: false)
-        guide.advance(modelsReady: false)
-        #expect(guide.step == .history && guide.recordsOnly)
-        #expect(try await readCore())   // The choice is made before the user presses Start Recording.
-        #expect(await guide.prepareRecording(organization: organization))
+        #expect(guide.step == .capture)
+        #expect(try await readCore())   // Merely opening the guide leaves organization unchanged.
+        #expect(await guide.prepareRecording(recordsOnly: true, existingLibrary: false, organization: organization))
         #expect(organization.enabled == false)
         #expect(try await !readCore())
 
@@ -35,9 +33,8 @@ import Testing
         #expect(reopenedSettings.enabled == false)
 
         // Reopening the guide with a configured model preserves a previously paused library.
-        guide.step = .ai
-        guide.advance(modelsReady: true)
-        #expect(await guide.prepareRecording(organization: reopenedSettings))
+        let returningGuide = OnboardingModel(firstRun: false)
+        #expect(await returningGuide.prepareRecording(recordsOnly: false, existingLibrary: true, organization: reopenedSettings))
         #expect(try await !readCore())
         #expect(await reopenedSettings.setEnabled(true))
         #expect(try await readCore())

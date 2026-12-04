@@ -21,8 +21,8 @@ enum CapturePreset: String, CaseIterable, Identifiable {
     }
     var detail: String {
         switch self {
-        case .light: L("只记录用过哪些应用和窗口标题。不截图、不读正文。")
-        case .standard: L("再读取你允许的应用里的文字，并自动截图。")
+        case .light: L("记录使用过的应用和时段。")
+        case .standard: L("按你的授权和应用选择读取文字、记录窗口和截图。")
         case .full: L("在标准之外，通话时提醒录音。")
         }
     }
@@ -111,17 +111,18 @@ enum SystemPermission: String, CaseIterable, Identifiable {
     }
 }
 
-/// State of the first-run guide: the chosen level, live permission states, local model servers and agent hookup.
+/// Draft capture choices and live permission states for the guide.
 @MainActor @Observable final class OnboardingModel {
     static let doneKey = "candid.onboarding.v1.done"
 
-    enum Step: Int, CaseIterable {
-        case capture, ai, history
+    enum Step {
+        case capture, ai, recording, history
 
         static func qa(_ value: String) -> Self? {
             switch value {
             case "capture", "0": .capture
             case "ai", "1": .ai
+            case "recording": .recording
             case "history", "2", "projects": .history
             default: nil
             }
@@ -130,33 +131,23 @@ enum SystemPermission: String, CaseIterable, Identifiable {
 
     var step: Step = .capture
     var preset: CapturePreset
-    var useAIHistory = true
-    var opensProjectFoldersInQA = false
-    var excludedApps: Set<String> = []
-    var allowedApps: Set<String>?
-    var started = false
-    private(set) var recordsOnly = false
-
-    init(preset: CapturePreset = .standard) { self.preset = preset }
-    private(set) var states: [SystemPermission: SystemPermission.State] = [:]
-    /// What applying the level could not switch on (missing permission or apps), shown on the last step.
+    let firstRun: Bool
+    private let initialPreset: CapturePreset
+    var historySelection: Set<String>?
+    private(set) var appEdits: [String: OnboardingAppScope] = [:]
     private(set) var skipped: [String] = []
+    private(set) var states: [SystemPermission: SystemPermission.State] = [:]
     private(set) var servers: [LocalServer] = LocalServer.known
-    private(set) var detecting = false
 
-    func advance(modelsReady: Bool) {
-        switch step {
-        case .capture: step = .ai
-        case .ai:
-            recordsOnly = !modelsReady
-            step = .history
-        case .history: break
-        }
+    init(preset: CapturePreset = .standard, firstRun: Bool = true) {
+        self.preset = preset
+        self.initialPreset = preset
+        self.firstRun = firstRun
     }
 
-    /// Commit the choice when recording starts. A configured setup keeps its current core setting.
-    func prepareRecording(organization: OrganizationControl) async -> Bool {
-        guard recordsOnly else { return true }
+    /// Only a first run can pause automatic organization as part of starting in recording-only mode.
+    func prepareRecording(recordsOnly: Bool, existingLibrary: Bool, organization: OrganizationControl) async -> Bool {
+        guard firstRun, recordsOnly, !existingLibrary else { return true }
         return await organization.setEnabled(false)
     }
 
@@ -164,44 +155,138 @@ enum SystemPermission: String, CaseIterable, Identifiable {
         for permission in preset.permissions { states[permission] = permission.state }
     }
 
+    func previewGrantedPermissions() {
+        for permission in preset.permissions { states[permission] = .granted }
+    }
+
     func state(_ permission: SystemPermission) -> SystemPermission.State { states[permission] ?? .notDetermined }
 
-    // MARK: Applying the level
+    func baseline(session: DesktopSession) -> OnboardingCaptureScope {
+        OnboardingCaptureScope(excluded: session.excludedBundleIDs, text: session.textAllowedBundleIDs,
+                               screenshots: session.allowedBundleIDs)
+    }
 
-    /// Writes the chosen level into the existing capture settings. Items whose permission is still missing stay off
-    /// and are listed in `skipped`; the settings page can switch them on later.
-    func apply(session: DesktopSession, media: MediaWorkspaceStore?) async {
+    func captureScope(session: DesktopSession) -> OnboardingCaptureScope {
+        baseline(session: session).applying(activeEdits)
+    }
+
+    func select(_ choice: OnboardingAppScope, for bundle: String, session: DesktopSession) {
+        let original = baseline(session: session)
+        let previous = original.selection(for: bundle, includesContent: preset.needsApps)
+        let addsContent = choice == .content && !(original.text.contains(bundle) && original.screenshots.contains(bundle))
+        appEdits[bundle] = previous == choice && !addsContent ? nil : choice
+    }
+
+    private var activeEdits: [String: OnboardingAppScope] {
+        preset.needsApps ? appEdits : appEdits.filter { $0.value != .content }
+    }
+
+    private func canEnableDefaults(session: DesktopSession) -> Bool {
+        let existing = baseline(session: session)
+        return firstRun && existing.text.isEmpty && existing.screenshots.isEmpty && existing.excluded.isEmpty
+    }
+
+    /// Settings applies an explicitly chosen preset. The guide applies only its reviewed changes
+    /// and may enable initially disabled features only for a fresh setup.
+    func apply(session: DesktopSession, media: MediaWorkspaceStore?, fromGuide: Bool = false) async {
         skipped = []
         guard !session.isDemo, session.isReady else { return }
         refreshPermissions()
-        for bundle in excludedApps { session.setExcludedApp(bundle, true) }
-        if preset.needsApps, let allowedApps {
-            let selected = allowedApps.subtracting(excludedApps)
-            let visible = Set(session.applications.filter { $0.pid > 0 && $0.bundleID != Bundle.main.bundleIdentifier }.prefix(18).map(\.bundleID))
-            let previous = session.allowedBundleIDs.union(session.textAllowedBundleIDs)
-            session.setContentAllowedForApps(previous.intersection(visible).subtracting(selected), allowed: false)
-            session.setContentAllowedForApps(selected.subtracting(previous), allowed: true)
+        let defaults = !fromGuide || canEnableDefaults(session: session)
+        if fromGuide {
+            await applyAppEdits(session: session)
+        } else {
+            session.updateContentOption(\.windowTitleEnabled, value: true)
         }
-        await session.waitForCapturePreferences()
+
         let ax = state(.accessibility) == .granted
         let screen = state(.screen) == .granted
-        let text = ax && preset.needsApps && !session.textAllowedBundleIDs.isEmpty
-        let screenshots = ax && screen && preset.needsApps && !session.allowedBundleIDs.isEmpty
-        session.updateContentOption(\.windowTitleEnabled, value: true)
+        let scope = baseline(session: session)
+        let textApps = fromGuide ? scope.textCandidates : scope.text
+        let screenshotApps = fromGuide ? scope.screenshotCandidates : scope.screenshots
+        let text = preset.needsApps && ((fromGuide && session.textEnabled) || (defaults && ax && !textApps.isEmpty))
+        let screenshots = preset.needsApps && ((fromGuide && session.screenshotsEnabled)
+            || (defaults && ax && screen && !screenshotApps.isEmpty))
         if session.textEnabled != text { session.setTextEnabled(text) }
         if session.screenshotsEnabled != screenshots { session.setScreenshotsEnabled(screenshots) }
         await session.waitForCapturePreferences()
-        if screenshots, session.screenshotsEnabled, !session.automaticCaptureAvailable {
+        if defaults, ax, screen, !screenshotApps.isEmpty, session.screenshotsEnabled, !session.automaticCaptureAvailable {
             session.setAutomaticCaptureEnabled(true)
             await session.waitForCapturePreferences()
         }
+        if defaults || preset != initialPreset {
+            media?.callRecordingReminders = preset == .full && state(.microphone) == .granted
+        }
         if !ax { skipped.append(L("窗口标题需要辅助功能授权")) }
         if preset.needsApps, !screen { skipped.append(L("截图需要屏幕录制授权")) }
-        if preset.needsApps, session.textAllowedBundleIDs.isEmpty, session.allowedBundleIDs.isEmpty {
+        if preset.needsApps, textApps.isEmpty, screenshotApps.isEmpty {
             skipped.append(L("还没有选择应用，文字和截图暂不开启"))
         }
         if preset == .full, state(.microphone) != .granted { skipped.append(L("录音需要麦克风授权")) }
-        if let media { media.callRecordingReminders = preset == .full && state(.microphone) == .granted }
+    }
+
+    private func applyAppEdits(session: DesktopSession) async {
+        guard !activeEdits.isEmpty else { return }
+        let old = baseline(session: session)
+        let new = old.applying(activeEdits)
+        // Remove stale content before un-excluding an app. A previously excluded app cannot silently regain it.
+        let reduced = old.text.subtracting(new.text).union(old.screenshots.subtracting(new.screenshots))
+        let enabled = Set(activeEdits.filter { $0.value == .content }.keys)
+        for bundle in new.excluded.subtracting(old.excluded) { session.setExcludedApp(bundle, true) }
+        setContent(reduced, allowed: false, session: session)
+        for bundle in old.excluded.subtracting(new.excluded) { session.setExcludedApp(bundle, false) }
+        setContent(enabled, allowed: true, session: session)
+        await session.waitForCapturePreferences()
+    }
+
+    private func setContent(_ bundles: Set<String>, allowed: Bool, session: DesktopSession) {
+        let ids = Array(bundles)
+        for start in stride(from: 0, to: ids.count, by: 256) {
+            session.setContentAllowedForApps(Set(ids[start..<min(start + 256, ids.count)]), allowed: allowed)
+        }
+    }
+
+    func captureSummary(session: DesktopSession) -> String {
+        let scope = captureScope(session: session)
+        var details = [L("可记应用使用时段")]
+        if !scope.excluded.isEmpty { details.append(L("排除 %@ 个应用", scope.excluded.count)) }
+        if preset.needsApps {
+            details += contentSummary(scope, session: session)
+        } else if session.contentOptions.windowTitleEnabled, !scope.screenshotCandidates.isEmpty,
+                  state(.accessibility) == .granted {
+            details.append(L("已允许应用的窗口标题"))
+        }
+        if preset == .full {
+            details.append(state(.microphone) == .granted ? L("通话时提醒录音") : L("通话录音需要麦克风授权"))
+        }
+        return details.joined(separator: L("；"))
+    }
+
+    private func contentSummary(_ scope: OnboardingCaptureScope, session: DesktopSession) -> [String] {
+        let options = session.contentOptions
+        let readable = options.readableTextEnabled || options.selectedTextEnabled
+            ? scope.textCandidates : scope.textCandidates.intersection(options.inputValueBundleIDs ?? [])
+        let textCount = readable.count
+        let imageCount = scope.screenshotCandidates.count
+        guard !scope.textCandidates.isEmpty || imageCount > 0 else { return [L("选应用后可添加文字与截图")] }
+        guard state(.accessibility) == .granted else {
+            return [L("所选应用的文字和截图还需辅助功能授权")]
+        }
+        let defaults = canEnableDefaults(session: session)
+        var details: [String] = []
+        if textCount > 0, defaults || session.textEnabled {
+            details.append(L("可读 %@ 个应用的文字", textCount))
+        }
+        if imageCount > 0 {
+            if state(.screen) != .granted { details.append(L("截图还需屏幕录制授权")) }
+            else if defaults || (session.screenshotsEnabled && session.automaticCaptureAvailable) {
+                details.append(L("可自动截图的应用 %@ 个", imageCount))
+            } else if session.screenshotsEnabled {
+                details.append(L("可手动截图的应用 %@ 个", imageCount))
+            }
+        }
+        if details.isEmpty { details.append(L("可在记录设置中启用文字或截图")) }
+        return details
     }
 
     // MARK: Local model servers
@@ -220,8 +305,6 @@ enum SystemPermission: String, CaseIterable, Identifiable {
 
     /// Asks the default local ports for their model lists; nothing is saved.
     func detectServers() async {
-        detecting = true
-        defer { detecting = false }
         var result: [LocalServer] = []
         for var server in LocalServer.known {
             let (found, count) = await Self.probe(server.url + server.path)
