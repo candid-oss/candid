@@ -279,6 +279,33 @@ fn user_edited_fields_are_never_overwritten() {
     assert_eq!((item["title"].as_str(), item["when_text"].as_str()), (Some("报价会（我改的）"), Some("周六下午三点整")));
     let r = apply(&fx, &c, &[(1, "周六下午三点见面聊报价吗？")], json!([{"op": "update", "item_id": id, "title": "又想改", "basis": [1]}]));
     assert_eq!(r["applied"]["unchanged"], 1, "{r}");
+
+    let r = apply(&fx, &c, &[(1, "周六下午三点见面聊报价吗？")], json!([
+        {"op": "update", "item_id": id, "all_day": true, "basis": [1]}
+    ]));
+    assert_eq!(r["applied"]["updated"], 1, "{r}");
+    agenda(&fx, json!({"action":"item","item_id":id,"decision":"edit","all_day":false}));
+    let r = apply(&fx, &c, &[(1, "周六下午三点见面聊报价吗？")], json!([
+        {"op":"update","item_id":id,"start":"2027-01-17","basis":[1]}
+    ]));
+    assert_eq!(r["applied"]["updated"], 1, "{r}");
+    let item = &items(&fx)[0];
+    assert_eq!(item["all_day"], false, "a date-only update cannot overwrite the user's all-day choice");
+    assert_eq!(item["start"], "2027-01-17T00:00:00.000+08:00");
+}
+
+#[test]
+fn different_obligations_at_the_same_time_stay_separate() {
+    let fx = Fx::make("items-distinct");
+    let c = seed(&fx);
+    let r = apply(&fx, &c, &[(1, "周六下午三点见面聊报价吗？")], json!([
+        {"op":"create","kind":"commitment","owner":"self","title":"提交报价","start":"2027-01-16T15:00:00+08:00","basis":[1]},
+        {"op":"create","kind":"commitment","owner":"other","title":"提交报价","start":"2027-01-16T15:00:00+08:00","basis":[1]},
+        {"op":"create","kind":"commitment","owner":"other","title":"归档合同","start":"2027-01-16T15:00:00+08:00","basis":[1]},
+        {"op":"create","kind":"event","owner":"self","title":"参加讨论","start":"2027-01-16T15:00:00+08:00","basis":[1]}
+    ]));
+    assert_eq!(r["applied"]["created"], 4, "{r}");
+    assert_eq!(items(&fx).len(), 4);
 }
 
 #[test]
@@ -390,6 +417,10 @@ fn extraction_is_queued_when_a_chat_goes_quiet_and_not_before() {
     now.fetch_add(11 * 60_000, Ordering::SeqCst);
     assert_eq!(fx.store.items_scan().unwrap()["queued"], 0);
     fx.store.job_command(&json!({"action": "cancel", "id": fx.texts("SELECT job_id FROM jobs WHERE kind='screen.excerpt'")[0]})).unwrap();
+    assert_eq!(fx.store.items_scan().unwrap()["queued"], 0, "the queued job will take both messages");
+    assert_eq!(jobs(&fx), 1);
+    // A terminal first job still leaves a later batch eligible if new messages have arrived.
+    fx.store.job_command(&json!({"action":"cancel","id":fx.texts("SELECT job_id FROM jobs WHERE kind='items.extract'")[0]})).unwrap();
     assert_eq!(fx.store.items_scan().unwrap()["queued"], 1);
     assert_eq!(jobs(&fx), 2);
 }

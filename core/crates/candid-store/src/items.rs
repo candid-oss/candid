@@ -309,7 +309,7 @@ impl TimelineStore {
     }
 
     /// An existing item the new one is the same as: `Some((item_id, ignored))`. Active items win over ignored ones.
-    fn find_same(&self, a: &Apply, title: &str, start: Option<i64>) -> Result<Option<(String, bool)>> {
+    fn find_same(&self, a: &Apply, kind: &str, owner: &str, title: &str, start: Option<i64>) -> Result<Option<(String, bool)>> {
         let now = self.clock.now_ms();
         let (clause, mut params) = match a.counterpart {
             Some(c) => {
@@ -318,9 +318,9 @@ impl TimelineStore {
             }
             None => ("counterpart IS NULL".to_string(), vec![]),
         };
-        params.push(int(now));
+        params.extend([text(kind), text(owner), int(now)]);
         let rows = self.db.query(
-            &format!("SELECT item_id,title,start_ms,review FROM items WHERE {clause} AND NOT (review='rejected' AND updated_ms<?-{}) ORDER BY updated_ms DESC LIMIT 300", IGNORED_DAYS * DAY),
+            &format!("SELECT item_id,title,start_ms,review FROM items WHERE {clause} AND kind=? AND owner=? AND NOT (review='rejected' AND updated_ms<?-{}) ORDER BY updated_ms DESC LIMIT 300", IGNORED_DAYS * DAY),
             &params,
             |r| (r.text(0), r.text(1), r.opt_int(2), r.text(3)),
         )?;
@@ -328,7 +328,7 @@ impl TimelineStore {
         for (id, other, other_start, review) in rows {
             let similar = trigram_similarity(title, &other) >= SAME_TITLE;
             let same = match (a.counterpart.is_some(), start, other_start) {
-                (true, Some(s), Some(t)) => (s - t).abs() <= MERGE_WINDOW_MS,
+                (true, Some(s), Some(t)) => s.abs_diff(t) <= MERGE_WINDOW_MS as u64 && (kind == "event" || similar),
                 (false, Some(s), Some(t)) => s == t && similar,
                 (_, None, None) => similar,
                 _ => false,
@@ -363,7 +363,7 @@ impl TimelineStore {
         }
         let all_day = op["all_day"] == true || start.is_some_and(|s| s.1);
         let start_ms = start.map(|s| s.0);
-        match self.find_same(a, &title, start_ms)? {
+        match self.find_same(a, kind, owner, &title, start_ms)? {
             Some((_, true)) => Err(bad("matches_ignored_item")),
             Some((id, false)) => {
                 let row = self.item_row(&id)?.ok_or_else(|| bad("unknown_item"))?;
@@ -373,7 +373,7 @@ impl TimelineStore {
                     self.db.execute("UPDATE items SET end_ms=? WHERE item_id=?", &[opt_int(end), text(&id)])?;
                     fill.insert("end".into(), json!(end.map(|e| self.clock.iso(e))));
                 }
-                if row.when_text.is_none() && when_text.is_some() {
+                if row.when_text.is_none() && when_text.is_some() && !row.user_fields.iter().any(|f| f == "when_text") {
                     self.db.execute("UPDATE items SET when_text=? WHERE item_id=?", &[opt_text(when_text.clone()), text(&id)])?;
                     fill.insert("when_text".into(), json!(when_text));
                 }
@@ -423,7 +423,9 @@ impl TimelineStore {
                         let current = if f == "start" { row.start_ms } else { row.end_ms };
                         if current != Some(ms) {
                             out.push((f, json!(self.clock.iso(ms)), Some(ms)));
-                            if date_only && f == "start" && !row.all_day {
+                            if date_only && f == "start" && !row.all_day && !op["all_day"].is_boolean()
+                                && !row.user_fields.iter().any(|field| field == "all_day")
+                            {
                                 out.push(("all_day", json!(true), None));
                             }
                         }
