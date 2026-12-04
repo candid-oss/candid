@@ -47,7 +47,7 @@ pub(super) fn object_key(key: &ObjectKey) -> (&'static str, &str) {
     }
 }
 
-fn audience_value(level: Audience) -> &'static str {
+pub(super) fn audience_value(level: Audience) -> &'static str {
     match level {
         Audience::Owner => "self",
         Audience::LocalAi => "local_ai",
@@ -205,11 +205,12 @@ impl TimelineStore {
              WHERE r.kind=? AND r.id=? AND r.revision=? AND r.unavailable=0 AND h.denied=0",
             &[text(kind),text(id),int(rev)],|r|(r.text(0),r.opt_text(1)),
         )?;
-        let Some((declared, cap)) = status else {
+        let Some((revision_level, cap)) = status else {
             return Ok(None);
         };
-        let declared = audience_from(&declared)?;
-        let audience = cap.as_deref().map(audience_from).transpose()?.map_or(declared, |cap| cap.min(declared));
+        // The head can restrict all revisions. It cannot share the wording of a newer edit.
+        let revision_level = audience_from(&revision_level)?;
+        let audience = cap.as_deref().map(audience_from).transpose()?.map_or(revision_level, |cap| cap.min(revision_level));
         if reader > audience || (reader == Audience::Owner && !self.is_internal(client)?) {
             return Ok(None);
         }

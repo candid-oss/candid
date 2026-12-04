@@ -144,6 +144,7 @@ impl TimelineStore {
             };
             old.entry.line = cited.clone();
             old.entry.paragraph = vec![cited];
+            // A choice made for earlier wording does not share a new correction.
             old.entry.audience = Audience::Owner;
             old.status = EntryStatus::Edited;
             let events = self.memory_revision_events("entry", id, revision)?;
@@ -221,11 +222,16 @@ impl TimelineStore {
             if !self.memory_row_visible(kind, id, revision, client, reader)? {
                 return Err(denied("memory_target_missing"));
             }
-            let level = match audience {
-                Audience::Owner => "self",
-                Audience::LocalAi => "local_ai",
-                Audience::External => "external",
-            };
+            let level = audience_value(audience);
+            if kind == "entry" && reader == Audience::Owner {
+                // Only the current user-edited wording can be explicitly released by its owner.
+                // Leave model-derived ceilings and the immutable Markdown revision intact.
+                self.db.execute(
+                    "UPDATE memory_revisions SET audience=? WHERE kind='entry' AND id=? AND revision=?
+                     AND json_extract(body,'$.record.status')='edited'",
+                    &[text(level), text(id), int(revision)],
+                )?;
+            }
             self.db.execute(
                 "UPDATE memory_heads SET audience=? WHERE kind=? AND id=?",
                 &[text(level), text(kind), text(id)],

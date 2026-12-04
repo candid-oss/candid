@@ -2,7 +2,7 @@
 
 [中文](memory-runtime.md)
 
-**Status**: Partially implemented. The core writes four kinds of insights. About Me reads insights and their evidence on Mac. The production entry point for Working With Me is still missing.
+**Status**: Partially implemented. The core writes four kinds of insights. About Me reads insights and their evidence on Mac and opens Working With Me for preview, publishing and file management.
 
 <a id="fixed-flow"></a>
 
@@ -41,8 +41,8 @@ Model calls go through the core's budget and accounting (`ai_calls`, the job's `
 
 ## Working With Me
 
-- The core supports preview and manual publishing. A candidate uses selected edited, externally readable entries, with general methods as a fallback. A changed preview requires a new confirmation. Revoking reader access hides affected published text in the core.
-- The Mac implements file installation, update, and removal. The production About Me page has no entry point for these instructions. The page opens only in the demo preview, with installation disabled. The user manages already-installed copies.
+- New edits start private. When the owner explicitly chooses to share an edit with allowed external AI, clients with access to its sources can read that revision. A later edit needs its own choice. Working With Me previews use selected current, edited and shareable entries, with general instructions when none qualify. Changes to the preview require confirmation, and revocation or another edit withdraws affected published text in the core.
+- From About Me, open Working With Me to preview and publish, then install, update or remove the file in a chosen folder. The app rechecks the publication before writing. After revocation the user can manage the installed copy from the same screen. The app preserves a same-named file that the user has edited manually.
 - Implementation: [core read and write operations](../../core/crates/candid-store/src/query/context_delivery.rs), [Mac entry point](../../apps/macos/Sources/Candid/Views/Home/HomeRootView.swift), and [file operations](../../apps/macos/Sources/Candid/Views/Context/ContextProfileInstallation.swift).
 
 <a id="open"></a>
@@ -50,5 +50,4 @@ Model calls go through the core's budget and accounting (`ai_calls`, the job's `
 ## Pending work
 
 - Health, finances, and family are excluded from long-term insights by default in the selected design. Per-domain opt-in and enforcement in the core are pending. [Scope of insights](../understanding.md#not-asked)
-- Wire production About Me to preview, publishing and file management, and verify audience changes and removal from the real entry point. See the [roadmap](../roadmap.md).
 - Cross-source meeting topics and prior agreements, recipient-specific collaboration context, week and month deliverables, and multiple-choice triggers remain pending. Unknown or expired question submissions are denied.

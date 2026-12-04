@@ -712,3 +712,64 @@ fn published_memory_uses_the_same_wire_and_live_authority_in_app_mcp_and_pi() {
     assert_eq!(entry(&home("about_me", json!({"level":"evidence"})).1, "A3"), entry(&owner, "A3"));
     service.stop();
 }
+
+#[test]
+fn an_owner_can_publish_the_exact_correction_then_withdraw_it() {
+    use candid_store::memory_rules::Audience;
+
+    let (_root, socket, service) = block_service();
+    let clock = Clock::default();
+    let date = clock.zone.local(clock.now_ms()).date().pred_opt().unwrap();
+    let start = clock.zone.day_start(date);
+    let source = {
+        let store = service.store.lock().unwrap();
+        let source = store.register_source("mac.desktop", "SYNTHETIC collaboration source", &SourcePolicy::new(true, false)).unwrap();
+        let worker = store.internal_client("SYNTHETIC memory worker", &ClientScope {
+            writes: vec!["memory".into()], ..ClientScope::unbounded()
+        }).unwrap();
+        publish_memory(&store, &worker, &source, &date.to_string(), start + HOUR, "B2", Audience::External);
+        source
+    };
+    let external = service.store.lock().unwrap().register_client("SYNTHETIC reader", "mcp", &ClientScope {
+        sources: vec![source], writes: vec!["audience".into()], ..ClientScope::unbounded()
+    }, None).unwrap();
+    let token = external.token.as_deref().unwrap();
+    let home = |action: &str, mut request: Value| {
+        request["action"] = json!(action);
+        call(&socket, "/local/context", request)
+    };
+    let read = || home("about_me", json!({"entries":["B2"],"level":"evidence"})).1["items"][0].clone();
+    let external_items = || bearer_call(&socket, token, "/v1/about_me", &json!({"entries":["B2"]})).1["items"].clone();
+    let profile = || home("collaboration_profile", json!({})).1;
+    let publish = |candidate: Value| home("publish_collaboration_profile", json!({
+        "preview_key":candidate["preview_key"],"expected_version":candidate["version"]
+    }));
+    let select = |level| home("audience", json!({"target":"B2","level":level}));
+    let wording = "SYNTHETIC Check the cited decision first";
+    assert_eq!(home("correct", json!({"target":"B2","text":wording})).0, 200);
+    let private = read();
+    assert_eq!(private["audience"], "self");
+    assert_eq!(external_items(), json!([]));
+    assert!(!profile()["preview"].as_str().unwrap().contains(wording));
+    assert_eq!(bearer_call(&socket, token, "/v1/audience", &json!({"target":"B2","level":"external"})).0, 403);
+    assert_eq!(select("external").0, 200);
+    assert_eq!(read()["audience"], "external");
+    assert_eq!(read()["version"], private["version"]);
+    assert_eq!(external_items()[0]["line"], wording);
+    let (status, posted) = publish(profile());
+    assert_eq!(status, 200, "{posted}");
+    assert_eq!(posted["text"], format!("- {wording}"));
+    assert_eq!(select("self").0, 200);
+    assert_eq!(external_items(), json!([]));
+    assert_eq!(profile()["text"], "");
+    assert_eq!(select("external").0, 200);
+    let revised = "SYNTHETIC Read the newer decision instead";
+    assert_eq!(home("correct", json!({"target":"B2","text":revised})).0, 200);
+    assert_eq!(read()["audience"], "self");
+    assert_eq!(external_items(), json!([]));
+    assert_eq!(profile()["text"], "");
+    assert_eq!(select("external").0, 200);
+    assert_eq!(external_items()[0]["line"], revised);
+    assert_eq!(publish(profile()).1["text"], format!("- {revised}"));
+    service.stop();
+}

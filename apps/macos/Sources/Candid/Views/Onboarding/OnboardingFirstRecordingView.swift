@@ -163,11 +163,17 @@ struct OnboardingExampleView: View {
 
 /// The same entry can also be hosted by an empty home or About Me page.
 struct OnboardingExampleButton: View {
-    let show: () -> Void
+    var show: (() -> Void)?
+    @ViewState private var presenting = false
 
     var body: some View {
         if OnboardingExampleView.isAvailable {
-            QuietButton(title: L("看一个示例"), emphasized: true, action: show)
+            QuietButton(title: L("看一个示例"), emphasized: true) {
+                if let show { show() } else { presenting = true }
+            }
+            .popover(isPresented: $presenting) {
+                OnboardingExampleView { presenting = false }
+            }
         }
     }
 }
