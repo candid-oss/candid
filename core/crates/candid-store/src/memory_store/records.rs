@@ -9,6 +9,7 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod selection;
 #[cfg(test)]
 mod selection_tests;
 
@@ -287,8 +288,7 @@ impl TimelineStore {
             }))
     }
 
-    /// Store projection for one authorized identity. Apply request-specific relevance and
-    /// pagination in the route after this object has passed whole-object authorization.
+    /// Read one current revision by identity after checking its dependencies and reader ceiling.
     pub fn memory_read(
         &self,
         key: &ObjectKey,
@@ -357,39 +357,25 @@ impl TimelineStore {
     }
 
     pub fn memory_changes(&self, client: &str, reader: Audience) -> Result<Vec<ChangeNote>> {
-        let _memo = crate::context_blocks::VisibilityMemo::enter();
-        let ids = self.db.query(
-            "SELECT id,revision FROM memory_heads WHERE kind='change' ORDER BY id",
-            &[],
-            |r| (r.text(0), r.int(1)),
+        self.select_memory_changes(client, reader, None, usize::MAX)
+    }
+
+    fn read_memory_change(&self, id: &str, revision: i64, pin: &MemorySnapshot) -> Result<Option<ChangeNote>> {
+        let row = self.db.first(
+            "SELECT body,file_hash FROM memory_revisions WHERE kind='change' AND id=? AND revision=?
+             AND unavailable=0 AND body IS NOT NULL",
+            &[text(id), int(revision)],
+            |r| (r.text(0), r.opt_text(1)),
         )?;
-        let mut out = Vec::new();
-        for (id, rev) in ids {
-            if !self.memory_row_visible("change", &id, rev, client, reader)? {
-                continue;
-            }
-            let value = self.db.first(
-                "SELECT body FROM memory_revisions WHERE kind='change' AND id=? AND revision=?",
-                &[text(&id), int(rev)],
-                |r| r.text(0),
-            )?;
-            if let Some(value) = value {
-                let mut note = decode::<StoredChange>(&value)?.note;
-                let hash=self.db.first("SELECT file_hash FROM memory_revisions WHERE kind='change' AND id=? AND revision=?",
-                    &[text(&id),int(rev)],|r|r.text(0))?.ok_or_else(||invalid("missing change digest"))?;
-                let file = VersionFile::try_from(hash).map_err(invalid)?;
-                let bytes = read_version_file(&MemorySnapshot::open(&self.root)?, &file)?;
-                let markdown = std::str::from_utf8(&bytes)
-                    .map_err(|_| invalid("invalid Markdown encoding"))?;
-                let (_, statement) = markdown
-                    .split_once("\n---\n\n")
-                    .ok_or_else(|| invalid("invalid change header"))?;
-                note.statement = statement.trim_end().into();
-                out.push(note);
-            }
-        }
-        out.sort_by_key(|note| note.at);
-        Ok(out)
+        let Some((body, hash)) = row else { return Ok(None) };
+        let mut note = decode::<StoredChange>(&body)?.note;
+        let file = VersionFile::try_from(hash.ok_or_else(|| invalid("missing change digest"))?)
+            .map_err(invalid)?;
+        let bytes = read_version_file(pin, &file)?;
+        let markdown = std::str::from_utf8(&bytes).map_err(|_| invalid("invalid Markdown encoding"))?;
+        let (_, statement) = markdown.split_once("\n---\n\n").ok_or_else(|| invalid("invalid change header"))?;
+        note.statement = statement.trim_end().into();
+        Ok(Some(note))
     }
 
     pub(super) fn write_version(

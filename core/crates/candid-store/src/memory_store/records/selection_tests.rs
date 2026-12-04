@@ -281,3 +281,41 @@ fn persisted_memory_selects_the_same_authorized_rows_at_two_scales() {
         assert_eq!(today["now"]["thread"]["id"], "thread:K0001");
     }
 }
+
+#[test]
+fn a_byte_limited_page_resumes_at_the_last_returned_row_and_skips_hidden_batches() {
+    let corpus = Corpus::make(48);
+    corpus.store.db.execute(
+        "UPDATE memory_heads SET audience='self' WHERE kind='entry' AND id BETWEEN 'K0005' AND 'K0024'",
+        &[],
+    ).unwrap();
+
+    let one = corpus.call("about_me", json!({"level":"evidence","limit":1}));
+    let (client, revoked) = corpus.store.load_client(&corpus.external).unwrap().unwrap();
+    assert!(!revoked);
+    let max_result_bytes = crate::query::core::encoded_len(&one) as i64;
+    corpus
+        .store
+        .update_scope(
+            &corpus.external,
+            &ClientScope {
+                max_result_bytes,
+                ..client.scope
+            },
+        )
+        .unwrap();
+
+    let mut req = json!({"level":"evidence","limit":2});
+    for expected in ["K0001", "K0003", "K0025", "K0026"] {
+        let page = corpus.call("about_me", req.clone());
+        assert_eq!(ids(&page["items"]), [expected]);
+        assert!(page["next_cursor"].is_string());
+        req["cursor"] = page["next_cursor"].clone();
+    }
+    for entries in [json!([]), json!(["K0000", "K0002", "K9999"])] {
+        assert_eq!(
+            corpus.call("about_me", json!({"entries":entries})),
+            json!({"items":[],"next_cursor":null})
+        );
+    }
+}
