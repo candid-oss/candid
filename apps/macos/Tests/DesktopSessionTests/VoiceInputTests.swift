@@ -1,4 +1,5 @@
 import AIProviders
+import AVFoundation
 import Carbon
 import Foundation
 import Testing
@@ -53,6 +54,26 @@ private let clip = VoiceClip(samples: Array(repeating: 0.1, count: 16_000))
     let outcome = try await VoiceEngines.transcribe(clip, choice: .system, engines: [system, local], skipping: [.system])
     #expect(outcome.engine == .local)
     #expect(system.calls == 0)
+}
+
+@Test func cancelledVoiceTranscriptionDoesNotSendTheClipToAnotherEngine() async {
+    let local = FakeEngine(.local, answer: .failure(CancellationError()))
+    let cloud = FakeEngine(.cloud)
+    await #expect(throws: CancellationError.self) {
+        try await VoiceEngines.transcribe(clip, choice: .automatic, engines: [local, cloud])
+    }
+    #expect(cloud.calls == 0)
+}
+
+@Test func deniedMicrophonePermissionDoesNotRequestAgain() async {
+    for denied in [AVAuthorizationStatus.denied, .restricted] {
+        #expect(await !VoiceRecorder.authorize(status: denied, request: {
+            Issue.record("Microphone permission was already refused")
+            return true
+        }))
+    }
+    #expect(await !VoiceRecorder.authorize(status: .notDetermined, request: { false }))
+    #expect(await VoiceRecorder.authorize(status: .notDetermined, request: { true }))
 }
 
 @Test func voiceSilenceDoesNotFallBackAndNothingAvailableIsExplained() async {

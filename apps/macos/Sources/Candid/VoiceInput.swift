@@ -294,8 +294,10 @@ final class SystemVoiceEngine: LiveSpeechEngine, @unchecked Sendable {
     }
 
     func transcribe(_ clip: VoiceClip) async throws -> String {
+        guard !clip.samples.isEmpty else { throw VoiceInputError.tooShort }
         guard await Self.authorize() else { throw VoiceInputError.speechPermission }
         guard let recognizer else { throw VoiceInputError.unavailable(L("这台 Mac 不支持语音识别")) }
+        try Task.checkCancellation()
         let live = SystemLiveTranscription(recognizer: recognizer, onPartial: { _ in })
         guard let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: Double(VoiceClip.sampleRate), channels: 1, interleaved: false),
               let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(max(1, clip.samples.count))) else { throw VoiceInputError.tooShort }
@@ -336,9 +338,13 @@ final class SystemLiveTranscription: LiveTranscription, @unchecked Sendable {
 
     func finish() async throws -> String {
         request.endAudio()
-        return try await withCheckedThrowingContinuation { done in
-            let ready: Result<String, Error>? = lock.withLock { if result == nil { waiter = done }; return result }
-            if let ready { done.resume(with: ready) }
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { done in
+                let ready: Result<String, Error>? = lock.withLock { if result == nil { waiter = done }; return result }
+                if let ready { done.resume(with: ready) }
+            }
+        } onCancel: {
+            cancel()
         }
     }
 
@@ -367,10 +373,13 @@ final class VoiceRecorder: @unchecked Sendable {
     private var live: LiveTranscription?
     private var onLevel: (@Sendable (Float) -> Void)?
 
-    static func authorize() async -> Bool {
-        switch AVCaptureDevice.authorizationStatus(for: .audio) {
+    static func authorize(
+        status: AVAuthorizationStatus = AVCaptureDevice.authorizationStatus(for: .audio),
+        request: () async -> Bool = { await AVCaptureDevice.requestAccess(for: .audio) }
+    ) async -> Bool {
+        switch status {
         case .authorized: true
-        case .notDetermined: await AVCaptureDevice.requestAccess(for: .audio)
+        case .notDetermined: await request()
         default: false
         }
     }
