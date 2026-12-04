@@ -109,21 +109,22 @@ fn transcription_is_next_after_the_current_frame_with_128_screenshots_queued() {
         "SELECT COUNT(*) FROM jobs WHERE kind='screen.excerpt' AND state='queued'", &[]).unwrap();
     assert_eq!(pending, (BACKLOG - 1) as i64);
     release.send(()).unwrap();
-    let immediately_after_frame = entered.recv_timeout(TIMEOUT);
-    if immediately_after_frame == Ok(true) {
-        let deadline = Instant::now() + TIMEOUT;
-        loop {
-            let item = post(&socket, "/local/media", json!({"action":"item","id":recording}));
-            if item["processing_status"] == "ready" {
-                assert_eq!(item["segments"][0]["text"], "SYNTHETIC transcription");
-                break;
-            }
-            assert!(Instant::now() < deadline, "transcription did not finish: {item}");
-            std::thread::sleep(Duration::from_millis(10));
+    let deadline = Instant::now() + TIMEOUT;
+    let mut screenshots_before_speech = 1;
+    while !entered.recv_timeout(deadline.saturating_duration_since(Instant::now())).unwrap() {
+        screenshots_before_speech += 1;
+    }
+    loop {
+        let item = post(&socket, "/local/media", json!({"action":"item","id":recording}));
+        if item["processing_status"] == "ready" {
+            assert_eq!(item["segments"][0]["text"], "SYNTHETIC transcription");
+            break;
         }
+        assert!(Instant::now() < deadline, "transcription did not finish: {item}");
+        std::thread::sleep(Duration::from_millis(10));
     }
     service.stop();
     stub.stop();
     std::fs::remove_dir_all(dir).unwrap();
-    assert_eq!(immediately_after_frame, Ok(true), "transcription must start at the next job boundary ({pending} screenshots still queued)");
+    assert_eq!(screenshots_before_speech, 1, "transcription must start at the next job boundary ({pending} screenshots still queued)");
 }
