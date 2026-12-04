@@ -2,7 +2,7 @@
 use crate::http::{HttpRequest, HttpResponse};
 use crate::router::{lock, SharedStore};
 use candid_store::TimelineError;
-use reqwest::blocking::{multipart, Client};
+use reqwest::blocking::multipart;
 use reqwest::Url;
 use serde_json::{json, Value};
 use std::io::Read;
@@ -102,28 +102,12 @@ fn transcribe(store: &SharedStore, provider_id: &str, model: &str, wav: &[u8]) -
 fn send(provider: &Value, model: &str, secret: Option<&str>, wav: &[u8]) -> Result<Value, String> {
     let base = provider["base_url"].as_str().ok_or("waiting_model")?.trim_end_matches('/');
     let url = format!("{base}/audio/transcriptions");
-    let mut builder = Client::builder()
-        .no_proxy()
-        .timeout(Duration::from_secs(60))
-        .redirect(reqwest::redirect::Policy::none());
-    let env = std::env::vars().collect();
-    let proxy = match crate::proxy::route_for(crate::proxy::ProxyMode::current(&env), &url) {
-        crate::proxy::Route::Direct => None,
-        crate::proxy::Route::Http { host, port } => Some(format!("http://{host}:{port}")),
-        crate::proxy::Route::Socks { host, port } => Some(format!("socks5h://{host}:{port}")),
-    };
-    if let Some(proxy) = proxy {
-        builder = builder.proxy(reqwest::Proxy::all(proxy).map_err(|_| "proxy_configuration")?);
-    }
+    let builder = crate::proxy::model_client(&url, Duration::from_secs(60), false)?;
     let file = multipart::Part::bytes(wav.to_vec()).file_name("voice.wav").mime_str("audio/wav")
         .map_err(|_| "invalid_model_request")?;
     let form = multipart::Form::new().text("model", model.to_owned()).part("file", file);
     let mut request = builder.build().map_err(|_| "transport")?.post(url).multipart(form);
-    for (name, value) in provider["headers_json"].as_object().into_iter().flatten() {
-        if let Some(value) = value.as_str() {
-            request = request.header(name, value);
-        }
-    }
+    request = crate::workflows::model_headers(request, provider);
     if let Some(secret) = secret { request = request.bearer_auth(secret); }
     let response = request.send().map_err(|e| {
         if e.is_timeout() { "timeout" } else if e.is_connect() { "offline" } else { "transport" }

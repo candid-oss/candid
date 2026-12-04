@@ -383,35 +383,15 @@ fn model(core: &Core, request: &HttpRequest, token: &str) -> HttpResponse {
 
 pub(crate) fn send(p: &Value, timeout_ms: u64, payload: Vec<u8>, direct: bool, max_bytes: Option<usize>) -> Result<Value, String> {
     use std::io::Read;
-    let raw = p["base_url"].as_str().ok_or("waiting_model")?.trim_end_matches('/');
-    let base = if p["api"] == "ollama" && !raw.ends_with("/v1") { format!("{raw}/v1") } else { raw.to_string() };
+    let base = crate::workflows::chat_base_url(p)?;
     let url = format!("{base}/chat/completions");
-    let mut builder = reqwest::blocking::Client::builder().no_proxy().timeout(Duration::from_millis(timeout_ms)).redirect(reqwest::redirect::Policy::none());
-    let route = if direct {
-        builder = builder.resolve_to_addrs("localhost", &[
-            std::net::SocketAddr::from((std::net::Ipv4Addr::LOCALHOST, 0)),
-            std::net::SocketAddr::from((std::net::Ipv6Addr::LOCALHOST, 0)),
-        ]);
-        crate::proxy::Route::Direct
-    } else {
-        let env = std::env::vars().collect();
-        crate::proxy::route_for(crate::proxy::ProxyMode::current(&env), &url)
-    };
-    match route {
-        crate::proxy::Route::Direct => {}
-        crate::proxy::Route::Http { host, port } => builder = builder.proxy(reqwest::Proxy::all(format!("http://{host}:{port}")).map_err(|_| "proxy_configuration")?),
-        crate::proxy::Route::Socks { host, port } => builder = builder.proxy(reqwest::Proxy::all(format!("socks5h://{host}:{port}")).map_err(|_| "proxy_configuration")?),
-    }
-    let client = builder.build().map_err(|_| "transport")?;
+    let client = crate::proxy::model_client(&url, Duration::from_millis(timeout_ms), direct)?
+        .build().map_err(|_| "transport")?;
     let mut req = client.post(url).header("content-type", "application/json").body(payload);
     if let Some(reference) = p["secret_ref"].as_str() {
         req = req.bearer_auth(crate::workflows::secret(reference).ok_or("waiting_authorization")?);
     }
-    for (k, v) in p["headers_json"].as_object().into_iter().flatten() {
-        if let Some(s) = v.as_str() {
-            req = req.header(k, s);
-        }
-    }
+    let req = crate::workflows::model_headers(req, p);
     let response = req.send().map_err(|e| if e.is_timeout() { "timeout".to_string() } else { "transport".to_string() })?;
     let status = response.status().as_u16();
     if !(200..300).contains(&status) {

@@ -63,18 +63,30 @@ struct Completion {
     served_model: Option<String>,
 }
 
-fn execute_http(r: &Value) -> Result<Completion, String> {
-    let p = &r["provider"];
-    let raw = p["base_url"]
-        .as_str()
-        .ok_or("waiting_model")?
-        .trim_end_matches('/');
-    let ollama = if p["api"] == "ollama" && !raw.ends_with("/v1") {
+pub(crate) fn chat_base_url(provider: &Value) -> Result<String, String> {
+    let raw = provider["base_url"].as_str().ok_or("waiting_model")?.trim_end_matches('/');
+    Ok(if provider["api"] == "ollama" && !raw.ends_with("/v1") {
         format!("{raw}/v1")
     } else {
         raw.into()
-    };
-    let base = ollama.as_str();
+    })
+}
+
+pub(crate) fn model_headers(
+    mut request: reqwest::blocking::RequestBuilder,
+    provider: &Value,
+) -> reqwest::blocking::RequestBuilder {
+    for (name, value) in provider["headers_json"].as_object().into_iter().flatten() {
+        if let Some(value) = value.as_str() {
+            request = request.header(name, value);
+        }
+    }
+    request
+}
+
+fn execute_http(r: &Value) -> Result<Completion, String> {
+    let p = &r["provider"];
+    let base = chat_base_url(p)?;
     let anthropic = p["api"] == "anthropic-messages";
     let url = match p["api"].as_str() {
         Some("openai-chat" | "ollama") => format!("{base}/chat/completions"),
@@ -85,44 +97,18 @@ fn execute_http(r: &Value) -> Result<Completion, String> {
         .as_u64()
         .unwrap_or(120000)
         .clamp(50, 120000);
-    let mut builder = reqwest::blocking::Client::builder()
-        .no_proxy()
-        .timeout(Duration::from_millis(timeout))
-        .redirect(reqwest::redirect::Policy::none());
-    let env = std::env::vars().collect();
-    let mode = crate::proxy::ProxyMode::current(&env);
-    let route = crate::proxy::route_for(mode, &url);
-    let proxy = match route {
-        crate::proxy::Route::Direct => None,
-        crate::proxy::Route::Http { host, port } => Some(format!("http://{host}:{port}")),
-        crate::proxy::Route::Socks { host, port } => Some(format!("socks5h://{host}:{port}")),
-    };
-    if let Some(proxy) = proxy {
-        builder = builder.proxy(reqwest::Proxy::all(&proxy).map_err(|_| "proxy_configuration")?);
-    }
-    let client = builder.build().map_err(|_| "transport")?;
+    let client = crate::proxy::model_client(&url, Duration::from_millis(timeout), false)?
+        .build().map_err(|_| "transport")?;
     let mut req = client.post(url);
     if let Some(reference) = p["secret_ref"].as_str() {
-        let secret = SECRETS
-            .get_or_init(Default::default)
-            .lock()
-            .unwrap()
-            .get(reference)
-            .cloned()
-            .ok_or("waiting_authorization")?;
+        let secret = secret(reference).ok_or("waiting_authorization")?;
         req = if anthropic {
             req.header("x-api-key", secret)
         } else {
             req.bearer_auth(secret)
         };
     }
-    if let Some(headers) = p["headers_json"].as_object() {
-        for (k, v) in headers {
-            if let Some(s) = v.as_str() {
-                req = req.header(k, s);
-            }
-        }
-    }
+    req = model_headers(req, p);
     {
         let mut messages=r.get("messages").filter(|v|!v.is_null()).cloned().unwrap_or(json!([{"role":"system","content":r["prompt"]},{"role":"user","content":r["content"]}]));
         // Each step states what its answer needs (`max_tokens`); a role limit only lowers it. A fixed 1024 default
