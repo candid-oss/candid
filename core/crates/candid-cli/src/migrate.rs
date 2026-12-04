@@ -759,22 +759,5 @@ pub fn run(command: &str, args: &[String]) -> i32 {
         "restore" => restore(&opts, &mut report),
         _ => move_root(&opts, &mut report),
     };
-    match result {
-        Ok(mut summary) => {
-            if opts.json {
-                summary["ok"] = json!(true);
-                println!("{summary}");
-            } else {
-                println!("{}", candid_store::json::pretty(&summary));
-            }
-            0
-        }
-        Err(e) => {
-            if opts.json {
-                println!("{}", json!({"ok": false, "error": e}));
-            }
-            let _ = writeln!(std::io::stderr(), "{e}");
-            1
-        }
-    }
+    crate::report_result(result, opts.json)
 }

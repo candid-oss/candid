@@ -237,22 +237,5 @@ pub fn run(args: &[String]) -> i32 {
         }
     };
     let result = if o.dry_run { dry_run(&o) } else if o.undo { undo(&o) } else { start(&o) };
-    match result {
-        Ok(mut summary) => {
-            if o.json {
-                summary["ok"] = json!(true);
-                println!("{summary}");
-            } else {
-                println!("{}", candid_store::json::pretty(&summary));
-            }
-            0
-        }
-        Err(e) => {
-            if o.json {
-                println!("{}", json!({"ok": false, "error": e}));
-            }
-            let _ = writeln!(std::io::stderr(), "{e}");
-            1
-        }
-    }
+    crate::report_result(result, o.json)
 }
