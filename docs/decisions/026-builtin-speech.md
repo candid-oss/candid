@@ -46,5 +46,5 @@
 - [语音](../specs/speech.md)
 - [架构总图](../architecture.md)
 - [数据位置与迁移](../data-migration.md)
-- [自带语音 v1](../plans/bundled-voice-v1.md)
-- [体验重整 第 4 节](../plans/experience-reset.md#voice)
+- [自带语音 v1](../archive/bundled-voice-v1.md)
+- [体验重整 第 4 节](../archive/experience-reset.md#voice)

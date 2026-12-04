@@ -1,8 +1,8 @@
 # 体验审查：真实资料库副本上的每个界面
 
-**状态**：已完成（2026-12-02）。未采用：作为[体验重整](../plans/experience-reset.md)样张与界面落地的输入，尚无规格采用。
+**状态**：已完成（2026-12-02）。未采用：作为[体验重整](../archive/experience-reset.md)样张与界面落地的输入，尚无规格采用。
 
-**问题**：按[体验重整第 1 节的标准](../plans/experience-reset.md#standard)和[第 3 节各界面的意图](../plans/experience-reset.md#surfaces)，现在装到主人电脑上的这一版，每个界面第一眼给人看什么、用户想看什么、差在哪、原因在代码还是数据、是主人要选的设计还是缺陷？
+**问题**：按[体验重整第 1 节的标准](../archive/experience-reset.md#standard)和[第 3 节各界面的意图](../archive/experience-reset.md#surfaces)，现在装到主人电脑上的这一版，每个界面第一眼给人看什么、用户想看什么、差在哪、原因在代码还是数据、是主人要选的设计还是缺陷？
 
 **方法**：
 
@@ -47,7 +47,7 @@
 截图：`shots/menu-panel.png`，`shots/mock-menu-recording-audio.png`
 
 - **第一眼**：一行「● 已暂停」，下面两个按钮「开始记录」「打开 Candid」。没有别的。
-- **用户想要**（[3.3](../plans/experience-reset.md#menubar)）：状态一句话（记录中 · 整理到几点）、录音 / 截图 / 记一笔 / 暂停四个动作、接下来一件事、最近一段的主线。
+- **用户想要**（[3.3](../archive/experience-reset.md#menubar)）：状态一句话（记录中 · 整理到几点）、录音 / 截图 / 记一笔 / 暂停四个动作、接下来一件事、最近一段的主线。
 - **问题**：
   - 只剩记录开关和打开窗口；录音、截图、记一笔都不在。`Views/Home/MenuBarPanel.swift` 的 `MenuBarPanel.body` 只有这两颗按钮。设计（主人已提过，样张会话出版本）。
   - 状态行只有「正在记录 / 已暂停 / 正在录音」，没有整理进度。核心没有给菜单栏的「人话状态」接口，`statusLine` 在 Swift 里拼。前后端一致性问题，需核心提供。
@@ -60,7 +60,7 @@
 **静止的球**
 
 - **第一眼**：和菜单栏同一个 c 标，圆角方块底。录屏幕和录音时一样是珊瑚点，没有时长环、没有红点。
-- **用户想要**（[3.2](../plans/experience-reset.md#ball)）：球即状态，录音时有时长环；在听时有声波；会议开始时球旁轻提示。
+- **用户想要**（[3.2](../archive/experience-reset.md#ball)）：球即状态，录音时有时长环；在听时有声波；会议开始时球旁轻提示。
 - **问题**：
   - 录音和记录长得一样，没有时长。`FloatingBall.swift` 的 `FloatingBallView` 只画 `CandidMark` 图形。设计（样张）。
   - 语音识别中球变成系统转圈（`mock-ball-voice-recognizing.png`）。`FloatingBallView` 在 `.transcribing` 时用 `ProgressView`。这是主人说的「莫名转圈」之一。设计。
@@ -71,15 +71,15 @@
 - **第一眼**：顶行「‖ 已暂停　开始记录　…　×」；一个「问 Candid…」输入框加话筒；一行「尚未配置模型　设置模型」；一行折叠的「› 提示」，点开是「暂无提示」。
 - **用户想要**：最上面输入框（打字或按住说话），下面录音 / 截图 / 记一笔三个动作，再下面最多一条「接下来」；没有记录开关、转圈和说明文字。
 - **问题**：
-  - 顶行是记录开关。`FloatingPanelView.header` 里的 `QuietButton(title: 开始记录/暂停记录)`。录音时顶行变成「正在录音　开始记录」（`mock-ball-open-recording.png`），录音和屏幕记录两个概念挤在一行，用户分不清按钮管哪个。设计（[3.2](../plans/experience-reset.md#ball) 已定去掉）。
+  - 顶行是记录开关。`FloatingPanelView.header` 里的 `QuietButton(title: 开始记录/暂停记录)`。录音时顶行变成「正在录音　开始记录」（`mock-ball-open-recording.png`），录音和屏幕记录两个概念挤在一行，用户分不清按钮管哪个。设计（[3.2](../archive/experience-reset.md#ball) 已定去掉）。
   - 「提示」折叠行没有内容时也在，点开只有「暂无提示」。`Views/Context/ContextFloatingView.swift` 的 `ContextFloatingView` 无条件放 `DisclosureRow(L("提示"))`，内容来自 `ContextAttentionView` 读 `.attention`。缺陷（空内容不该占行）。
   - 面板一打开先转圈：`ContextFloatingView` 在 `.now` 读取期间显示 `ProgressView`；问答进行中 `answer()` 里也是转圈加「正在想…」。截图在加载完后拍，没留下转圈，但代码路径确定。设计 + 缺陷。
   - 录音、截图、记一笔藏在「…」菜单里（`FloatingPanelView.actions`），截图根本不在菜单里。设计。
-  - 有数据时（合成样例）面板显示「当前这件事」和一条待办（标为完成 / 放弃 / 查看依据），信息量是对的方向，但和 [3.2](../plans/experience-reset.md#ball) 的「最多一条接下来」相比按钮过多。设计。
+  - 有数据时（合成样例）面板显示「当前这件事」和一条待办（标为完成 / 放弃 / 查看依据），信息量是对的方向，但和 [3.2](../archive/experience-reset.md#ball) 的「最多一条接下来」相比按钮过多。设计。
 
 **悬浮球设置**（面板里「…」→ 悬浮球设置）
 
-- 语音输入的「识别引擎」「云端来源」在这里单独选，现在会用「macOS 系统识别」。`FloatingSettings.swift`。[第 4 节](../plans/experience-reset.md#voice)要求转写模型只在设置 → AI 出现一次，这里是第二处。旧路径，等语音会话收口。
+- 语音输入的「识别引擎」「云端来源」在这里单独选，现在会用「macOS 系统识别」。`FloatingSettings.swift`。[第 4 节](../archive/experience-reset.md#voice)要求转写模型只在设置 → AI 出现一次，这里是第二处。旧路径，等语音会话收口。
 
 **语音输入**
 
@@ -102,15 +102,15 @@
 截图：`smoke/today.png`、`smoke/today-minimum.png`
 
 - **第一眼**：日期和前后箭头；一行「尚未配置模型　设置模型」；一句大字「在电脑前 X 小时 Y 分，大半在 A 和 B。」；两个数字（在电脑前、次问 AI）；一张「今天的几段」卡片，13 行；右栏「日程：今天没有日程 · 接入日历」「等你处理：没有等你处理的事」；底部一个对话输入框。
-- **用户想要**（[3.4](../plans/experience-reset.md#today)、[release-recovery 3.7](../design/timeline.md#layout-candidates)）：主人选定的**横向时间线**，整理后的段名与主线；机制行不上屏。
+- **用户想要**（[3.4](../archive/experience-reset.md#today)、[release-recovery 3.7](../design/timeline.md#layout-candidates)）：主人选定的**横向时间线**，整理后的段名与主线；机制行不上屏。
 - **问题**：
   - 不是选定的横向时间线，是两栏「今天」加对话。`Views/Home/AIHomeView.swift` 嵌 `Views/Context/ContextTodayView.swift`（注释写的是 direction B，today-home 样张）。时间线在「回看」里。设计已定，未落地（今天时间线会话在做）。
-  - 13 行里 4 行的标题是来源种类「屏幕」「AI 会话」，下面没有任何说明；有两对行起始时刻相同（同一分钟一行应用名、一行「屏幕」）。原因：`ContextTodayView.blockRows` 在 Swift 里拼标题——`block.main ?? block.label ?? 来源种类`；核心 `day_blocks` 在同一时段按来源各出一个块，没有整理名时界面只能写来源种类，相邻同名才合并，异名同时刻不合并。违反[第 1 节](../plans/experience-reset.md#standard)「前后端一致」：段名应由核心整理好。缺陷。
+  - 13 行里 4 行的标题是来源种类「屏幕」「AI 会话」，下面没有任何说明；有两对行起始时刻相同（同一分钟一行应用名、一行「屏幕」）。原因：`ContextTodayView.blockRows` 在 Swift 里拼标题——`block.main ?? block.label ?? 来源种类`；核心 `day_blocks` 在同一时段按来源各出一个块，没有整理名时界面只能写来源种类，相邻同名才合并，异名同时刻不合并。违反[第 1 节](../archive/experience-reset.md#standard)「前后端一致」：段名应由核心整理好。缺陷。
   - 多数行标题是应用名，副行又以同一应用名开头（「A · A 47 分钟」），一行信息重复。同上，`blockRows` + `appLine`。缺陷。
   - 列表最底下一行是前一天夜里开始、跨过午夜的块，只写时刻不写日期，看起来像今天的 23 点。`blockRows` 按开始时间排序后倒序，不标跨日。缺陷。
-  - 「还没整理成活动：等待手动处理　改为随时整理」是机制行；在主人那里会是「省电」档的说法。`ContextTodayView.activityBlocks` 的 `organizingNote`。设计（[3.4](../plans/experience-reset.md#today) 要求机制行不上屏，改成顶栏「整理到几点」）。
+  - 「还没整理成活动：等待手动处理　改为随时整理」是机制行；在主人那里会是「省电」档的说法。`ContextTodayView.activityBlocks` 的 `organizingNote`。设计（[3.4](../archive/experience-reset.md#today) 要求机制行不上屏，改成顶栏「整理到几点」）。
   - 卡在哪没说清：核心今天返回 20 个活动块、0 条变化、0 条进行中的事；整理层四个功能（截图摘录、活动块概括、人物判断、条目抽取）在这个库上是关的，屏幕概括作业取消了 954 次（953 次原因是功能关闭）。可页面只显示「尚未配置模型」，因为 `readingSurface` 里 `modelConfigured == false` 的分支会把 `OrganizationStatusRow`（能说「4 项是关的 → 打开」的那一行）挡掉。缺陷（两个原因只显示一个，且在主人机器上可能显示另一个）。
-  - 旧路径：`HomeRootView.todayContext` 传 `currentDayFallback: AITodayColumn(...)`，`ContextTodayView.partialDay` 在核心还没发布 today 时先显示旧今天栏；`AIHomeView` 在没有 `todayContext` 时整页退回旧 `header + AITodayColumn`。正是[第 1 节第 4 条](../plans/experience-reset.md#standard)点名的「先闪旧页」。旧路径，删。
+  - 旧路径：`HomeRootView.todayContext` 传 `currentDayFallback: AITodayColumn(...)`，`ContextTodayView.partialDay` 在核心还没发布 today 时先显示旧今天栏；`AIHomeView` 在没有 `todayContext` 时整页退回旧 `header + AITodayColumn`。正是[第 1 节第 4 条](../archive/experience-reset.md#standard)点名的「先闪旧页」。旧路径，删。
   - 「今天」查询在副本核心上 4.1 秒才返回（38.8 KB）。数据层性能，记一笔。
 
 ### 6. 关于我
@@ -118,7 +118,7 @@
 截图：`smoke/about-me.png`；合成数据 `shots/mock-about-me.png`
 
 - **第一眼**：标题「关于我」，右上「记一笔」；「尚未配置模型　设置模型」；一行灰字「还没有认识条目」。其余整页空白。
-- **用户想要**（[3.4](../plans/experience-reset.md#today)）：有出处的认识按主题分组；没有时说清卡在哪，例如「正在认识你：已读 2 天中的 1 天」。
+- **用户想要**（[3.4](../archive/experience-reset.md#today)）：有出处的认识按主题分组；没有时说清卡在哪，例如「正在认识你：已读 2 天中的 1 天」。
 - **问题**：
   - 空白，不说为什么。数据：记忆相关 13 张表全部 0 行；冷启动状态 `not_started`；条目表 0 行，人物提及 0 行。`ContextAboutView.content` 在 `modelConfigured == false` 时直接写「还没有认识条目」，`ContextHistoryProgress` 对 `notStarted` 什么也不画（`EmptyView`）。缺陷 + 冷启动会话的范围。
   - 分组按条目 id 的首字母（`Dictionary(grouping:) { $0.id.prefix(1) }`，`group == "A"` 才展开），不是按主题。合成数据下只有一条「在做什么」，旁边写来源「我的本机 AI」。缺陷（分组靠内部编号）。
@@ -134,14 +134,14 @@
   - 加载中显示空状态「还没有记录」+「开始记录」。`Views/Home/TimelineHomeView.swift` 的标题行在 `scene.isEmpty` 时写「还没有记录」，`scene` 在第一次构建前就是空的。缺陷。
   - 同一天的在电脑前时长，回看和今天两页差 28 分钟（各自算：回看用 `scene.recordedSeconds`，今天用核心 `glance.screenSeconds`）。缺陷（同一个数两处算）。
   - 中间大截图上下各留出约三分之一屏空白，详情区占比小。设计（时间线会话按 [3.7 尺寸规则](../design/timeline.md#timeline-sizes)重做）。
-  - 资料库入口只有右上一个「资料」小按钮。设计（[3.5](../plans/experience-reset.md#library)）。
+  - 资料库入口只有右上一个「资料」小按钮。设计（[3.5](../archive/experience-reset.md#library)）。
 
 ### 8. 资料库与一段录音的详情
 
 截图：`shots/library.png`、`library-audio.png`、`library-image.png`（B3 修正后重拍）；`smoke` 里没有这一页
 
 - **第一眼**：大标题「资料 12 条」，搜索框、蓝色「导入」、刷新；左列按天分组，11 条录音、1 张框选截图。8 条录音的名字都是「Mac 录音.wav」，副行「时刻 · 系统声音与麦克风 · 已识别 / 识别失败」。右侧选中录音：名字、来源和时间、「在时间线中查看」、「编辑标题与备注」、播放键、一条波形、「转写　处理未完成：本机模型离线或超时，请重试」、四个按钮「重新转写」「重新转写并区分说话人」「AI 重命名」（灰）「总结」（灰），红字「删除这条资料…」，下面大片空白。
-- **用户想要**（[3.5](../plans/experience-reset.md#library)）：一个录音一张卡：自动起的名字、时长、几个人、一句摘要、转写状态；卡上只有播放、看转写、改名、删除；转写没开时一个「打开转写」带到语音下载。
+- **用户想要**（[3.5](../archive/experience-reset.md#library)）：一个录音一张卡：自动起的名字、时长、几个人、一句摘要、转写状态；卡上只有播放、看转写、改名、删除；转写没开时一个「打开转写」带到语音下载。
 - **问题**：
   - 名字是写死的。核心 `media.rs` 合成录音条目时 `item["filename"] = "Mac 录音.wav"`；自动命名作业 `workflow.title` 最后一次完成在 11-23，之后没跑过（整理功能关 + 语音服务不在）。缺陷 + 语音会话（自动命名）。
   - 列表看不到时长、人数、摘要，只看到来源和「已识别 / 识别失败」。`MediaWorkspaceView.list` 的 `row` 只有标题和一行 detail。设计（样张）。
@@ -157,7 +157,7 @@
 截图：`shots/onboarding-capture.png`、`onboarding-ai.png`、`onboarding-history.png`
 
 - **第一眼**：蒙在今天页上的三步弹窗：「记录什么」（档位 + 屏幕录制 / 辅助功能授权 + 允许读取文字和截图的应用）→「接上模型」（一个服务商下拉 + API 密钥 + 连接，或「暂时只记录」）→「让 Candid 认识你」（AI 会话、邮件、日历、项目文件夹 + 不想被记录的应用 + 开始记录）。
-- **用户想要**（[第 5 节](../plans/experience-reset.md#cold-start)）：从最近几天的数据开始，一次处理完，看到进度和预计用量，很快看到第一版「关于我」。
+- **用户想要**（[第 5 节](../archive/experience-reset.md#cold-start)）：从最近几天的数据开始，一次处理完，看到进度和预计用量，很快看到第一版「关于我」。
 - **问题**：
   - 同一组应用标签出现两次，含义相反：第 1 步是「允许读取的应用」，第 3 步是「不想被记录的应用」。`Views/Onboarding/OnboardingView.swift`。缺陷（用户不知道该在哪一步选）。
   - 第 2 步只给云端服务商加密钥，本机模型和自带语音下载都不在引导里。设计（语音会话、冷启动会话）。
@@ -190,7 +190,7 @@
 | 关于我占位页 `AboutMePlaceholder` | `HomeRootView.aboutMe` | 能：通道未就绪时整页转圈 |
 | 悬浮球自己的语音引擎选择 | `FloatingSettings.swift` | 能，和 AI 页的「转写」是两处 |
 | 分段录音与「待入库分段」 | `SegmentedRecordingWriter`、`MediaWorkspaceView` 的「本机已保存 · 待入库」区和 `SavedRecordingView` | 能 |
-| 记录开关四处 | 顶栏 `CaptureControls`、悬浮球顶行、菜单栏面板、设置 → 记录 | 能；[3.2](../plans/experience-reset.md#ball) 定了只留菜单栏 |
+| 记录开关四处 | 顶栏 `CaptureControls`、悬浮球顶行、菜单栏面板、设置 → 记录 | 能；[3.2](../archive/experience-reset.md#ball) 定了只留菜单栏 |
 
 ### 12. 跨界面的问题
 
@@ -203,7 +203,7 @@
 
 1. 先修 B1（补提交 `today_glance.rs`）和 B2 / B3（副本里改写或清掉 `media_migrations.origin`；迁移失败不该拦住整个资料库）。否则所有会话在副本上的截图都带着假报错。
 2. 主人提的问题全部复现，并找到了代码出处：悬浮球的转圈、记录开关、空「提示」行；菜单栏只剩两颗按钮；会议建议是独立窗口；录音被切段且名字写死；关于我空白是因为记忆和整理从没在这个库上跑过，页面却只说「尚未配置模型」。
-3. 「今天」现在不是主人选定的横向时间线；它的段名在 Swift 里用来源种类兜底，出现「屏幕」「AI 会话」这类机制标题。段名、主线、状态句应由核心整理好提供（[第 1 节第 3 条](../plans/experience-reset.md#standard)）。
+3. 「今天」现在不是主人选定的横向时间线；它的段名在 Swift 里用来源种类兜底，出现「屏幕」「AI 会话」这类机制标题。段名、主线、状态句应由核心整理好提供（[第 1 节第 3 条](../archive/experience-reset.md#standard)）。
 4. 给样张会话：悬浮球（球即状态、去掉记录开关和空提示行、会议建议并入球旁）、菜单栏（状态句 + 四个动作 + 接下来一件事）、资料卡（名字 / 时长 / 人数 / 摘要 / 转写状态，去掉灰按钮）。
 5. 给实现会话：删第 11 节的旧路径；修第 12 节的跨页问题；设置里的「运行」按钮、矛盾文案、子路由不滚动、过期文案。
 6. 等主人决定：悬浮球默认显示还是隐藏；会议提醒是否包括浏览器、要不要「这个应用别再问」；「今天」改成时间线后「回看」还留不留、两者怎么分工；诊断页是否保留硬件信息；隐私页两层授权何时按 release-recovery 收进高级。

@@ -139,7 +139,7 @@ App、挂接的 Pi、外部 agent 读同一份整理好的数据，经同一套�
 | 不直接调用模型服务商；要用模型时请核心代为调用 | 靠自觉 |
 | 页面只组合 `DesignSystem` 里的组件和样式常量，见[界面规范](specs/design-system.md) | `apps/macos/script/check_style.sh` |
 | 界面文字写 `L("中文")`，在 `apps/macos/Resources/Localizable.en.json` 补英文 | `python3 apps/macos/script/localize_sources.py --check` |
-| 不再往[架构总图第 9 节](architecture.md#debts)列出的位置加逻辑 | 靠自觉 |
+| 不再往[待迁移的 Swift 代码](architecture.md#debts)列出的位置加逻辑 | 靠自觉 |
 
 ### 3.4 技能与扩展（`agents/`）
 

@@ -365,22 +365,13 @@ Mac 桌面采集直接写入本库，原桌面账本只在切换时读一次。�
 | `browser.visit` 导入 | 未实现 | kind 已登记，导入未开启（见[连接器](connectors.md)） |
 | 分级、保真度、精简记录、用量汇总、`chunk_families`、`evidence`、`retention_policies`、`settings` 等表 | 未实现 | 数据模型规格设计了这些表，代码里没有；见[数据模型](data-model.md) |
 | 墓碑原因 `compacted` | 未实现 | 随压缩功能一起加 |
-| 可迁移包导出与导入 | 未实现 | 见下 |
+| 开放导出 | 未实现 | 第一版给出已确认的认识及其出处、用户勾选的原始资料。格式待设计。整库恢复走[备份](../data-migration.md#命令) |
 | 中文检索方案定稿 | 部分实现 | 现为 trigram 加 5000 段受限字面匹配；是否改为二字切分列，待用中英混合问题集比较 |
 | `focus_distance` 阈值与排序权重 | 设计中 | 默认见第 10 节；待用真实窗口对比 |
 | SQLite `synchronous` 级别与写入开销 | 设计中 | 现为 `FULL`；待长期测量 |
 | 旧桌面账本迁移与对账代码删除 | 未实现 | 代码仍在 |
 
-**导出映射**（未实现）：计划把库内容导出为可迁移包（范围 `agent_text`、`evidence_selected`、`full_owned`），包不需要本服务和任何模型即可阅读；导入先暂存再校验，按 `(source_id, source_key)` 与 `(artifact_id, revision)` 幂等写入，冲突进入冲突区，不覆盖已有数据。
-
-| 本库内容 | 可迁移包中的形式 |
-|---|---|
-| `events` 和 `event_text` | 每条事件一个 `core.observation` 系列 artifact（`desktop.*`、`calendar.*` 等类型），正文按段落顺序还原，附 selector |
-| `blobs` | `blobs/<sha256>`，manifest 中列出 hash 和大小 |
-| `threads` | 独立 artifact，事件通过引用指向它 |
-| `episodes`、`memories`、`corrections` | 对应层的 artifact，保留 revision 和来源 |
-| `sources`、`clients`、`ai_*` 配置 | 写入 manifest 的配置部分，**不含**任何密钥和令牌 |
-| `ai_calls`、`access_log` | 仅 `full_owned` 范围导出，JSONL 格式 |
+第一版开放导出按[产品意图](../product.md#principles)确定范围。更早的[导出包草案](../archive/portable-export-draft.md)留作参考。
 
 <a id="sources"></a>
 

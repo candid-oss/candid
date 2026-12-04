@@ -4,9 +4,9 @@
 
 # Candid
 
-**你的一天，留在你的 Mac 上，交给你选择的 AI。**
+**看懂自己的一天，把有出处的认识交给你选的 AI。**
 
-一个本地优先的采集与上下文底座：Candid 安静地记录你选择记录的内容，作为证据保存在你自己的电脑上，再通过有范围、可审计、可撤销的方式，让你选择的 AI 理解你。
+Candid 在 Mac 上整理你选择记录的资料。你可以查看一条认识的依据、改正它，并决定哪些 AI 能读。
 
 [![CI](https://github.com/candid-oss/candid/actions/workflows/ci.yml/badge.svg)](https://github.com/candid-oss/candid/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
@@ -21,46 +21,13 @@
 > [!NOTE]
 > Candid 处于早期开发阶段（0.1），安装包尚未使用 Developer ID 签名。难免有粗糙之处，欢迎[反馈问题](https://github.com/candid-oss/candid/issues)。
 
-## 为什么做 Candid
+## 现在能做什么
 
-AI 助手有多好用，取决于它有多了解你；可现在每开一个对话，你都要重新交代一遍背景。能帮你积累背景的工具，要么把数据传到别人的云上，要么什么都录、整包交出去。
+- 选择要记录的内容。「今天」的横向时间线可以看窗口、截图和 AI 提问。「资料」可以找文件、回放录音。
+- 接入以前的 AI 会话、项目文件夹、邮件或日历。配好模型后，「关于我」会随整理进度显示有出处的初步认识。
+- 通过 MCP 接入 Codex 或 Claude Code 等 AI。各访问方单独授权，有访问记录，随时可以撤销。
 
-Candid 选择另一条路：
-
-- 🔒 **本地优先**：数据只在你的 Mac 上。没有遥测，不需要账号，没有我们的云。
-- 👁️ **采集可见**：每次启动默认暂停，菜单栏的圆点始终告诉你 Candid 有没有在记录。
-- 🧾 **证据优先**：原始记录、片段与记忆分层保存；每条 AI 推断都保留来源、模型与置信度。
-- 🔑 **按范围授权**：每个 AI 客户端有独立令牌和范围，每次查询都有审计，随时可以撤销。
-- 🧩 **AI 由你选**：Claude Code、Codex 或任何 MCP 客户端，都通过同一套工具和权限读取你的时间线。
-
-## 能记录什么
-
-| 来源 | 保存的内容 |
-|---|---|
-| 🖥️ 电脑活动 | 应用、窗口、焦点与选中文字、可读的页面文字；可按应用开关和排除 |
-| 📸 截图 | 只在你开启并选择应用后记录；文字识别在本机完成 |
-| 🎙️ 录音 | 麦克风与系统声音（例如通话），分段保存，崩溃也不丢 |
-| 🗣️ 语音 | 可选的本地转写与说话人分离（Apple Silicon） |
-| ✉️ 邮件与日程 | 本机「邮件」数据或 IMAP，可设筛选规则；日历与提醒显示在 AI 页 |
-| 🤖 AI 会话 | 你在 Claude Code、Codex 里的指令，并关联到当时在做的事 |
-
-## 工作方式
-
-```mermaid
-flowchart LR
-    subgraph Mac["你的 Mac"]
-        A["Candid App<br/>SwiftUI · 采集 · 界面"] -- "Unix 套接字" --> C["Candid 核心<br/>Rust · 时间线 · 审计"]
-        C --> D[("时间线库<br/>SQLite + 原件")]
-        V["语音服务<br/>可选 · 本机"] <-- "HTTP 127.0.0.1" --> C
-    end
-    C -- "MCP / 本地接口<br/>按范围的令牌" --> E["你的 AI<br/>Claude Code · Codex · …"]
-```
-
-- **[core/](core/README.md)**：Rust 核心，负责存储、入库、查询工具、权限与审计、后台处理、MCP 服务和 `candid` 命令。
-- **[apps/macos/](apps/macos/README.md)**：SwiftUI App，以辅助进程运行核心。
-- **[agents/](agents/README.md)**：AI 页挂接 agent 的扩展与技能。
-- **[services/voice/](services/voice/README.md)**：可选的本地语音服务。
-- **[docs/](docs/README.md)**：[产品定位](docs/product.md)、[架构总图](docs/architecture.md)、[工程规范](docs/engineering.md)、契约清单、各模块规格与决策记录。
+[首次使用](docs/specs/fresh-start.md) · [现行功能](docs/specs/README.md) · [产品意图](docs/product.md)
 
 ## 快速开始
 
@@ -87,17 +54,13 @@ cd candid
 apps/macos/script/build_and_run.sh
 ```
 
-App 启动后默认暂停。想先看看又不碰真实数据：
+也可以先用合成样例体验：
 
 ```bash
 apps/macos/script/build_and_run.sh --mock
 ```
 
-之后可以按需：
-
-- **AI 页**：在「设置 → 组件」里按需安装 Node 和 agent 运行环境（App 不打包它们）。
-- **转写**：部署[语音服务](services/voice/README.md)。
-- **接入自己的 AI**：在「设置 → 外部访问」登记客户端，得到 Claude Code 或 Codex 可直接使用的 MCP 配置。
+第一次用时，选择记录权限和历史来源，再点「开始记录」。可以先跳过模型设置，之后再开整理。要转写录音，到「设置 → AI → 语音」下载本机模型。接入自己的 AI，到「设置 → 连接 → 外部 AI 工具」。
 
 ## 隐私与安全
 

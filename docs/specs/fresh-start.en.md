@@ -1,22 +1,18 @@
-# Fresh start and the first processing run
+# First launch, first results, and library maintenance
 
 [中文](fresh-start.md) · **English**
 
-**Status**: implemented (2026-12-02). Import, undo and the processing path were verified on a copy of a real library; a whole three-day run has not finished on a copy yet (see [Not implemented and open](#open)).
-
-This spec covers the two steps of a cold start: the **fresh start** (archive the library whole and start a new one with only the last few days) and the **first processing run** (one click from the user organizes those days in one go, and About me shows a first understanding). It does not cover how each curation step works (see [Curation](curation.en.md)), job scheduling and the power gate themselves (see [Model calls](models.en.md)), or how the understanding is published (see [memory organization and deliverables](memory-runtime.en.md)).
+**Status**: Partially implemented. Onboarding, first processing, and archive/undo are wired up. The complete first run from a clean Mac account still needs acceptance testing.
 
 <a id="overview"></a>
 
-## 1. Overview
+## 1. From an empty library to About Me
 
-When the history is long, organizing all of it at once costs too much power and takes too long. A cold start does only the last few days:
+On a new Mac, choose what to record and grant the permissions you need. Set up models or choose to record only. Under History Sources, you can opt in to detected AI sessions, mail, project folders, and calendar data. Then click Start Recording. These choices import earlier material from your own sources. Each source follows its own authorization and import rules. [Connectors](connectors.en.md#connector-table)
 
-1. `candid fresh-start` ("Start from the last few days" in the App) archives the library whole, read-only and as it was, and builds a new library in its place with only the raw records of the last few days.
-2. The first processing run does the screenshot excerpts, blocks and their readings, items, people and understanding for those days in one go. It adds no job kind and no loop of its own; it only admits those days' data-layer jobs like Run Now.
-3. While it runs, About me shows which day it is reading, what it is doing and how long is left; when it ends, About me shows the first understanding and its evidence.
+With models ready, onboarding starts the first processing run and opens About Me when that start succeeds. The run processes the last three days by default and gives the newest day priority. About Me shows progress and displays insights with evidence as they are published. The sources' import windows and the first processing window are independent. With Record Only selected, recording and review are available and organizing stays paused.
 
-An old library can also skip the archive and start the first run on its last few days from About me.
+"Start from the last few days" is a maintenance action for an existing Candid library. It keeps the old library as an archive and creates a smaller one. A new user can import old conversations, projects, and mail without using this action. [Archive and undo](#archive)
 
 <a id="archive"></a>
 
@@ -52,7 +48,7 @@ Command-line flags are in [Data migration](../data-migration.md#fresh-start).
 
 ## 5. First processing run
 
-It starts with one click on "Start organizing" from the user (or `candid fresh-start --process`); no timer starts it. It lives in `candid-store/src/fresh_start/run.rs`; the App uses `POST /local/fresh_start` (`status`, `plan`, `start`, `pause`, `resume`; local channel only, tokens refused).
+Starting recording from onboarding with models ready, clicking "Start organizing" in About Me, or running `candid fresh-start --process` can start the first run. It lives in `candid-store/src/fresh_start/run.rs`; the App uses `POST /local/fresh_start` (`status`, `plan`, `start`, `pause`, `resume`; local channel only, tokens refused).
 
 - **Start**: needs models for the `vision` and `summary` roles, otherwise `waiting_model`. Starting turns on "Let Candid organize" and the four data-layer features (screenshot excerpts, block summaries, item extraction, people judgement); when the configured model is in the cloud, the four may use it and the skills' remote sources gain every source not revoked ([decision log 2026-12-01](../decisions/log.md): a configured model means the data layer is on and may use the configured cloud service). The automatic-processing start of excerpts and block reading, the excerpt cursor and the item floor move to the first day of the window, so older data in the window is processed. An old library whose data layer is off gets it turned on here, with no separate entry point.
 - **Admission**: while it runs, data-layer jobs in the window (`screen.excerpt`, `context.read`, `items.extract`, `people.judge`, `memory.organize`) are admitted like Run Now: they do not wait for mains power, are not held by the saver pace, and are not cut off by a feature's daily call limit. The money limit, source authorization and model availability are checked as usual, and CPU and wall time are accounted as usual (`jobs.cpu_ms`). Recordings and their workflows are not part of it. All these job kinds are registered in `JOB_CLASSES` and the parallel rules are unchanged: at most four at once in the cloud, and excerpts of one window read in order.
@@ -74,7 +70,7 @@ It starts with one click on "Start organizing" from the user (or `candid fresh-s
 
 <a id="app"></a>
 
-## 7. In the App
+## 7. Progress in About Me and the archive action
 
 - **Offer**: after onboarding, a library with more than seven days that never had a first run and is not a demo is offered "Start from the last few days" once: what will be archived, how many days to keep (1, 3 or 7), and which provider gets the content. "Not now" closes it; About me can open it later.
 - **While archiving**: recording pauses, the core stops, `candid fresh-start --process` runs, and the step shows as "checking the library / archiving the old library / bringing the last days / starting to organize". When it finishes the core and recording come back without relaunching the App, and About me opens.
@@ -100,8 +96,14 @@ It starts with one click on "Start organizing" from the user (or `candid fresh-s
 
 ## 9. Not implemented and open
 
-- **Backfilling the archive** (not implemented): the archive path is recorded; the command and rules to bring it back are not built.
-- **Screenshot volume**: with the new-content check and the per-window rate cap, three days on a real copy dropped from about 4,300 excerpt jobs to about 1,741; one AI chat window is still about 700, read in order, about 3.6 hours, and the estimate shows that time.
-- **Understanding step**: with the core's fixed workflow ([memory organization and deliverables](memory-runtime.en.md#fixed-flow)) the first About me appeared about 2 minutes after the start on the three-day copy. It writes A1–A4 only; observations and threads are not written (not implemented). Incremental updates are no longer refused: an old entry's evidence carries over; A3 is written from the list of people the user deals with.
-- **Understanding with LM Studio on this Mac** (open): understanding accepts only Ollama on this Mac or HTTPS cloud; with the summary role on a local LM Studio, the understanding step waits forever.
-- **Estimate error** (unverified): the estimate has not been checked against a whole run on a real copy.
+- **Clean Mac acceptance** (unverified): exercise the full path from an empty library, optional source authorization, and Start Recording to the first cited insight. Check the first result and time estimate at each stage. [Feedback on onboarding and progress](../feedback.md#d4)
+- **Backfilling the archive** (not implemented): the archive path is recorded. Undo restores the entire archive, and selectively bringing archived history back still needs a command and a merge rule.
+- **Old jobs waiting for authorization** (unverified): loopback LM Studio can write insights. Block reading also treats an older loopback provider without a destination field as local unless it is marked cloud. Retry jobs that kept the old waiting reason and check the progress card. [Model destination and feedback](../feedback.md#d3)
+- **Insights outside the first four areas** (not implemented): see [the organizing workflow](memory-runtime.en.md#fixed-flow).
+
+<a id="sources"></a>
+
+## 10. Sources
+
+- [Fresh Mac onboarding feedback](../feedback.md#d4)
+- [Archive and first processing decision](../decisions/log.md)

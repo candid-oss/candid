@@ -153,32 +153,24 @@ The app reads and writes the setting through the [local channel](local-channel.e
 
 ## 5. Two Ways: Automatic in the Core and the Attached Agent
 
-Today and the floating ball are where you can talk to AI and work with content in the app. We do not build the agent ourselves: we attach an external Pi, with our own interface, extension and strict guardrails, and we do not use pi-agent-core to build a loop.
+The core runs fixed background workflows. The floating panel uses attached Pi for conversations and skills. [Attached agent and skill rules](agents.en.md)
 
-The core stores the conversation history. Opening the AI page imports the old per-conversation files and retires a file after the core confirms its identity. User messages are kept long-term. After 30 days, an assistant message or a tool result is available as a compact summary and citations. The App's Pi runs keep their active sessions in memory.
-
-Attaching Pi, the three tool levels, skills and hooks, and the quality gate for automatic triggers are in [Attached Agent and Skills](agents.en.md).
+The core stores the conversation history. The app can import old conversation files and removes a file after the core verifies its identity. User messages are kept long-term. After 30 days, assistant messages and tool results are available as summaries and citations. Pi holds the running conversation in memory.
 
 <a id="ai-page"></a>
 
-### 5.1 Today and the Agenda
+### 5.1 Today and the floating panel
 
-Model, feature, and skill controls in Settings are described in [Models](models.en.md). Today contains the agenda and the conversation.
+The Mac opens Today as a [horizontal timeline](design-system.en.md#timeline-lanes). The main window's conversation shortcut opens the floating panel. That panel is where users ask questions and continue conversations. Answer citations reopen currently authorized evidence.
 
-- The schedule, reminders, items needing attention, and daily review appear in one column. The conversation follows them, with the composer pinned to the bottom. Ask AI attaches a schedule item or candidate to the composer. Today and the floating ball share the current conversation. Today shows counts for queued, running, and failed processing jobs, with details for canceling or retrying them.
-- When Today opens, it reads the schedule and reminders due today or overdue through EventKit. [Calendar and Reminders ingest](connectors.en.md#calendar-sync) is optional. When you create, change, complete or delete reminders and events yourself, no proposal is used (deletion asks once more). Pi can make the same changes only as proposals, and approving a deletion proposal also asks once more.
-- A skill or a long operation turns into progress plus "Cancel" after you click it, and cancelling stops this round.
-- How the conversation looks: one line above the answer says what it looked up, and can be expanded to see each call. Citations are written as `[[event_id]]`, shown in the interface as clickable citations that jump to the timeline. Typing `@` can cite a record. Conversations exist only on this machine, and can be searched and deleted.
-- Every AI output shows who produced it (rule, model or Pi), which records it is based on, and when. Each can be changed, confirmed or rejected; changes are written to `corrections` and still apply after a recompute.
-
-The interface behavior above exists on the Swift side (`AISkills.swift`, `AutomationModel.swift` and others); the exact form of each item has not been checked one by one (unverified).
+The app reads calendar data through EventKit. With [calendar and reminders ingest](connectors.en.md#calendar-sync) enabled, core queries and the menu bar can use it. See [the selected home layout](../design/today.md) for the calendar, to-do list, and question input planned for the main window.
 
 <a id="commitments"></a>
 
 ## 6. Commitments and Reminders
 
 1. Extraction (`item-extract`, see [People and Items](people-items.en.md)) produces candidates such as commitments, requests and deadlines from conversations, mail and recordings. Candidates can also be written by Pi's `pv_commitment`, stored as `memories` (`kind = commitment`, candidate state).
-2. Candidates appear in the daily review and in Today’s "Needs your attention" (待你处理), where you can confirm, edit or ignore them.
+2. The app agenda endpoint can read candidates and accept confirmation or dismissal. The full workflow in the redesigned Today home is pending.
 3. After confirmation a proposal is created (`create_reminder` or `create_calendar_event`). After you approve each one, the app writes it to Reminders or the calendar through the system interface, and the receipt is written back to the proposal. There is no automatic approval for now.
 4. Your handling is fed back to the next extraction: its input includes items you recently ignored; only an explicit done operation counts as done, and "it did not appear again" does not (`core/crates/candid-store/src/item_extract.rs`).
 
@@ -190,7 +182,7 @@ The interface behavior above exists on the Swift side (`AISkills.swift`, `Automa
 | `proposal` (`decision`: `approve`, `reject`, `executed`, `failed`; may carry `receipt`, `error`) | Advance a proposal: `pending → approved → executed \| failed`; a failure can be retried or rejected; `approve` is valid only for proposals that are `pending` or `failed` and of an executable kind; the approval is recorded in the core first and then written to the system, and the receipt (`receipt.item_id`) or the failure reason is written back to the proposal |
 | `commitment` (`decision`: `confirm`, `ignore`; may carry `due`) | Decide a candidate; `confirm` creates a `create_reminder` proposal |
 
-The executable kinds are `AGENDA_EXECUTABLE_KINDS` (seven, the same as the proposal level of the [three tool levels](agents.en.md#pi-guardrails)). "Add to reminders" on Today = confirm the candidate + create the proposal + approve.
+The executable kinds are `AGENDA_EXECUTABLE_KINDS` (seven, the same as the proposal level of the [three tool levels](agents.en.md#pi-guardrails)). Adding an extracted commitment to Reminders requires confirming it and approving the resulting proposal.
 
 <a id="references-skill"></a>
 
