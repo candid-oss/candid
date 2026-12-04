@@ -183,7 +183,7 @@ fi
 
 # ---- 4. 截图 ----
 shoot() { python3 "$HELPER" shoot --qa "$QA" --timeout "$TIMEOUT" --log "$OUT/shots.json" "$@" || true; }
-shoot --name today --command "page today"
+shoot --name today --command "onboarding close" --command "page today"
 shoot --name today-1440x900 --command "size 1440x900" --command "page today"
 # 整理过的一段：播放头放到当天最长的已整理段中间，详情显示段名和主线。
 shoot --name today-block-1440x900 --command "size 1440x900" --command "page today" --command "block"
