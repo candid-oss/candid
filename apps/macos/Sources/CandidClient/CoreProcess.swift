@@ -64,9 +64,8 @@ public struct CoreLaunch: Sendable, Equatable {
 
 /// Keeps one core answering on the socket. It starts `candid serve`, restarts it with backoff when it exits
 /// (1, 2, 4 … 60 s; reset after a minute of healthy running). Four identical failures stop automatic retries.
-/// A healthy core already on
-/// the socket (another instance of the App) is used as is and never started twice; the data root's lock refuses a
-/// second writer anyway (exit 75), which is retried like any other exit.
+/// Reuse a healthy core already on the socket. If its lock refuses our launch (exit 75), give that core the startup
+/// window to answer before trying another launch.
 @MainActor public final class CoreSupervisor {
     private struct Exit: Sendable {
         let status: Int32
@@ -147,8 +146,12 @@ public struct CoreLaunch: Sendable, Equatable {
         var failures = 0
         var repetitions = 0
         var lastReason: String?
+        var launchRefusedByLock = false
         while !Task.isCancelled && !stopping {
-            let existing = try? await channel.health()
+            if failure != nil { state = .starting }
+            // A bound socket can be busy opening a large library. Wait for the existing core instead of spending
+            // the short retry window repeatedly asking it to yield the lock.
+            let existing = try? await channel.health(timeout: launchRefusedByLock ? startupTimeout : 2)
             guard !Task.isCancelled else { return }
             if let health = existing, health.ok {
                 // Someone else's core (another instance of the App): use it while it answers. Its change feed stays open
@@ -156,6 +159,7 @@ public struct CoreLaunch: Sendable, Equatable {
                 failure = nil
                 state = .running(pid: health.pid, owned: false)
                 failures = 0; repetitions = 0; lastReason = nil
+                launchRefusedByLock = false
                 let followed = ContinuousClock.now
                 for await _ in channel.events() where Task.isCancelled || stopping { break }
                 // A feed refused at once (too many subscribers) must not become a busy loop.
@@ -209,6 +213,7 @@ public struct CoreLaunch: Sendable, Equatable {
             }
             let delay = backoff(failures)
             failures += 1
+            launchRefusedByLock = exit.map { !$0.signalled && $0.status == 75 } ?? false
             let code = terminatingSince != nil ? L("核心启动超时") :
                 exit.map { exit in
                     if exit.signalled { return L("被信号 %@ 终止", exit.status) }
