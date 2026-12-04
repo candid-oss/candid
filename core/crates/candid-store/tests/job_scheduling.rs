@@ -42,6 +42,30 @@ fn background_queue_runs_by_priority_then_by_age() {
 }
 
 #[test]
+fn promoting_a_chat_frame_preserves_older_frames_and_the_power_gate() {
+    let (fx, now) = clocked("sched-chat");
+    let s = &fx.store;
+    let shot = |key: &str, title: &str, at: i64| {
+        let mut event = IngestEvent::new(key, "screen.shot", Some(at));
+        event.app_name = Some("微信".into());
+        event.title = Some(title.into());
+        s.ingest(&IngestBatch::events(&fx.source, vec![event])).unwrap();
+        s.event_id(&fx.source, key).unwrap().unwrap()
+    };
+    let early = enqueue(s, "screen.excerpt", &shot("early", "合成群（2）", START));
+    now.fetch_add(86_400_000, Ordering::Relaxed);
+    let other = enqueue(s, "screen.excerpt", &shot("other", "另一个合成群", START + 86_400_000));
+    let newer = enqueue(s, "screen.excerpt", &shot("newer", "合成群（3）", START + 86_400_000));
+    let request = |id: &Value| s.job_command(&json!({"action":"run_now","id":id})).unwrap();
+    request(&newer["id"]);
+    let ids = || s.pending_job_queue().unwrap().into_iter().map(|job| json!(job.0)).collect::<Vec<_>>();
+    assert_eq!(ids(), [early["id"].clone(), newer["id"].clone(), other["id"].clone()]);
+
+    s.power_set_pace("manual").unwrap();
+    assert_eq!(ids(), [newer["id"].clone()], "order does not grant an automatic frame power admission");
+}
+
+#[test]
 fn unknown_kinds_are_not_background_work() {
     let (fx, _) = clocked("sched-unknown");
     enqueue(&fx.store, "something.else", "x");

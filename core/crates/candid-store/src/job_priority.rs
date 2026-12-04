@@ -5,8 +5,8 @@
 //! ([`crate::power`]) and the energy ledger, so a new background job kind is one line here and everything else
 //! follows. A kind that appears in code without a line here fails the `every_job_kind_is_registered` test.
 //!
-//! P0 is the interactive lane (`complete()`, compose, Pi): it never queues here. Background lanes are P1..P3;
-//! today's evidence goes first, then priority and age.
+//! P0 is the interactive lane (`complete()`, compose, Pi): it never queues here. Individually requested queue
+//! jobs go before automatic P1..P3 work. Admission (power, organization, budget) is separate from this order.
 
 /// How much power one run takes; the power gate decides from this alone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -104,6 +104,12 @@ pub fn class_of(kind: &str) -> Option<&'static JobClass> {
 /// 1 (first) to 3 (last) for background kinds.
 pub fn job_priority(kind: &str) -> u8 {
     class_of(kind).map_or(DEFAULT_PRIORITY, |c| c.priority)
+}
+
+/// First-run bulk admission reuses the Run Now power flag, but keeps its ordinary processing order.
+pub(crate) fn requested_priority(kind: &str, manual: i64, first_run: bool) -> bool {
+    manual == crate::feature_settings::REQUESTED_AT_USUAL_PACE
+        || (manual == 1 && !(first_run && crate::fresh_start::run::RUN_KINDS.contains(&kind)))
 }
 
 /// Registered cost of a kind; an unknown kind counts as heavy (the gate stays conservative).

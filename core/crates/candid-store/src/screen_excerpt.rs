@@ -133,6 +133,11 @@ pub(crate) fn chat_title(title: &str) -> String {
     member_suffix(t).map_or(t, |(name, _)| name).to_string()
 }
 
+pub(crate) fn excerpt_order_group(app: &str, title: &str) -> String {
+    let title = if chat_app(app) { chat_title(title) } else { title.to_string() };
+    format!("excerpt\u{1}{app}\u{1}{title}")
+}
+
 fn member_suffix(title: &str) -> Option<(&str, u32)> {
     let rest = title.trim().strip_suffix([')', '）'])?;
     let open = rest.rfind(['(', '（'])?;
@@ -535,12 +540,12 @@ impl TimelineStore {
         Ok(sha256_hex(&serde_json::to_vec(&json!([self.fingerprint_stored(frame)?, row.3]))?))
     }
 
-    /// The window a screenshot belongs to (app and title), for keeping one window's excerpts in order.
+    /// The screenshot's append group. A chat group keeps the same identity when its member count changes.
     pub fn excerpt_window(&self, shot: &str) -> Result<Option<String>> {
         self.db.first(
-            "SELECT COALESCE(app_name,'')||char(1)||COALESCE(title,'') FROM events WHERE event_id=?",
+            "SELECT app_name,title FROM events WHERE event_id=?",
             &[text(shot)],
-            |r| r.text(0),
+            |r| excerpt_order_group(&r.text(0), &r.text(1)),
         )
     }
 
