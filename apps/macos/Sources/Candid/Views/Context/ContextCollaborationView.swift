@@ -15,6 +15,12 @@ struct ContextCollaborationView: View {
     @ViewState private var retry = 0
     @ViewState private var busy = false
     @ViewState private var problem: String?
+    @ViewState private var removing: RemovalConfirmation?
+
+    private struct RemovalConfirmation {
+        let target: URL
+        let data: Data
+    }
 
     private var target: URL? {
         guard allowsInstallation, !directory.isEmpty else { return nil }
@@ -55,13 +61,12 @@ struct ContextCollaborationView: View {
         VStack(alignment: .leading, spacing: Space.m) {
             Text(L("协作说明只收录你改写过、并设为允许外部 AI 读取的协作相关认识。没有符合条件的认识时会提供通用说明。"))
                 .typography(.secondary).foregroundStyle(.secondary)
-            if let preview = current.preview, let key = current.previewKey, !preview.isEmpty {
+            if let preview = current.preview, current.previewKey != nil, !preview.isEmpty {
                 InlinePanel {
                     VStack(alignment: .leading, spacing: Space.s) {
                         SectionHeader(title: L("预览协作说明"))
                         Text(preview).typography(.body).textSelection(.enabled)
-                        ConfirmButton(title: L("发布协作说明"), confirmTitle: L("发布")) { publish(current) }
-                            .id(key)
+                        PrimaryButton(title: L("发布协作说明")) { publish(current) }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -94,8 +99,8 @@ struct ContextCollaborationView: View {
                 switch installed {
                 case .missing:
                     if let current, !current.text.isEmpty {
-                        ConfirmButton(title: L("安装"), confirmTitle: L("写入此目录")) { apply(.install(current), to: target) }
-                            .id(current.version)
+                        ContextFeedback(text: L("此目录尚未安装协作说明。"))
+                        PrimaryButton(title: L("安装")) { apply(.install(current), to: target) }
                     } else {
                         ContextFeedback(text: L("发布后可以安装。"))
                     }
@@ -122,11 +127,16 @@ struct ContextCollaborationView: View {
             }
             HStack(spacing: Space.xs) {
                 if let current, !current.text.isEmpty, current.version != version || current.text != text {
-                    ConfirmButton(title: L("更新"), confirmTitle: L("替换此副本")) { apply(.update(current, matching: data), to: target) }
-                        .id(current.version)
+                    PrimaryButton(title: L("更新")) { apply(.update(current, matching: data), to: target) }
                 }
-                ConfirmButton(title: L("移除"), confirmTitle: L("移到废纸篓")) { apply(.remove(matching: data), to: target) }
-                    .id(data)
+                if removing?.target == target, removing?.data == data {
+                    QuietButton(title: L("取消")) { removing = nil }
+                    QuietButton(title: L("移到废纸篓"), role: .destructive) { confirmRemoval(at: target, matching: data) }
+                } else {
+                    QuietButton(title: L("移除")) {
+                        removing = RemovalConfirmation(target: target, data: data)
+                    }
+                }
             }
             if let current, !current.text.isEmpty, current.text != text {
                 DisclosureRow(L("查看差异")) {
@@ -141,6 +151,12 @@ struct ContextCollaborationView: View {
                 }
             }
         }
+    }
+
+    private func confirmRemoval(at target: URL, matching data: Data) {
+        guard removing?.target == target, removing?.data == data else { return }
+        removing = nil
+        apply(.remove(matching: data), to: target)
     }
 
     private func fetchProfile() async -> ContextCollaborationProfile? {
@@ -182,6 +198,7 @@ struct ContextCollaborationView: View {
     }
 
     private func chooseDirectory(_ selected: URL) {
+        removing = nil
         if directory == selected.path, let target { apply(.read, to: target); return }
         problem = nil
         installed = nil

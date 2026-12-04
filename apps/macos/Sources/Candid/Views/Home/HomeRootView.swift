@@ -372,7 +372,7 @@ struct HomeRootView: View {
         FloatingControl.shared.closePanel()
         showingConversation = true
         session.setTimelineVisible(false)
-        if activate { raiseMainWindow() }
+        if activate && !QASnapshot.isActive { raiseMainWindow() }
     }
 
     private func openAboutEntry(_ id: String) {

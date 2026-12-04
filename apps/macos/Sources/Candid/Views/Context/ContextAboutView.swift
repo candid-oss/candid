@@ -271,6 +271,7 @@ private struct ContextEntryDetail: View {
     @ViewState private var mutation = ContextMutation()
     @ViewState private var edit: Edit?
     @ViewState private var draft = ""
+    @ViewState private var scopeProblem: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s) {
@@ -333,6 +334,7 @@ private struct ContextEntryDetail: View {
 
     private func choose(_ edit: Edit) {
         mutation.dismissError()
+        scopeProblem = nil
         self.edit = edit
     }
 
@@ -347,12 +349,14 @@ private struct ContextEntryDetail: View {
                 Text(L("同样的依据将不会再提出这条认识。")).typography(.secondary)
                 QuietButton(title: L("否认这条认识"), role: .destructive) { submit(.deny(target: current.id)) }
             case .scope:
+                Text(L("当前读者范围：%@", contextAudienceTitle(current.audience))).typography(.secondary)
                 ForEach(ContextAudience.allCases, id: \.self) { level in
                     Button { submit(.audience(target: current.id, level: level)) } label: {
                         Label(contextAudienceTitle(level), systemImage: current.audience == level ? "checkmark.circle.fill" : "circle")
                     }
                     .disabled(current.audience == level)
                 }
+                if let scopeProblem { InlineMessage(kind: .warning, text: scopeProblem) }
             }
             QuietButton(title: L("取消")) { self.edit = nil; mutation.dismissError() }
         }
@@ -365,8 +369,25 @@ private struct ContextEntryDetail: View {
 
     private func submit(_ request: ContextWrite) {
         Task {
-            let accepted = await mutation.submit(request, via: channel, refresh: refresh)
-            if accepted { edit = nil; draft = "" }
+            scopeProblem = nil
+            let accepted = await mutation.submit(request, via: channel) {
+                await refresh()
+                if case let .audience(target, requested) = request {
+                    await confirmAudience(requested, entryID: target)
+                }
+            }
+            if accepted, scopeProblem == nil { edit = nil; draft = "" }
+        }
+    }
+
+    private func confirmAudience(_ requested: ContextAudience, entryID: String) async {
+        let page = try? await channel.read(.aboutMe(entries: [entryID]))
+        guard let effective = page?.items.first(where: { $0.id == entryID })?.audience else {
+            scopeProblem = L("读者范围暂时无法核对，请重试。")
+            return
+        }
+        if effective != requested {
+            scopeProblem = L("这条认识仍是「%@」可读。协作说明会按这个范围处理。", contextAudienceTitle(effective))
         }
     }
 }

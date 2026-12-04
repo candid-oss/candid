@@ -73,9 +73,14 @@ struct ContextFirstRunProgress: View {
     private var stageLine: String {
         guard let stage = status.activeStage else { return L("正在检查还有哪些记录需要整理") }
         let action = FreshStartModel.stageTitle(stage.id)
-        guard let modelName else { return action }
         let role = stage.id == "screen" ? "vision" : "summary"
-        return L("%@ · 配置的模型：%@", action, modelName(role))
+        if let name = modelName?(role), name != L("自动") {
+            return L("%@ · 配置的模型：%@", action, name)
+        }
+        if role == "summary", let provider = status.provider {
+            return L("%@ · 整理服务：%@", action, provider)
+        }
+        return action
     }
 
     private func waitingText(_ reason: String) -> String {
@@ -94,9 +99,10 @@ struct ContextFirstRunProgress: View {
 
     private func waitingAction(_ reason: String) -> (title: String, run: () -> Void)? {
         switch reason {
-        case "waiting_model_offline", "waiting_authorization", "waiting_model", "waiting_destination", "waiting_feature_remote",
-             "waiting_organization", "waiting_manual":
+        case "waiting_model_offline", "waiting_authorization", "waiting_model", "waiting_destination",
+             "waiting_feature_remote":
             openModel.map { (L("设置模型"), $0) }
+        case "waiting_organization", "waiting_manual": openModel.map { (L("查看 AI 设置"), $0) }
         case "waiting_feature_source": openSources.map { (L("查看记录设置"), $0) }
         default: nil
         }

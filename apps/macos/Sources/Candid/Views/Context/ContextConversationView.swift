@@ -16,7 +16,7 @@ struct ContextConversationView: View {
                 QuietButton(title: L("返回"), action: dismiss).keyboardShortcut(.cancelAction)
             }
             transcript
-            if let problem = model.citationProblem ?? model.agentProblem {
+            if let problem = model.citationProblem {
                 InlineMessage(kind: .warning, text: problem)
             }
             composer
