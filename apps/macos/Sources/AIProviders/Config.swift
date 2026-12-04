@@ -31,14 +31,6 @@ public struct ProviderConfig: Codable, Sendable, Equatable {
         return assignment.fallback.filter { ref in destination(of: ref).map { $0 <= base } ?? false }
     }
 
-    /// Models that may be added as fallback for a primary model in the given destination.
-    public func fallbackCandidates(primary: ModelRef) -> [AIModel] {
-        guard let base = destination(of: primary) else { return [] }
-        return models.filter { m in
-            m.ref != primary && (provider(m.providerID).map { $0.enabled && $0.destination <= base } ?? false)
-        }
-    }
-
     /// Throws when the role breaks the "never fall back to a less local destination" rule or references unknown things.
     public func validate(_ assignment: RoleAssignment) throws {
         guard let primary = assignment.model else {

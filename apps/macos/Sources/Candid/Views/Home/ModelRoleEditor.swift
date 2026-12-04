@@ -19,22 +19,14 @@ struct ModelRoleEditor: View {
             Text(info.detail).typography(.secondary).foregroundStyle(.secondary)
             if !info.inUse { Tag(text: L("尚未使用")) }
             SettingRow(title: L("模型")) { picker }
-            if info.hasPrompt || primary != nil {
-                HStack(spacing: Space.xs) {
-                    if info.hasPrompt {
-                        ChipButton(title: L("提示词"), systemImage: "text.quote", emphasized: promptOpen) { promptOpen.toggle() }
-                    }
-                    if primary != nil {
-                        ChipButton(title: L("回退模型"), systemImage: "arrow.triangle.branch", emphasized: fallbackOpen) { fallbackOpen.toggle() }
-                    }
-                }
+            if let primary, let warning = warning(for: primary) {
+                InlineMessage(kind: .warning, text: warning)
+            }
+            if info.hasPrompt {
+                ChipButton(title: L("提示词"), systemImage: "text.quote", emphasized: promptOpen) { promptOpen.toggle() }
             }
             if choosing {
                 RoleModelChooser(model: model, info: info) { choosing = false }
-            }
-            if let primary, fallbackOpen {
-                if let warning = warning(for: primary) { InlineMessage(kind: .warning, text: warning) }
-                fallbackLine(primary)
             }
             if promptOpen {
                 InlinePanel {
@@ -54,11 +46,6 @@ struct ModelRoleEditor: View {
         .onChange(of: promptOpen, initial: true) { _, open in
             if open { draft = model.prompt(for: info.id) }
         }
-    }
-
-    private func name(_ ref: ModelRef) -> String {
-        let provider = model.config.provider(ref.providerID)?.name ?? "?"
-        return "\(provider) · \(model.config.model(ref)?.displayName ?? ref.modelID)"
     }
 
     private var picker: some View {
@@ -93,27 +80,5 @@ struct ModelRoleEditor: View {
         if m.probedMs == nil { return L("尚未测试这个来源，能力未知。") }
         if info.needsImages, m.supportsImages == nil { return L("来源没有说明这个模型能否看图；能用就行，不能用时会报错。") }
         return nil
-    }
-
-    private func fallbackLine(_ primary: AIModel) -> some View {
-        let candidates = model.config.fallbackCandidates(primary: primary.ref).filter { !(assignment?.fallback.contains($0.ref) ?? false) }
-        return HStack(spacing: 6) {
-            if let list = assignment?.fallback, !list.isEmpty {
-                Text(L("回退")).typography(.secondary).foregroundStyle(.secondary)
-                ForEach(list, id: \.self) { ref in
-                    Button { model.removeFallback(role: info.id, ref) } label: {
-                        HStack(spacing: 4) { Text(name(ref)); Image(systemName: "xmark").typography(.caption, .bold) }
-                            .typography(.secondary, .medium).foregroundStyle(.secondary)
-                            .padding(.horizontal, 9).frame(height: 22)
-                            .background(Capsule().fill(Surface.hover.color))
-                    }.buttonStyle(.plain).help(L("移除这个回退"))
-                }
-            }
-            if !candidates.isEmpty {
-                QuietMenu(title: L("＋ 回退")) {
-                    ForEach(candidates) { c in Button(name(c.ref)) { model.addFallback(role: info.id, c.ref) } }
-                }
-            }
-        }
     }
 }

@@ -249,18 +249,6 @@ import Observation
         }
     }
 
-    func addFallback(role: String, _ ref: ModelRef) {
-        guard var a = config.assignment(role) else { return }
-        if !a.fallback.contains(ref) { a.fallback.append(ref) }
-        commit { try $0.setAssignment(a) }
-    }
-
-    func removeFallback(role: String, _ ref: ModelRef) {
-        guard var a = config.assignment(role) else { return }
-        a.fallback.removeAll { $0 == ref }
-        commit { try $0.setAssignment(a) }
-    }
-
     /// Picks a built-in engine for the role (e.g. system text recognition) instead of a model.
     func useEngine(role: String, _ engine: BuiltinEngine) {
         var a = config.assignment(role) ?? RoleAssignment(role: role)

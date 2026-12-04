@@ -16,18 +16,20 @@ private func config() -> ProviderConfig {
         var c = config()
         let local = ModelRef(providerID: "local", modelID: "qwen")
         for bad in [ModelRef(providerID: "cloud", modelID: "claude"), ModelRef(providerID: "nas", modelID: "big")] {
-            #expect(throws: ConfigError.self) { try c.setAssignment(RoleAssignment(role: "summary", model: local, fallback: [bad])) }
+            let assignment = RoleAssignment(role: "summary", model: local, fallback: [bad])
+            #expect(throws: ConfigError.self) { try c.setAssignment(assignment) }
+            #expect(c.allowedFallbacks(for: assignment).isEmpty)
         }
         #expect(c.roles.isEmpty)
-        #expect(c.fallbackCandidates(primary: local).isEmpty)
     }
 
     @Test func cloudRoleMayFallBackToMoreLocal() throws {
         var c = config()
         let cloud = ModelRef(providerID: "cloud", modelID: "claude")
         try c.setAssignment(RoleAssignment(role: "agent_chat", model: cloud, fallback: [ModelRef(providerID: "nas", modelID: "big"), ModelRef(providerID: "local", modelID: "qwen")]))
-        #expect(c.assignment("agent_chat")?.fallback.count == 2)
-        #expect(c.fallbackCandidates(primary: cloud).count == 2)
+        let assignment = try #require(c.assignment("agent_chat"))
+        #expect(assignment.fallback == [ModelRef(providerID: "nas", modelID: "big"), ModelRef(providerID: "local", modelID: "qwen")])
+        #expect(c.allowedFallbacks(for: assignment) == assignment.fallback)
     }
 
     @Test func changingDestinationDropsNowIllegalFallbacks() throws {
