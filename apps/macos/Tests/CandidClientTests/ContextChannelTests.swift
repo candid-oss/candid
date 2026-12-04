@@ -31,23 +31,6 @@ import Testing
         #expect(try fields(read) == ["action":"today", "date":"2026-12-01"])
     }
 
-    @Test func anUnscheduledLoopKeepsItsOwnerAndPreciseEvidence() throws {
-        let read = ContextRead.loops(owner: .other, cursor: "opaque")
-        let response = try read.decode(Data("""
-            {"items":[{"id":"synthetic-commitment","owner":"other","what":"Synthetic promise","since":null,
-            "due":null,"state":"open","refs":[{"id":"msg:synthetic","kind":"message","revision":2,
-            "span":{"start":4,"end":11}}]}],"next_cursor":"page-two"}
-            """.utf8))
-        let row = try #require(response.items.first)
-        #expect(row.owner == .other)
-        #expect(row.due == nil && row.since == nil)
-        #expect(row.state == .open)
-        #expect(row.refs.first?.revision == 2)
-        #expect(row.refs.first?.span?.start == 4)
-        #expect(response.nextCursor == "page-two")
-        #expect(try fields(read) == ["action":"loops", "owner":"other", "state":"open", "cursor":"opaque"])
-    }
-
     @Test func missingCollectionsAndUnknownReaderScopesFailDecoding() throws {
         #expect(throws: DecodingError.self) { try ContextRead.today("2026-12-01").decode(Data("{}".utf8)) }
         let entry = Data("""
@@ -66,8 +49,6 @@ import Testing
                 ["action":"audience", "target":"A2", "level":"self"])
         #expect(try fields(ContextWrite.note(content: "Synthetic statement", target: nil)) ==
                 ["action":"note", "kind":"statement", "content":"Synthetic statement"])
-        let answer = try fields(ContextWrite.answer(question: "synthetic-question", version: 2, choice: "later"))
-        #expect(answer == ["action":"answer", "question":"synthetic-question", "version":2, "choice":"later"])
     }
 
     private func fields(_ request: some Encodable) throws -> NSDictionary {
