@@ -170,21 +170,25 @@ impl<'a> BlockTimeline<'a> {
                 // The main line is the concrete object the block spends the most time on (a point record counts
                 // as half a minute); the topic that opened the window is often a brief first visit (a page opened
                 // once) that would push the rest aside. On a tie the opening topic stays, then the earliest.
-                let mut weight = BTreeMap::<&StrongAnchor, (i64, bool, std::cmp::Reverse<i64>)>::new();
+                let mut weight = BTreeMap::<&StrongAnchor, AnchorWeight>::new();
                 for piece in &pieces {
-                    let ms = (piece.time.end_ms - piece.time.start_ms).max(POINT_WEIGHT_MS);
+                    let start = piece.time.start_ms;
+                    let end = piece.time.end_ms.max(start.saturating_add(POINT_WEIGHT_MS));
                     for anchor in &piece.evidence.topic.strong {
-                        let entry = weight.entry(anchor).or_insert((
-                            0,
-                            window.primary.strong.contains(anchor),
-                            std::cmp::Reverse(piece.time.start_ms),
-                        ));
-                        entry.0 += ms;
+                        let entry = weight.entry(anchor).or_insert(AnchorWeight {
+                            ms: 0,
+                            through: start,
+                            opening: window.primary.strong.contains(anchor),
+                            first: start,
+                        });
+                        // Corroborating records keep their citations. Their overlapping time counts once.
+                        entry.ms += end.saturating_sub(start.max(entry.through)).max(0);
+                        entry.through = entry.through.max(end);
                     }
                 }
                 let dominant = weight
                     .iter()
-                    .max_by_key(|(anchor, key)| (**key, std::cmp::Reverse(**anchor)))
+                    .max_by_key(|(anchor, weight)| (weight.ms, weight.opening, std::cmp::Reverse(weight.first), std::cmp::Reverse(**anchor)))
                     .and_then(|(anchor, _)| {
                         pieces
                             .iter()
@@ -259,6 +263,13 @@ impl<'a> BlockTimeline<'a> {
             })
             .collect()
     }
+}
+
+struct AnchorWeight {
+    ms: i64,
+    through: i64,
+    opening: bool,
+    first: i64,
 }
 
 struct Edge {
@@ -478,7 +489,10 @@ fn cap_windows<'a>(themes: &[ThemeWindow<'a>], natural: &[i64]) -> Vec<ThemeWind
         let mut start_ms = theme.time.start_ms;
         while start_ms < theme.time.end_ms {
             let cap = start_ms.saturating_add(limit).min(theme.time.end_ms);
-            let first = natural.partition_point(|&at| at <= start_ms);
+            // A transition close to the opening should not produce a tiny leading block just because
+            // the overall stretch exceeds the cap.
+            let earliest = start_ms.saturating_add(limit / 2);
+            let first = natural.partition_point(|&at| at < earliest);
             let end_ms = if cap < theme.time.end_ms {
                 let last = natural.partition_point(|&at| at <= cap);
                 natural[first..last].last().copied().unwrap_or(cap)

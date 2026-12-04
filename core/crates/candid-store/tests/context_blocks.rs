@@ -556,3 +556,24 @@ fn the_main_line_follows_where_the_time_went_not_the_first_visit() {
     assert_eq!(member(&blocks[0], "worked").role, Role::Main);
     assert_eq!(member(&blocks[0], "opened").role, Role::Side);
 }
+
+#[test]
+fn overlapping_sources_do_not_double_the_weight_of_one_document() {
+    let evidence = [
+        interval("short-window", range(0, 240_000), doc("synthetic/a")),
+        interval("short-other-source", range(0, 300_000), doc("synthetic/a")),
+        interval("long", range(0, 480_000), doc("synthetic/b")),
+    ];
+    let blocks = partition(&evidence, &[]);
+    assert_eq!(times(&blocks), [range(0, 480_000)]);
+    assert_eq!(member(&blocks[0], "long").role, Role::Main);
+    assert_eq!(member(&blocks[0], "short-window").role, Role::Side);
+    assert_eq!(member(&blocks[0], "short-other-source").role, Role::Side);
+}
+
+#[test]
+fn an_early_transition_does_not_create_a_duplicate_leading_block() {
+    let evidence = [interval("work", range(0, 7_200_000), doc("synthetic/a"))];
+    let blocks = partition(&evidence, &[60_000, 120_000]);
+    assert_eq!(times(&blocks), [range(0, 3_600_000), range(3_600_000, 7_200_000)]);
+}
