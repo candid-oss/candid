@@ -30,7 +30,7 @@ From `apps/windows` on macOS, run `./ui/node_modules/.bin/tauri dev`. Set `CANDI
 
 The prototype covers the frontend and Unix development transport. The Windows named pipe, capture, tray integration, and installer belong to the [Windows system integration phase](../../docs/plans/windows-platform-v1.md#windows).
 
-Run the host's request and response tests with `cargo test --manifest-path apps/windows/src-tauri/Cargo.toml` from the repository root.
+Run the host tests with `cargo test --manifest-path apps/windows/src-tauri/Cargo.toml --locked` from the repository root. The host checks the shared core replies, including their HTTP status and JSON errors. `scripts/check.sh` selects the frontend build and host tests when Windows code or those fixtures change. CI runs them on a Windows runner.
 
 ---
 
@@ -64,4 +64,4 @@ node apps/windows/script/preview.mjs
 
 原型覆盖界面与 Unix 开发通道。Windows 的命名管道、系统采集、托盘和安装包属于[系统接入阶段](../../docs/plans/windows-platform-v1.md#windows)。
 
-在仓库根目录运行 `cargo test --manifest-path apps/windows/src-tauri/Cargo.toml` 可检查桌面壳的请求和回复。
+在仓库根目录运行 `cargo test --manifest-path apps/windows/src-tauri/Cargo.toml --locked` 可检查桌面壳。宿主用核心生成的样例核对 HTTP 状态和 JSON 错误。Windows 代码或这些样例有变动时，`scripts/check.sh` 会运行前端构建和宿主测试。CI 在 Windows 运行器执行这两项检查。
