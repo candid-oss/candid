@@ -1,0 +1,412 @@
+[
+  {
+    "case": "register_capture",
+    "method": "POST",
+    "path": "/local/sources",
+    "request": {
+      "display_name": "SYNTHETIC desktop",
+      "kind": "mac.desktop",
+      "policy": {
+        "agent_visible": true,
+        "exclude": {
+          "apps": [],
+          "patterns": [],
+          "threads": []
+        },
+        "store_media": false,
+        "store_text": true,
+        "version": 1
+      }
+    },
+    "response": {
+      "created": true,
+      "source_id": "<id>"
+    },
+    "status": 200
+  },
+  {
+    "case": "ingest_capture",
+    "method": "POST",
+    "path": "/local/ingest",
+    "request": {
+      "cursor_after": {
+        "cursor": "synthetic-cursor",
+        "stream": "capture"
+      },
+      "events": [
+        {
+          "actor": "self",
+          "app_bundle_id": "org.synthetic.editor",
+          "app_name": "Synthetic Editor",
+          "blobs": [],
+          "end_ms": 1799946060000,
+          "kind": "app.focus",
+          "payload": {},
+          "payload_version": 1,
+          "sensitivity": "normal",
+          "source_key": "synthetic-capture",
+          "start_ms": 1799946000000,
+          "text": [
+            {
+              "content": "SYNTHETIC release checklist",
+              "field": "body",
+              "focus_distance": 0,
+              "visible": true
+            }
+          ],
+          "time_basis": "observed",
+          "title": "SYNTHETIC desktop activity"
+        }
+      ],
+      "merge_text": false,
+      "on_missing_parent": "detach",
+      "source_id": "<id>",
+      "threads": []
+    },
+    "response": {
+      "blobs_stored": 0,
+      "conflicts": 0,
+      "duplicates": 0,
+      "event_ids": {
+        "synthetic-capture": "<id>"
+      },
+      "first_seq": 1,
+      "inserted": 1,
+      "last_seq": 1,
+      "merged": 0,
+      "removed": 0,
+      "revised": 0,
+      "threads_inserted": 0,
+      "threads_updated": 0,
+      "tombstoned": 0
+    },
+    "status": 200
+  },
+  {
+    "case": "retry_capture",
+    "method": "POST",
+    "path": "/local/ingest",
+    "request": {
+      "cursor_after": {
+        "cursor": "synthetic-cursor",
+        "stream": "capture"
+      },
+      "events": [
+        {
+          "actor": "self",
+          "app_bundle_id": "org.synthetic.editor",
+          "app_name": "Synthetic Editor",
+          "blobs": [],
+          "end_ms": 1799946060000,
+          "kind": "app.focus",
+          "payload": {},
+          "payload_version": 1,
+          "sensitivity": "normal",
+          "source_key": "synthetic-capture",
+          "start_ms": 1799946000000,
+          "text": [
+            {
+              "content": "SYNTHETIC release checklist",
+              "field": "body",
+              "focus_distance": 0,
+              "visible": true
+            }
+          ],
+          "time_basis": "observed",
+          "title": "SYNTHETIC desktop activity"
+        }
+      ],
+      "merge_text": false,
+      "on_missing_parent": "detach",
+      "source_id": "<id>",
+      "threads": []
+    },
+    "response": {
+      "blobs_stored": 0,
+      "conflicts": 0,
+      "duplicates": 1,
+      "event_ids": {
+        "synthetic-capture": "<id>"
+      },
+      "first_seq": null,
+      "inserted": 0,
+      "last_seq": null,
+      "merged": 0,
+      "removed": 0,
+      "revised": 0,
+      "threads_inserted": 0,
+      "threads_updated": 0,
+      "tombstoned": 0
+    },
+    "status": 200
+  },
+  {
+    "case": "unknown_capture_source",
+    "method": "POST",
+    "path": "/local/ingest",
+    "request": {
+      "source_id": "synthetic-unknown-source"
+    },
+    "response": {
+      "error": {
+        "code": "unknown_source",
+        "message": "未知来源 synthetic-unknown-source"
+      }
+    },
+    "status": 404
+  },
+  {
+    "case": "read_day_blocks",
+    "method": "POST",
+    "path": "/local/context",
+    "request": {
+      "action": "day_blocks",
+      "date": "2027-01-15"
+    },
+    "response": {
+      "items": [
+        {
+          "end": 1799946060000,
+          "id": "block:<hex>",
+          "links": [],
+          "main": null,
+          "new": [],
+          "outputs": [],
+          "pending": [],
+          "ref_count": 1,
+          "refs": [
+            {
+              "id": "<id>",
+              "kind": "app.focus",
+              "revision": 1,
+              "revision_fingerprint": "<hex>"
+            }
+          ],
+          "revision": 1,
+          "side": [],
+          "sources": [
+            "screen"
+          ],
+          "start": 1799946000000,
+          "status": "draft",
+          "steps": [],
+          "threads": [],
+          "title": null,
+          "uncited": 1
+        }
+      ],
+      "next_cursor": null
+    },
+    "status": 200
+  },
+  {
+    "case": "open_evidence",
+    "method": "POST",
+    "path": "/local/context",
+    "request": {
+      "action": "context_reference",
+      "id": "<id>",
+      "kind": "app.focus",
+      "revision": 1,
+      "revision_fingerprint": "<hex>"
+    },
+    "response": {
+      "excerpt": "SYNTHETIC release checklist",
+      "source": "screen",
+      "status": "available",
+      "time": 1799946000000,
+      "title": "SYNTHETIC desktop activity"
+    },
+    "status": 200
+  },
+  {
+    "case": "today",
+    "method": "POST",
+    "path": "/local/context",
+    "request": {
+      "action": "today",
+      "date": "2027-01-15"
+    },
+    "response": {
+      "activity_blocks": {
+        "items": [
+          {
+            "apps": [
+              {
+                "name": "Synthetic Editor",
+                "seconds": 60
+              }
+            ],
+            "end": 1799946060000,
+            "id": "block:<hex>",
+            "label": "Synthetic Editor",
+            "links": [],
+            "main": null,
+            "new": [],
+            "outputs": [],
+            "pending": [],
+            "ref_count": 1,
+            "refs": [
+              {
+                "id": "<id>",
+                "kind": "app.focus",
+                "revision": 1,
+                "revision_fingerprint": "<hex>"
+              }
+            ],
+            "revision": 1,
+            "side": [],
+            "sources": [
+              "screen"
+            ],
+            "start": 1799946000000,
+            "status": "draft",
+            "steps": [],
+            "threads": [],
+            "title": null,
+            "uncited": 1
+          }
+        ],
+        "next_cursor": null
+      },
+      "changes": [],
+      "date": "2027-01-15",
+      "gaps": [],
+      "glance": {
+        "apps": [
+          {
+            "name": "Synthetic Editor",
+            "seconds": 60
+          }
+        ],
+        "mails": 0,
+        "prompts": 0,
+        "screen_seconds": 60
+      },
+      "near_meetings": [],
+      "now": {
+        "loops": [],
+        "thread": null
+      },
+      "review": null,
+      "review_refs": [],
+      "schedule": [],
+      "threads": [],
+      "waiting_on_you": [],
+      "waiting_on_you_total": 0
+    },
+    "status": 200
+  },
+  {
+    "case": "about_me",
+    "method": "POST",
+    "path": "/local/context",
+    "request": {
+      "action": "about_me",
+      "level": "line"
+    },
+    "response": {
+      "items": [],
+      "next_cursor": null
+    },
+    "status": 200
+  },
+  {
+    "case": "missing_context_action",
+    "method": "POST",
+    "path": "/local/context",
+    "request": {
+      "date": "2027-01-15"
+    },
+    "response": {
+      "error": {
+        "code": "invalid_input",
+        "message": "输入无效：缺少 action 或类型不对"
+      }
+    },
+    "status": 400
+  },
+  {
+    "case": "register_reader",
+    "method": "POST",
+    "path": "/local/clients",
+    "request": {
+      "context_writes": [],
+      "name": "SYNTHETIC external reader"
+    },
+    "response": {
+      "claude_code": "claude mcp add candid --scope user --env CANDID_TOKEN=<hex> -- \"/Applications/Candid.app/Contents/Helpers/candid\" mcp",
+      "client_id": "<id>",
+      "codex": "[mcp_servers.candid]\ncommand = \"/Applications/Candid.app/Contents/Helpers/candid\"\nargs = [\"mcp\"]\nenv = { CANDID_TOKEN = \"<hex>\" }",
+      "json": "{\"mcpServers\": {\"candid\": {\"command\": \"/Applications/Candid.app/Contents/Helpers/candid\", \"args\": [\"mcp\"], \"env\": {\"CANDID_TOKEN\": \"<hex>\"}}}}",
+      "name": "SYNTHETIC external reader",
+      "token": "<hex>"
+    },
+    "status": 200
+  },
+  {
+    "case": "external_evidence",
+    "method": "POST",
+    "path": "/v1/context_reference",
+    "request": {
+      "id": "<id>",
+      "kind": "app.focus",
+      "revision": 1,
+      "revision_fingerprint": "<hex>"
+    },
+    "response": {
+      "excerpt": "SYNTHETIC release checklist",
+      "source": "screen",
+      "status": "available",
+      "time": 1799946000000,
+      "title": "SYNTHETIC desktop activity"
+    },
+    "status": 200
+  },
+  {
+    "case": "read_only_write",
+    "method": "POST",
+    "path": "/v1/note",
+    "request": {
+      "content": "SYNTHETIC denied write",
+      "kind": "statement"
+    },
+    "response": {
+      "error": {
+        "code": "write_not_permitted",
+        "message": "访问被拒绝：write_not_permitted"
+      }
+    },
+    "status": 403
+  },
+  {
+    "case": "revoke_reader",
+    "method": "POST",
+    "path": "/local/clients/revoke",
+    "request": {
+      "client_id": "<id>"
+    },
+    "response": {
+      "revoked": "<id>"
+    },
+    "status": 200
+  },
+  {
+    "case": "revoked_reader",
+    "method": "POST",
+    "path": "/v1/context_reference",
+    "request": {
+      "id": "<id>",
+      "kind": "app.focus",
+      "revision": 1,
+      "revision_fingerprint": "<hex>"
+    },
+    "response": {
+      "error": {
+        "code": "unauthorized",
+        "message": "访问令牌无效或已撤销。"
+      }
+    },
+    "status": 401
+  }
+]

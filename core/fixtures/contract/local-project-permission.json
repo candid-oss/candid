@@ -1,0 +1,69 @@
+[
+  {
+    "case": "project_preview_required",
+    "method": "POST",
+    "path": "/local/connectors",
+    "request": {
+      "action": "authorize",
+      "config": {
+        "path": "/tmp/SYNTHETIC-project"
+      },
+      "kind": "project.folder"
+    },
+    "response": {
+      "error": {
+        "code": "project_preview_required",
+        "message": "project_preview_required"
+      }
+    },
+    "status": 409
+  },
+  {
+    "case": "revoke_project_source",
+    "method": "POST",
+    "path": "/local/connectors",
+    "request": {
+      "action": "revoke",
+      "delete_stored": false,
+      "source_id": "<id>"
+    },
+    "response": {
+      "deleted_events": 0,
+      "revoked": true
+    },
+    "status": 200
+  },
+  {
+    "case": "read_revoked_project",
+    "method": "POST",
+    "path": "/local/connectors",
+    "request": {
+      "action": "project_read",
+      "event_id": "<id>"
+    },
+    "response": {
+      "error": {
+        "code": "source_not_writable",
+        "message": "source_not_writable"
+      }
+    },
+    "status": 409
+  },
+  {
+    "case": "sync_revoked_project",
+    "method": "POST",
+    "path": "/local/connectors",
+    "request": {
+      "action": "project_sync",
+      "manual": true,
+      "source_id": "<id>"
+    },
+    "response": {
+      "error": {
+        "code": "source_not_writable",
+        "message": "source_not_writable"
+      }
+    },
+    "status": 409
+  }
+]
