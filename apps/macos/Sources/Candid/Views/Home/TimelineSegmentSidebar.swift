@@ -11,6 +11,7 @@ struct TimelineSegmentSidebar: View {
     let prompts: [TimelinePromptMark]
     let recordings: [TimelineEpisode]
     let onOpen: (TimelineTarget) -> Void
+    var screenshotEvidence: ScreenshotEvidenceView?
 
     private var alongside: [TimelinePromptMark] {
         prompts.filter { $0.kind != .work && segment.contains($0.start) }
@@ -19,6 +20,7 @@ struct TimelineSegmentSidebar: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
+                if let screenshotEvidence { screenshotEvidence.id(screenshotEvidence.screenshot.id) }
                 if segment.curated, let block = segment.block {
                     section(L("这段在做什么")) {
                         Text(block.main ?? "").typography(.body).lineSpacing(2).lineLimit(3)
@@ -36,14 +38,16 @@ struct TimelineSegmentSidebar: View {
                         }
                     }
                 }
-                section(L("概况")) {
-                    VStack(spacing: 0) {
-                        row(L("时长"), segment.duration.spokenDuration, first: true)
-                        if !segment.away.isEmpty {
-                            row(L("中途切走"), segment.away.prefix(3).map { "\($0.name) \($0.seconds.spokenDuration)" }.joined(separator: L("、")), first: false)
-                        }
-                        if segment.curated, let side = segment.block?.side, !side.isEmpty {
-                            row(L("顺带"), side.prefix(2).map(\.topic).joined(separator: L("、")), first: false)
+                let side = segment.curated ? (segment.block?.side ?? []) : []
+                if !segment.away.isEmpty || !side.isEmpty {
+                    section(L("概况")) {
+                        VStack(spacing: 0) {
+                            if !segment.away.isEmpty {
+                                row(L("中途切走"), segment.away.prefix(3).map { "\($0.name) \($0.seconds.spokenDuration)" }.joined(separator: L("、")), first: true)
+                            }
+                            if !side.isEmpty {
+                                row(L("顺带"), side.prefix(2).map(\.topic).joined(separator: L("、")), first: segment.away.isEmpty)
+                            }
                         }
                     }
                 }

@@ -26,7 +26,7 @@ struct EpisodeMoment: Identifiable, Equatable {
 }
 
 enum EpisodeMoments {
-    /// Observations in time order, each carrying its latest screenshot.
+    /// Observations and all their screenshots in time order.
     /// Consecutive text-only moments with identical text collapse into one.
     static func build(_ events: [DesktopTimelineEvent]) -> [EpisodeMoment] {
         var moments: [EpisodeMoment] = []
@@ -35,8 +35,16 @@ enum EpisodeMoments {
             let byParent = Dictionary(grouping: event.screenshots.filter { $0.imageHash != nil }, by: { $0.parentID ?? "" })
             let parents = Set(observations.map(\.id))
             for observation in observations {
-                let shot = byParent[observation.id]?.max { $0.timestamp < $1.timestamp }
-                moments.append(EpisodeMoment(id: observation.id, date: observation.timestamp, eventID: event.id, observation: observation, screenshot: shot))
+                let shots = (byParent[observation.id] ?? []).sorted { ($0.timestamp, $0.id) < ($1.timestamp, $1.id) }
+                if shots.isEmpty {
+                    moments.append(EpisodeMoment(id: observation.id, date: observation.timestamp, eventID: event.id,
+                                                 observation: observation, screenshot: nil))
+                } else {
+                    for (index, shot) in shots.enumerated() {
+                        moments.append(EpisodeMoment(id: index == 0 ? observation.id : shot.id, date: shot.timestamp, eventID: event.id,
+                                                     observation: observation, screenshot: shot))
+                    }
+                }
             }
             for shot in event.screenshots where shot.imageHash != nil && !parents.contains(shot.parentID ?? "") {
                 moments.append(EpisodeMoment(id: shot.id, date: shot.timestamp, eventID: event.id, observation: nil, screenshot: shot))
@@ -113,6 +121,7 @@ struct EpisodeDetailView: View {
     /// The screenshot shown large over the whole window; Esc or space closes it (handled by the home view).
     @Binding var zoomed: DesktopRecord?
     var prompts: [TimelinePromptMark] = []
+    var visible = true
     /// Recordings overlapping this episode.
     var recordings: [TimelineEpisode] = []
     var onOpen: (TimelineTarget) -> Void = { _ in }
@@ -138,6 +147,11 @@ struct EpisodeDetailView: View {
 
     private var showsImages: Bool { selected?.screenshot != nil || (loading && waitingShot != nil) }
 
+    private var screenshotEvidence: ScreenshotEvidenceView? {
+        guard let selected, !selected.isProtected, let shot = selected.screenshot else { return nil }
+        return ScreenshotEvidenceView(screenshot: shot, session: session, visible: visible)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
@@ -153,7 +167,8 @@ struct EpisodeDetailView: View {
                     textEvidence
                 }
                 TimelineSegmentSidebar(segment: segment,
-                                       prompts: prompts, recordings: recordings, onOpen: onOpen)
+                                       prompts: prompts, recordings: recordings, onOpen: onOpen,
+                                       screenshotEvidence: screenshotEvidence)
                     .frame(width: 300, alignment: .topLeading)
                     .overlay(alignment: .leading) { HairlineDivider().frame(width: Surface.hairlineWidth).frame(maxHeight: .infinity) }
             }
@@ -270,7 +285,7 @@ struct EpisodeDetailView: View {
         VStack(alignment: .leading, spacing: Space.s) {
             if let selected {
                 if moments.count > 1 {
-                    Picker(L("时刻"), selection: Binding(get: { selected.id }, set: { id in
+                    Picker(L("时间"), selection: Binding(get: { selected.id }, set: { id in
                         if let moment = moments.first(where: { $0.id == id }) { select(moment, jump: true) }
                     })) {
                         ForEach(moments) { moment in
