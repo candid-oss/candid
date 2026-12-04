@@ -55,6 +55,12 @@ for CORE_TARGET in aarch64-apple-darwin x86_64-apple-darwin; do
 done
 mkdir -p "$STAGED_APP/Contents/Helpers"
 /usr/bin/lipo -create -output "$STAGED_APP/Contents/Helpers/candid" "${CORE_SLICES[@]}"
+CORE_VERSION="$("$STAGED_APP/Contents/Helpers/candid" --version)"
+APP_VERSION="${CORE_VERSION#candid }"
+if [[ ! "$APP_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "Invalid app version from the bundled core: $CORE_VERSION" >&2
+  exit 1
+fi
 # The attached Pi agent (agent-platform-v1 §4.1): only the extension skeleton (lockfile, extension, prompt, skills).
 # Node and Pi are not bundled; the user installs them from Settings → 组件 (see Sources/Candid/Components.swift).
 # License and third-party notices, shown in Settings → 关于.
@@ -95,7 +101,7 @@ else
 fi
 PI_SKELETON="$STAGED_APP/Contents/Resources/Pi"
 EXTENSION_DIR="$ROOT_DIR/../../agents/pi-extension"
-rm -rf "$PI_SKELETON" && mkdir -p "$PI_SKELETON"
+mkdir -p "$PI_SKELETON"
 cp "$EXTENSION_DIR/package.json" "$EXTENSION_DIR/package-lock.json" "$EXTENSION_DIR/index.ts" "$EXTENSION_DIR/system-prompt.md" "$PI_SKELETON/"
 cp -R "$EXTENSION_DIR/../skills" "$PI_SKELETON/skills"
 # WidgetKit extension: sandboxed, reads only the aggregates the app writes for it.
@@ -103,7 +109,7 @@ WIDGET="$STAGED_APP/Contents/PlugIns/CandidWidget.appex"
 mkdir -p "$WIDGET/Contents/MacOS"
 cp "$BUILD_DIR/CandidWidget" "$WIDGET/Contents/MacOS/CandidWidget"
 mkdir -p "$WIDGET/Contents/Resources" && cp "$ROOT_DIR/Resources/Localizable.en.json" "$WIDGET/Contents/Resources/"
-cat > "$WIDGET/Contents/Info.plist" <<'PLIST'
+cat > "$WIDGET/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
@@ -113,12 +119,12 @@ cat > "$WIDGET/Contents/Info.plist" <<'PLIST'
 <key>CFBundleName</key><string>Candid</string>
 <key>CFBundleDisplayName</key><string>Candid</string>
 <key>CFBundleVersion</key><string>1</string>
-<key>CFBundleShortVersionString</key><string>0.1.0</string>
+<key>CFBundleShortVersionString</key><string>$APP_VERSION</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSExtension</key><dict><key>NSExtensionPointIdentifier</key><string>com.apple.widgetkit-extension</string></dict>
 </dict></plist>
 PLIST
-ICONSET="$ROOT_DIR/.build/ConsoleIcon.iconset"
+ICONSET="$STAGING_ROOT/ConsoleIcon.iconset"
 mkdir -p "$ICONSET"
 /usr/bin/xcrun swift "$ROOT_DIR/script/create_icon.swift" "$ICONSET/icon_512x512@2x.png"
 for ICON_SIZE in 16 32 128 256 512; do
@@ -129,7 +135,7 @@ for ICON_SIZE in 16 32 128 256 512; do
   fi
 done
 /usr/bin/iconutil -c icns "$ICONSET" -o "$STAGED_APP/Contents/Resources/ConsoleIcon.icns"
-cat > "$STAGED_APP/Contents/Info.plist" <<'PLIST'
+cat > "$STAGED_APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
@@ -140,7 +146,7 @@ cat > "$STAGED_APP/Contents/Info.plist" <<'PLIST'
 <key>CFBundleName</key><string>Candid</string>
 <key>CFBundleDisplayName</key><string>Candid</string>
 <key>CFBundleVersion</key><string>1</string>
-<key>CFBundleShortVersionString</key><string>0.1.0</string>
+<key>CFBundleShortVersionString</key><string>$APP_VERSION</string>
 <key>CFBundleDevelopmentRegion</key><string>zh-Hans</string>
 <key>CFBundleLocalizations</key><array><string>zh-Hans</string><string>en</string></array>
 <key>NSScreenCaptureUsageDescription</key><string>在你开启截图时保存画面；在你开始系统内录时获取播放声音，内录不保存屏幕画面。</string>
