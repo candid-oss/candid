@@ -3,29 +3,10 @@ mod common;
 use common::*;
 use candid_store::{records::Rules, *};
 use serde_json::{json, Value};
-use std::{fs, path::Path};
-fn wav(path: &Path) {
-    let rate = 8000u32;
-    let samples = 8000u32;
-    let mut b = vec![];
-    b.extend(b"RIFF");
-    b.extend((36 + samples * 2).to_le_bytes());
-    b.extend(b"WAVEfmt ");
-    b.extend(16u32.to_le_bytes());
-    b.extend(1u16.to_le_bytes());
-    b.extend(1u16.to_le_bytes());
-    b.extend(rate.to_le_bytes());
-    b.extend((rate * 2).to_le_bytes());
-    b.extend(2u16.to_le_bytes());
-    b.extend(16u16.to_le_bytes());
-    b.extend(b"data");
-    b.extend((samples * 2).to_le_bytes());
-    b.resize(44 + samples as usize * 2, 0);
-    fs::write(path, b).unwrap();
-}
+use std::fs;
 fn upload(fx: &Fx, id: &str) -> Value {
     let p = fx.root.join("SYNTHETIC.wav");
-    wav(&p);
+    fixtures::write_pcm_wav(&p, 8_000, std::iter::repeat_n(0, 8_000));
     json!({"action":"import","id":id,"filename":"SYNTHETIC.wav","kind":"audio","source":"mac_microphone","path":p,"occurred_at":"2026-11-12T00:00:00Z"})
 }
 const A: &str = "10000000-0000-4000-8000-000000000001";
@@ -258,7 +239,7 @@ fn legacy_migration_interrupt_retry_all_modes_edits_tombstones_and_lock() {
     drop(lock);
     assert!(fx.store.migrate_media(&hub).is_err());
     assert!(fx.store.media_command(&json!({"action":"list"})).is_err());
-    wav(&vault.join("blobs/part.wav"));
+    fixtures::write_pcm_wav(&vault.join("blobs/part.wav"), 8_000, std::iter::repeat_n(0, 8_000));
     let receipt = fx
         .store
         .media_command(&json!({"action":"migrate","hub":hub}))

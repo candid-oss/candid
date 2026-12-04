@@ -15,25 +15,6 @@ fn post(socket: &Path, path: &str, value: Value) -> Value {
     serde_json::from_slice(&bytes).unwrap()
 }
 
-fn write_wav(path: &Path) {
-    // One second of mono 16 kHz PCM, with no real audio.
-    let mut header = b"RIFF".to_vec();
-    header.extend(32_036u32.to_le_bytes());
-    header.extend(b"WAVEfmt ");
-    header.extend(16u32.to_le_bytes());
-    header.extend([1, 0, 1, 0]);
-    header.extend(16_000u32.to_le_bytes());
-    header.extend(32_000u32.to_le_bytes());
-    header.extend([2, 0, 16, 0]);
-    header.extend(b"data");
-    header.extend(32_000u32.to_le_bytes());
-    for frame in 0..16_000 {
-        let amplitude = ((frame % 80) as i16 - 40) * 50;
-        header.extend(amplitude.to_le_bytes());
-    }
-    std::fs::write(path, header).unwrap();
-}
-
 #[test]
 fn transcription_is_next_after_the_current_frame_with_128_screenshots_queued() {
     let (calls, entered) = mpsc::channel();
@@ -79,7 +60,7 @@ fn transcription_is_next_after_the_current_frame_with_128_screenshots_queued() {
     store.excerpt_scan().unwrap();
 
     let path = dir.join("SYNTHETIC.wav");
-    write_wav(&path);
+    candid_store::fixtures::write_synthetic_wav(&path, 16_000);
     let recording = uuid_v4();
     store.media_command(&json!({"action":"import","id":recording,"filename":"SYNTHETIC.wav","source":"import","kind":"audio","path":path})).unwrap();
 

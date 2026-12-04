@@ -119,22 +119,19 @@ mod tests {
     use candid_store::uuid_v4;
 
     #[test]
-    fn native_processing_copy_decodes_public_m4a_without_touching_original() {
-        let public = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../data/asr/sample-zh.wav");
-        if !public.exists() {
-            eprintln!("SKIP: public sample data/asr/sample-zh.wav not downloaded");
-            return;
-        }
+    fn native_processing_copy_decodes_m4a_without_touching_original() {
         let directory = std::env::temp_dir().join(format!("pw-convert-{}", uuid_v4()));
         std::fs::create_dir_all(&directory).unwrap();
-        let source = directory.join("PUBLIC.m4a");
+        let wave = directory.join("SYNTHETIC.wav");
+        candid_store::fixtures::write_synthetic_wav(&wave, 67_263);
+        let source = directory.join("SYNTHETIC.m4a");
         let result = std::process::Command::new("/usr/bin/afconvert")
             .args(["-f", "m4af", "-d", "aac@44100", "-b", "64000"])
-            .arg(public)
+            .arg(wave)
             .arg(&source)
             .output()
             .unwrap();
-        assert!(result.status.success(), "public fixture conversion failed");
+        assert!(result.status.success(), "synthetic fixture conversion failed");
         let digest = candid_store::sha256_hex_file(&source).unwrap();
         let converted_directory = {
             let plan = AudioChunks::open(&source).unwrap();

@@ -31,12 +31,12 @@ fn start() -> (Service, PathBuf, PathBuf) {
     let svc = Service::start(&o, |_| {}).unwrap();
     (svc, dir, socket)
 }
-fn import(socket: &std::path::Path, path: PathBuf) -> String {
+fn import(socket: &std::path::Path, path: PathBuf, filename: &str) -> String {
     let id = uuid_v4();
     post(
         socket,
         "/local/media",
-        json!({"action":"import","id":id,"filename":"PUBLIC.wav","kind":"audio","source":"import","path":path,"occurred_at":"2026-11-12T00:00:00Z"}),
+        json!({"action":"import","id":id,"filename":filename,"kind":"audio","source":"import","path":path,"occurred_at":"2026-11-12T00:00:00Z"}),
     );
     id
 }
@@ -67,7 +67,7 @@ fn public_voice_is_consumed_searched_and_located() {
     );
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../data/asr/sample-zh.wav");
     if !path.exists() { eprintln!("SKIP: public sample {} not downloaded (see services/voice/README.md)", path.display()); return; }
-    let id = import(&socket, path);
+    let id = import(&socket, path, "PUBLIC.wav");
     post(
         &socket,
         "/local/media",
@@ -135,9 +135,9 @@ fn malformed_provider_is_failed_without_hidden_retry() {
     );
     use_external(&socket);
     post(&socket, "/local/workflows", json!({"action":"settings","settings":{"version":1,"automatic":false,"titles":false,"summary":false}}));
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../data/asr/sample-zh.wav");
-    if !path.exists() { eprintln!("SKIP: public sample {} not downloaded (see services/voice/README.md)", path.display()); return; }
-    let id = import(&socket, path);
+    let path = dir.join("SYNTHETIC.wav");
+    fixtures::write_synthetic_wav(&path, 67_263);
+    let id = import(&socket, path, "SYNTHETIC.wav");
     post(
         &socket,
         "/local/media",
@@ -158,8 +158,6 @@ fn recording_pipeline_preserves_repetitions_gaps_and_manual_edits() {
         atomic::{AtomicBool, Ordering},
         Arc,
     };
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../data/asr/sample-zh.wav");
-    if !path.exists() { eprintln!("SKIP: public sample {} not downloaded (see services/voice/README.md)", path.display()); return; }
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
     let addr = listener.local_addr().unwrap();
@@ -226,13 +224,15 @@ fn recording_pipeline_preserves_repetitions_gaps_and_manual_edits() {
         json!({"action":"save","config":c}),
     );
     use_external(&socket);
+    let path = dir.join("SYNTHETIC.wav");
+    fixtures::write_synthetic_wav(&path, 67_263);
     let recording = uuid_v4();
     for (index, start) in [(0, 0), (1, 100000)] {
         let id = uuid_v4();
         post(
             &socket,
             "/local/media",
-            json!({"action":"import","id":id,"filename":"PUBLIC.wav","kind":"audio","source":"mac_microphone","path":path,"occurred_at":"2026-11-12T00:00:00Z","recording":{"recording_id":recording,"segment_index":index,"sample_start":start,"sample_count":67263,"sample_rate":16000,"recording_started_at":"2026-11-12T00:00:00Z"}}),
+            json!({"action":"import","id":id,"filename":"SYNTHETIC.wav","kind":"audio","source":"mac_microphone","path":path,"occurred_at":"2026-11-12T00:00:00Z","recording":{"recording_id":recording,"segment_index":index,"sample_start":start,"sample_count":67263,"sample_rate":16000,"recording_started_at":"2026-11-12T00:00:00Z"}}),
         );
         if index == 0 {
             post(
@@ -354,7 +354,7 @@ fn public_conversation_preserves_anonymous_speakers_and_estimated_positions() {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../../data/speaker-demo/public-audio/conversation.wav");
     if !path.exists() { eprintln!("SKIP: public sample {} not downloaded (see services/voice/README.md)", path.display()); return; }
-    let id = import(&socket, path);
+    let id = import(&socket, path, "PUBLIC.wav");
     post(
         &socket,
         "/local/media",

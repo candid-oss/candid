@@ -4,7 +4,7 @@
 //! script in the runtime folder exactly as the real `*_server` programs are; no real model runs.
 use candid_service::speech::{next_window, WINDOW_OVERLAP_SECONDS, WINDOW_SECONDS};
 use candid_service::*;
-use candid_store::*;
+use candid_store::{fixtures::write_synthetic_wav, *};
 use serde_json::{json, Value};
 use std::io::{BufRead, Read, Write};
 use std::net::TcpListener;
@@ -222,24 +222,6 @@ fn requests() -> Vec<Value> {
     std::fs::read_to_string(&world().log).unwrap_or_default().lines().filter_map(|l| serde_json::from_str(l).ok()).collect()
 }
 
-fn synthetic_wav(path: &Path, seconds: u32) {
-    let frames = seconds * 16000;
-    let mut wav = b"RIFF".to_vec();
-    wav.extend((36 + frames * 2).to_le_bytes());
-    wav.extend(b"WAVEfmt ");
-    wav.extend(16u32.to_le_bytes());
-    wav.extend([1, 0, 1, 0]);
-    wav.extend(16000u32.to_le_bytes());
-    wav.extend(32000u32.to_le_bytes());
-    wav.extend([2, 0, 16, 0]);
-    wav.extend(b"data");
-    wav.extend((frames * 2).to_le_bytes());
-    for i in 0..frames {
-        wav.extend((((i % 160) as i16 - 80) * 50).to_le_bytes());
-    }
-    std::fs::write(path, wav).unwrap();
-}
-
 struct Running {
     service: Option<Service>,
     socket: PathBuf,
@@ -315,7 +297,7 @@ fn external_dictation_checks_permission_and_budget_before_upload_and_accounts_at
     let endpoint = format!("http://{}/v1", listener.local_addr().unwrap());
     let path = "/local/speech/transcribe?engine=external&provider_id=fixture&model_id=synthetic%2Bspeech%2F1";
     let file = dir.join("clip.wav");
-    synthetic_wav(&file, 1);
+    write_synthetic_wav(&file, 16_000 * 1);
     let wav = std::fs::read(file).unwrap();
     let set = |address: &str, destination: &str| {
         let config = json!({"version":1,"roles":[],"models":[],"providers":[{"provider_id":"fixture",
@@ -390,7 +372,7 @@ fn external_dictation_checks_permission_and_budget_before_upload_and_accounts_at
 fn an_external_recording_requires_its_source_approval_and_an_affordable_route() {
     let (dir, store) = library("external-recording");
     let audio = dir.join("SYNTHETIC.wav");
-    synthetic_wav(&audio, 1);
+    write_synthetic_wav(&audio, 16_000 * 1);
     let config = json!({"version":1,"roles":[],"models":[],"providers":[{"provider_id":"fixture",
         "name":"SYNTHETIC speech","api":"openai-chat","enabled":true,
         "base_url":"https://speech.example.invalid/v1","destination":"cloud"}]});
@@ -522,7 +504,7 @@ fn a_recording_waits_for_a_speech_model_instead_of_failing_and_runs_once_it_is_d
     // A model nobody downloaded in this process yet is chosen.
     store.save_speech_settings(&json!({"use":"builtin","model":"qwen3-asr"})).unwrap();
     let audio = dir.join("SYNTHETIC-20s.wav");
-    synthetic_wav(&audio, 20);
+    write_synthetic_wav(&audio, 16_000 * 20);
     let id = uuid_v4();
     store.media_command(&json!({"action":"import","id":id,"filename":"SYNTHETIC.wav","source":"import","kind":"audio","path":audio})).unwrap();
     store.media_command(&json!({"action":"recognize","id":id,"mode":"quick"})).unwrap();
@@ -561,7 +543,7 @@ fn a_long_recording_is_processed_in_saved_windows_and_shown_as_one_transcript() 
     let w = world();
     let (dir, store) = library("speech-long");
     let audio = dir.join("SYNTHETIC-13min.wav");
-    synthetic_wav(&audio, 13 * 60);
+    write_synthetic_wav(&audio, 16_000 * 13 * 60);
     store.workflow_command(&json!({"action":"settings","settings":{"version":1,"automatic":false,"titles":false,"summary":false}})).unwrap();
     store.save_speech_settings(&json!({"use":"builtin","model":"moss"})).unwrap();
     let id = uuid_v4();
@@ -603,7 +585,7 @@ const RECORDING: &str = "60000000-0000-4000-8000-000000000001";
 
 fn part_json(dir: &Path, index: u32) -> Value {
     let path = dir.join(format!("SYNTHETIC-part-{index}.wav"));
-    synthetic_wav(&path, 30);
+    write_synthetic_wav(&path, 16_000 * 30);
     json!({"action":"import","id":format!("60000000-0000-4000-8000-0000000001{index:02}"),"filename":"SYNTHETIC.wav","kind":"audio","source":"mac_microphone","path":path,
         "occurred_at":"2026-11-12T00:00:00Z",
         "recording":{"recording_id":RECORDING,"segment_index":index,"sample_start":index*30*16000,"sample_count":30*16000,"sample_rate":16000,"recording_started_at":"2026-11-12T00:00:00Z"}})
@@ -652,7 +634,7 @@ fn a_restarted_job_resumes_after_its_saved_windows() {
     let _turn = turn();
     let (dir, store) = library("speech-resume");
     let audio = dir.join("SYNTHETIC-13min.wav");
-    synthetic_wav(&audio, 13 * 60);
+    write_synthetic_wav(&audio, 16_000 * 13 * 60);
     store.workflow_command(&json!({"action":"settings","settings":{"version":1,"automatic":false,"titles":false,"summary":false}})).unwrap();
     store.save_speech_settings(&json!({"use":"builtin","model":"moss"})).unwrap();
     store.set_speech_installed(&["moss".into()]).unwrap();
@@ -707,7 +689,7 @@ fn voice_input_types_text_from_the_quickest_downloaded_model_and_is_accounted() 
     let core = Running::start(&dir.join("root"), &dir.join("run"));
     ensure_downloaded(&core, "sensevoice");
     let clip = dir.join("SYNTHETIC-clip.wav");
-    synthetic_wav(&clip, 3);
+    write_synthetic_wav(&clip, 16_000 * 3);
     let wav = std::fs::read(&clip).unwrap();
     let (status, preview) = core.raw("/local/speech/transcribe?preview=1", &wav);
     assert_eq!((status, preview["text"].as_str()), (200, Some("SYNTHETIC 文字")), "{preview}");
@@ -726,7 +708,7 @@ fn an_explicit_transcription_is_manual_and_outside_results_are_accepted_on_batte
     let dir = std::env::temp_dir().join(format!("rw-manual-{}", &uuid_v4()[..8]));
     std::fs::create_dir_all(&dir).unwrap();
     let audio = dir.join("SYNTHETIC-30s.wav");
-    synthetic_wav(&audio, 30);
+    write_synthetic_wav(&audio, 16_000 * 30);
     let store = TimelineStore::open(&dir.join("root"), "recording-manual", true, Clock::default()).unwrap();
     store.workflow_command(&json!({"action":"settings","settings":{"version":1,"automatic":false,"titles":false,"summary":false}})).unwrap();
     let id = uuid_v4();

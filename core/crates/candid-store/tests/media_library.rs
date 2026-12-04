@@ -2,31 +2,11 @@
 mod common;
 use common::Fx;
 use serde_json::{json, Value};
-use std::{collections::BTreeMap, fs, path::Path};
-
-fn wav(path: &Path, seconds: u32) {
-    let rate = 8000u32;
-    let samples = rate * seconds;
-    let mut b = vec![];
-    b.extend(b"RIFF");
-    b.extend((36 + samples * 2).to_le_bytes());
-    b.extend(b"WAVEfmt ");
-    b.extend(16u32.to_le_bytes());
-    b.extend(1u16.to_le_bytes());
-    b.extend(1u16.to_le_bytes());
-    b.extend(rate.to_le_bytes());
-    b.extend((rate * 2).to_le_bytes());
-    b.extend(2u16.to_le_bytes());
-    b.extend(16u16.to_le_bytes());
-    b.extend(b"data");
-    b.extend((samples * 2).to_le_bytes());
-    b.resize(44 + samples as usize * 2, 0);
-    fs::write(path, b).unwrap();
-}
+use std::collections::BTreeMap;
 
 fn import(fx: &Fx, id: &str, at: &str) {
     let p = fx.root.join(format!("SYNTHETIC-{id}.wav"));
-    wav(&p, 4);
+    candid_store::fixtures::write_pcm_wav(&p, 8_000, std::iter::repeat_n(0, 32_000));
     fx.store.media_command(&json!({"action":"import","id":id,"filename":"SYNTHETIC.wav","kind":"audio","source":"mac_microphone","path":p,"occurred_at":at})).unwrap();
 }
 

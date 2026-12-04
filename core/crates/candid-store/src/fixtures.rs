@@ -40,6 +40,29 @@ pub fn fixture_path(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures").join(name)
 }
 
+/// Write a mono 16-bit PCM fixture without using recorded audio.
+pub fn write_pcm_wav(path: &Path, rate: u32, samples: impl ExactSizeIterator<Item = i16>) {
+    let bytes = samples.len() as u32 * 2;
+    let mut wav = b"RIFF".to_vec();
+    wav.extend((36 + bytes).to_le_bytes());
+    wav.extend(b"WAVEfmt ");
+    wav.extend(16u32.to_le_bytes());
+    wav.extend([1, 0, 1, 0]);
+    wav.extend(rate.to_le_bytes());
+    wav.extend((2 * rate).to_le_bytes());
+    wav.extend([2, 0, 16, 0]);
+    wav.extend(b"data");
+    wav.extend(bytes.to_le_bytes());
+    for sample in samples {
+        wav.extend(sample.to_le_bytes());
+    }
+    std::fs::write(path, wav).unwrap();
+}
+
+pub fn write_synthetic_wav(path: &Path, frames: u32) {
+    write_pcm_wav(path, 16_000, (0..frames).map(|i| ((i % 160) as i16 - 80) * 50));
+}
+
 /// Aliases resolved while loading a world.
 #[derive(Clone, Debug, Default)]
 pub struct WorldIds {

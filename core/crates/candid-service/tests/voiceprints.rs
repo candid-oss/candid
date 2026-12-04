@@ -13,12 +13,7 @@ fn post(socket: &std::path::Path, path: &str, v: Value) -> (u16, Value) {
     let (c, b) = local_request(socket, "POST", path, &serde_json::to_vec(&v).unwrap()).unwrap();
     (c, serde_json::from_slice(&b).unwrap())
 }
-fn sample_ready() -> bool {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../data/asr/sample-zh.wav");
-    if !path.exists() { eprintln!("SKIP: public sample {} not downloaded (see services/voice/README.md)", path.display()); }
-    path.exists()
-}
-fn start(url: &str) -> (Service, PathBuf, PathBuf, String) {
+fn start_core(url: &str) -> (Service, PathBuf, PathBuf) {
     let dir = std::env::temp_dir().join(format!("vp-{}", &uuid_v4()[..8]));
     let socket = dir.join("run/core.sock");
     let mut o = ServeOptions::new(dir.join("root"), dir.join("run")); o.power = Some(true);
@@ -35,9 +30,15 @@ fn start(url: &str) -> (Service, PathBuf, PathBuf, String) {
     );
     // These tests drive the voice service by hand; automatic transcription would race them for the mock server.
     assert_eq!(post(&socket, "/local/workflows", json!({"action":"settings","settings":{"version":1,"automatic":false,"titles":false}})).0, 200);
+    (svc, dir, socket)
+}
+
+fn start(url: &str) -> (Service, PathBuf, PathBuf, String) {
+    let (svc, dir, socket) = start_core(url);
     let id = uuid_v4();
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../data/asr/sample-zh.wav");
-    assert_eq!(post(&socket,"/local/media",json!({"action":"import","id":id,"filename":"PUBLIC.wav","source":"import","kind":"audio","path":path})).0,200);
+    let path = dir.join("SYNTHETIC.wav");
+    fixtures::write_synthetic_wav(&path, 67_263);
+    assert_eq!(post(&socket,"/local/media",json!({"action":"import","id":id,"filename":"SYNTHETIC.wav","source":"import","kind":"audio","path":path})).0,200);
     (svc, dir, socket, id)
 }
 fn request(stream: &mut std::net::TcpStream) -> Vec<u8> {
@@ -80,7 +81,6 @@ fn analysis(b: &[u8]) -> Value {
 }
 #[test]
 fn analysis_maps_selection_and_management_requires_confirmation_and_retries() {
-    if !sample_ready() { return; }
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}/v1", listener.local_addr().unwrap());
     let server = std::thread::spawn(move || {
@@ -128,7 +128,6 @@ fn analysis_maps_selection_and_management_requires_confirmation_and_retries() {
 }
 #[test]
 fn deleted_and_revoked_source_discard_late_analysis_and_clear_remote_cache() {
-    if !sample_ready() { return; }
     for scenario in ["delete", "revoke", "restore", "unrelated"] {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/v1", listener.local_addr().unwrap());
@@ -206,7 +205,6 @@ fn deleted_and_revoked_source_discard_late_analysis_and_clear_remote_cache() {
 }
 #[test]
 fn remote_routes_disabled_models_paths_and_offline_are_rejected() {
-    if !sample_ready() { return; }
     let (svc, dir, socket, _) = start("http://127.0.0.1:1/v1");
     for v in [
         json!({"action":"list"}),
@@ -248,8 +246,7 @@ fn remote_routes_disabled_models_paths_and_offline_are_rejected() {
 #[test]
 #[ignore = "explicit public model acceptance; independent isolated service on 18769"]
 fn public_model_analysis_and_full_management_through_rust() {
-    if !sample_ready() { return; }
-    let (svc, dir, socket, _) = start("http://127.0.0.1:18769/v1");
+    let (svc, dir, socket) = start_core("http://127.0.0.1:18769/v1");
     let id = uuid_v4();
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../../data/speaker-demo/public-audio/conversation.wav");
@@ -343,7 +340,6 @@ fn public_model_analysis_and_full_management_through_rust() {
 }
 #[test]
 fn source_removal_withdraws_only_receipted_templates_after_merge() {
-    if !sample_ready() { return; }
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}/v1", listener.local_addr().unwrap());
     let (svc, dir, _socket, id) = start(&url);
@@ -395,7 +391,6 @@ fn source_removal_withdraws_only_receipted_templates_after_merge() {
 }
 #[test]
 fn busy_service_can_retry_and_bearer_clients_cannot_manage_library() {
-    if !sample_ready() { return; }
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}/v1", listener.local_addr().unwrap());
     let server = std::thread::spawn(move || {
@@ -429,7 +424,6 @@ fn busy_service_can_retry_and_bearer_clients_cannot_manage_library() {
 }
 #[test]
 fn missing_forget_cache_releases_store_before_slow_model_http() {
-    if !sample_ready() { return; }
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}/v1", listener.local_addr().unwrap());
     let (svc, dir, _socket, id) = start(&url);
@@ -473,8 +467,7 @@ fn missing_forget_cache_releases_store_before_slow_model_http() {
 #[test]
 #[ignore = "public isolated model acceptance on 18769; validates withdrawal, not recognition accuracy"]
 fn public_two_sources_merge_then_withdraw_preserves_other_templates() {
-    if !sample_ready() { return; }
-    let (svc, dir, socket, _) = start("http://127.0.0.1:18769/v1");
+    let (svc, dir, socket) = start_core("http://127.0.0.1:18769/v1");
     let a = uuid_v4();
     let b = uuid_v4();
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -539,7 +532,6 @@ fn public_two_sources_merge_then_withdraw_preserves_other_templates() {
 }
 #[test]
 fn permission_generation_ignores_sync_health_and_rejects_revoke_then_restore() {
-    if !sample_ready() { return; }
     let (svc, dir, _socket, id) = start("http://127.0.0.1:1/v1");
     let store = svc.store.clone();
     svc.stop();
@@ -567,7 +559,6 @@ fn permission_generation_ignores_sync_health_and_rejects_revoke_then_restore() {
 }
 #[test]
 fn old_service_keeps_precise_cleanup_pending_without_deleting_people() {
-    if !sample_ready() { return; }
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}/v1", listener.local_addr().unwrap());
     let (svc, dir, _socket, id) = start(&url);
@@ -612,7 +603,6 @@ fn old_service_keeps_precise_cleanup_pending_without_deleting_people() {
 }
 #[test]
 fn late_enrollment_uses_receipt_withdrawal_and_preserves_cleanup_audit() {
-    if !sample_ready() { return; }
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}/v1", listener.local_addr().unwrap());
     let (svc, dir, _socket, id) = start(&url);
@@ -685,7 +675,6 @@ fn late_enrollment_uses_receipt_withdrawal_and_preserves_cleanup_audit() {
 /// analyze → enroll → forget. Offline, the label is still saved without samples.
 #[test]
 fn labelling_a_speaker_in_a_recording_saves_samples_from_its_longest_line() {
-    if !sample_ready() { return; }
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}/v1", listener.local_addr().unwrap());
     let (svc, dir, _socket, id) = start(&url);
@@ -744,7 +733,6 @@ fn labelling_a_speaker_in_a_recording_saves_samples_from_its_longest_line() {
 /// Re-matching sends every stored speaker reference to the voice service and names recordings by the answer.
 #[test]
 fn rematch_names_earlier_recordings_from_the_current_library() {
-    if !sample_ready() { return; }
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}/v1", listener.local_addr().unwrap());
     let (svc, dir, _socket, id) = start(&url);
