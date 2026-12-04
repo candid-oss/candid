@@ -10,22 +10,30 @@ struct MenuBarPanel: View {
     let media: MediaWorkspaceStore
     var close: () -> Void = {}
     var openApp: () -> Void = {}
+    @AppStorage(Self.activityDetailsKey) private var detailsCollapsed = false
     private var status: SurfaceStatus { .shared }
     static let width: CGFloat = 300
+    private static let activityDetailsKey = "desktop.menu.activityDetailsCollapsed"
+
+    static func toggleActivityDetails() {
+        let defaults = UserDefaults.standard
+        defaults.set(!defaults.bool(forKey: activityDetailsKey), forKey: activityDetailsKey)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s - 2) {
             statusRow
             actions
-            if let next = status.glance?.next {
+            if !detailsCollapsed, let next = status.glance?.next {
                 HairlineDivider()
                 GlanceNextRow(next: next, open: openApp)
             }
-            if let latest = status.glance?.latest {
+            if !detailsCollapsed, let latest = status.glance?.latest {
                 HairlineDivider()
                 latestBlock(latest)
             }
             HairlineDivider()
+            activityDetailsControl
             openRow
         }
         .padding(Space.s)
@@ -35,18 +43,20 @@ struct MenuBarPanel: View {
 
     // MARK: Status
 
-    private var statusRow: some View {
-        HStack(spacing: Space.xs - 1) {
-            if let problem = status.capture == .problem ? status.problem : nil {
-                Image(systemName: "exclamationmark.triangle.fill").typography(.secondary).foregroundStyle(Color(nsColor: CandidMark.amber))
-                Text(status.title).typography(.body, .semibold).foregroundStyle(Color(nsColor: CandidMark.amber))
-                Text("· " + problem.detail).typography(.secondary).foregroundStyle(.secondary).lineLimit(1)
-                    .minimumScaleFactor(0.85).help(problem.detail)
-                Spacer(minLength: Space.xxs)
-                if let action = problem.actionTitle, problem.fix != nil {
-                    PrimaryButton(title: action) { status.fix(problem) }
-                }
+    @ViewBuilder private var statusRow: some View {
+        if status.capture == .problem, let problem = status.problem {
+            if problem.id == "core" {
+                CoreInterruptionView(openApp: openApp)
             } else {
+                FunctionProblemView(title: problem.title, available: problem.available ?? problem.detail,
+                                    next: problem.available == nil ? nil : problem.detail,
+                                    actionTitle: problem.actionTitle) {
+                    if case .settings = problem.fix { openApp() }
+                    status.fix(problem)
+                }
+            }
+        } else {
+            HStack(spacing: Space.xs - 1) {
                 Circle().fill(status.capture == .audio ? Color(nsColor: CandidMark.coral) : Color.secondary.opacity(0.6))
                     .frame(width: 7, height: 7).accessibilityHidden(true)
                 Text(status.title).typography(.body, .semibold)
@@ -55,9 +65,9 @@ struct MenuBarPanel: View {
                 }
                 Spacer(minLength: 0)
             }
+            .frame(minHeight: 22)
+            .accessibilityElement(children: .combine)
         }
-        .frame(minHeight: 22)
-        .accessibilityElement(children: .combine)
     }
 
     // MARK: Four actions
@@ -144,6 +154,22 @@ struct MenuBarPanel: View {
         .buttonStyle(.plain)
         .keyboardShortcut("o", modifiers: .command)
     }
+
+    private var activityDetailsControl: some View {
+        let title = detailsCollapsed ? L("显示活动详情") : L("收起活动详情")
+        return Button(action: Self.toggleActivityDetails) {
+            HStack(spacing: Space.xs) {
+                Image(systemName: detailsCollapsed ? "eye" : "eye.slash")
+                    .typography(.secondary).foregroundStyle(.secondary).frame(width: 16)
+                    .accessibilityHidden(true)
+                Text(title).typography(.secondary)
+                Spacer(minLength: 0)
+            }
+            .frame(minHeight: 28).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("candid.menu.activity-details")
+    }
 }
 
 /// A square action key with an icon over a short label, shared by the menu bar panel and the floating ball's panel.
@@ -162,7 +188,7 @@ struct SurfaceTile: View {
         Button(action: action) {
             VStack(spacing: Space.xxs) {
                 Image(systemName: symbol).typography(.section, .regular)
-                Text(title).typography(.caption, digits: true).lineLimit(1)
+                Text(title).typography(.caption, digits: true).lineLimit(1).minimumScaleFactor(0.75)
             }
             .foregroundStyle(foreground)
             .frame(maxWidth: .infinity).frame(height: height)

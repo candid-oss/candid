@@ -1,4 +1,9 @@
 {
+ "应用活动和录音仍可记录。": "You can still record app activity and audio.",
+ "仍可记录使用应用的时间，也可以录音。": "You can still track time in apps and record audio.",
+ "仍可记录和回看已有资料。": "You can still record and review what you’ve saved.",
+ "收起活动详情": "Hide activity details",
+ "显示活动详情": "Show activity details",
  "%@ 自动重试": "Retrying automatically at %@",
  "回看和整理暂不可用": "Review and organization are temporarily unavailable",
  "已有资料保留在本机。仍可录音，录音会先留在本机。": "Your saved materials are on this Mac. You can still record audio and save it here.",
