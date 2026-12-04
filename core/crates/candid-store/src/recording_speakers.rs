@@ -118,6 +118,9 @@ impl TimelineStore {
         let (provider, assignment, engine_mode) = self.recording_engine()?;
         if engine_mode != mode { return Err(bad("superseded")); }
         self.feature_check("transcribe", item, Some(&provider))?;
+        if provider["speech"] == "external" {
+            self.speech_export_allowed(&provider, item["source"].as_str().unwrap_or(""))?;
+        }
         Ok((provider, assignment))
     }
 
@@ -136,7 +139,7 @@ impl TimelineStore {
         if job["config_version"].as_str() != Some(self.recording_config(&input, mode)?.as_str()) { return Err(bad("superseded")); }
         if assignment["limits_json"]["daily_budget"].is_number() { return Err(bad("waiting_budget_cost_unknown")); }
         let config = self.model_config()?;
-        Ok(json!({"job":job,"provider":p,"assignment":assignment,"step":"transcribe","recording":true,"speech":false,"mode":mode,"input":input,
+        Ok(json!({"job":job,"provider":p,"assignment":assignment,"step":"transcribe","recording":true,"speech":false,"audio_input":true,"mode":mode,"input":input,
             "source_revision":input["revision"],"config_revision":sha256_hex(serde_json::to_vec(&config)?),
             "feature_revision":sha256_hex(serde_json::to_vec(&self.feature_settings()?["items"]["transcribe"])?)}))
     }

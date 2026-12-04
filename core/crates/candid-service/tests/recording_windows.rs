@@ -387,6 +387,39 @@ fn external_dictation_checks_permission_and_budget_before_upload_and_accounts_at
 }
 
 #[test]
+fn an_external_recording_requires_its_source_approval_and_an_affordable_route() {
+    let (dir, store) = library("external-recording");
+    let audio = dir.join("SYNTHETIC.wav");
+    synthetic_wav(&audio, 1);
+    let config = json!({"version":1,"roles":[],"models":[],"providers":[{"provider_id":"fixture",
+        "name":"SYNTHETIC speech","api":"openai-chat","enabled":true,
+        "base_url":"https://speech.example.invalid/v1","destination":"cloud"}]});
+    store.model_command(&json!({"action":"save","config":config})).unwrap();
+    let mut features = store.feature_settings().unwrap();
+    features["items"]["transcribe"]["allow_remote"] = json!(true);
+    store.save_feature_settings(&features).unwrap();
+    store.save_speech_settings(&json!({"use":"external","external":{"provider_id":"fixture","model_id":"speech"}})).unwrap();
+    let id = uuid_v4();
+    store.media_command(&json!({"action":"import","id":id,"filename":"SYNTHETIC.wav","source":"import","kind":"audio","path":audio})).unwrap();
+    let mut job = store.enqueue_recording(&id, "quick").unwrap();
+    job["manual"] = json!(true);
+    let allow = |source| store.workflow_command(&json!({"action":"authorize","source":source,"provider_id":"fixture","allowed":true})).unwrap();
+    allow("mac_microphone");
+    assert!(store.workflow_prepare(&job).unwrap_err().message().ends_with("waiting_authorization"));
+    allow("import");
+    let prepared = store.workflow_prepare(&job).unwrap();
+    for (cap, reason) in [(0, "waiting_global_budget"), (3, "waiting_global_budget_cost_unknown")] {
+        store.model_command(&json!({"action":"set_budget","limit_usd":cap})).unwrap();
+        assert!(store.workflow_spending_check(&prepared).unwrap_err().message().ends_with(reason));
+    }
+    store.model_command(&json!({"action":"set_budget","limit_usd":null})).unwrap();
+    assert!(store.workflow_spending_check(&prepared).is_ok());
+    assert_eq!(store.model_command(&json!({"action":"usage"})).unwrap()["calls"], json!([]));
+    drop(store);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn models_download_only_when_asked_and_every_file_is_checked() {
     let _turn = turn();
     let w = world();

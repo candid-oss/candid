@@ -55,13 +55,11 @@ impl TimelineStore {
         let model = request["assignment"]["model"]["model_id"]
             .as_str()
             .unwrap_or("");
-        // The on-device recording service can never be routed remotely.
-        let local = request["recording"] == true
-            || provider["base_url"]
-                .as_str()
-                .map_or(provider["destination"] == "on_device", |url| {
-                    provider["destination"] != "cloud" && crate::is_loopback(url)
-                });
+        let local = provider["base_url"]
+            .as_str()
+            .map_or(provider["destination"] == "on_device", |url| {
+                provider["destination"] != "cloud" && crate::is_loopback(url)
+            });
         let cap = Self::workflow_output_cap(request);
         self.model_call_prices(provider, model, request, cap, local)
     }

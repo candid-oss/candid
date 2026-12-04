@@ -28,6 +28,12 @@ impl TimelineStore {
         if !matches!(provider["api"].as_str(), Some("openai-chat" | "openai-responses" | "other")) {
             return Err(bad("unsupported_model_api"));
         }
+        self.speech_export_allowed(provider, "mac_microphone")?;
+        Ok(provider.clone())
+    }
+
+    pub(crate) fn speech_export_allowed(&self, provider: &Value, source: &str) -> Result<()> {
+        let provider_id = provider["provider_id"].as_str().ok_or_else(|| bad("waiting_model"))?;
         let url = provider["base_url"].as_str().unwrap_or("");
         let local = crate::is_loopback(url);
         let denied = || TimelineError::Denied("waiting_authorization".into());
@@ -36,14 +42,19 @@ impl TimelineStore {
             Some("on_device") | None => return Err(denied()),
             Some("self_hosted" | "cloud") if local => {}
             Some("self_hosted" | "cloud") => {
-                let key = format!("workflows.approval/1:mac_microphone:{provider_id}");
-                if self.wf_get(&key)? != crate::sha256_hex(&serde_json::to_vec(provider)?) {
+                let key = format!("workflows.approval/1:{source}:{provider_id}");
+                // The recording route adds an internal speech marker to the persisted provider.
+                let mut configured = provider.clone();
+                if configured["speech"] == "external" {
+                    configured.as_object_mut().unwrap().remove("speech");
+                }
+                if self.wf_get(&key)? != crate::sha256_hex(&serde_json::to_vec(&configured)?) {
                     return Err(denied());
                 }
             }
             _ => return Err(denied()),
         }
-        Ok(provider.clone())
+        Ok(())
     }
 
     /// `{"use":"builtin"|"external","model":<built-in id>,"external":{"provider_id","model_id"}|null}`. A new

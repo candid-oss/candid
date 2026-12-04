@@ -745,6 +745,9 @@ impl TimelineStore {
             return Err(bad("source_changed"));
         }
         self.workflow_feature_reply_allowed(r, &item)?;
+        if r["recording"] == true && r["provider"]["speech"] == "external" {
+            self.speech_export_allowed(&r["provider"], item["source"].as_str().unwrap_or(""))?;
+        }
         let current = self.job_command(&json!({"action":"get","id":job["id"]}))?;
         if current["state"] != "running"
             || current["attempt"] != job["attempt"]

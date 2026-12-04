@@ -267,11 +267,32 @@ pub fn run(store: &SharedStore, r: &Value) -> Result<Value, String> {
 }
 
 /// One model call in the shared call ledger (`ai_calls`), so daily limits and usage count windows like any call.
-fn ledgered<T>(store: &SharedStore, r: &Value, call: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
-    let id = lock(store).workflow_call_start(r).map_err(|e| e.message())?;
-    let out = call();
-    let _ = lock(store).workflow_call_finish(&id, if out.is_ok() { "ok" } else { "error" }, out.as_ref().err().map(String::as_str), &Value::Null);
-    out
+fn ledgered(store: &SharedStore, r: &Value, call: impl FnOnce() -> Result<(Value, i64), String>) -> Result<(Value, i64), String> {
+    let external = r["provider"]["speech"] == "external";
+    let id = {
+        let store = lock(store);
+        if external {
+            store.workflow_reply_allowed(r).map_err(|e| e.message())?;
+        }
+        store.workflow_call_start(r).map_err(|e| e.message())?
+    };
+    let reply = call();
+    let store = lock(store);
+    match reply {
+        Ok((output, cpu)) => {
+            let allowed = !external || store.workflow_reply_allowed(r).is_ok();
+            let error = (!allowed).then_some("source_or_configuration_changed");
+            let status = if allowed { "ok" } else { "cancelled" };
+            let _ = store.workflow_call_finish(&id, status, error, &super::reported_usage(&output));
+            if let Some(error) = error { return Err(error.into()); }
+            Ok((output, cpu))
+        }
+        Err(error) => {
+            let status = if error == "timeout" { "timeout" } else { "error" };
+            let _ = store.workflow_call_finish(&id, status, Some(&error), &Value::Null);
+            Err(error)
+        }
+    }
 }
 
 /// MOSS sometimes writes one sentence twice, under two speakers, at the same time (seen in its own output within a

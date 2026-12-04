@@ -322,6 +322,15 @@ pub fn route(store: &SharedStore, request: &crate::http::HttpRequest) -> Option<
 /// A recording's one job (`speech.recording`), on the built-in engine or the external API the user chose.
 pub fn recording_job(store: &SharedStore, r: &Value) -> Result<Value, String> { recording::run(store, r) }
 
+fn reported_usage(reply: &Value) -> Value {
+    let mut usage = reply["usage"].clone();
+    if usage["type"] == "tokens" {
+        usage["prompt_tokens"] = usage["input_tokens"].clone();
+        usage["completion_tokens"] = usage["output_tokens"].clone();
+    }
+    usage
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

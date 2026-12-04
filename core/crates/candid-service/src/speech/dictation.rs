@@ -84,11 +84,7 @@ fn transcribe(store: &SharedStore, provider_id: &str, model: &str, wav: &[u8]) -
             let allowed = current.and_then(|p| key(&p).ok()).is_some_and(|k| k == secret);
             let status = if allowed { "ok" } else { "cancelled" };
             let error = (!allowed).then_some("source_or_configuration_changed");
-            let mut usage = value["usage"].clone();
-            if usage["type"] == "tokens" {
-                usage["prompt_tokens"] = usage["input_tokens"].clone();
-                usage["completion_tokens"] = usage["output_tokens"].clone();
-            }
+            let usage = super::reported_usage(&value);
             store.workflow_call_finish(&call, status, error, &usage).map_err(code)?;
             if let Some(error) = error {
                 return Err(error.into());

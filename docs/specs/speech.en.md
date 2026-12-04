@@ -18,7 +18,7 @@ This spec says who transcribes recordings and floating-ball voice input, and how
 - The choice is stored in the library as `speech.settings/1`: `{"use":"builtin"|"external","model":<built-in model>,"external":{"provider_id","model_id"}|null}`. A new library defaults to built-in MOSS; nothing runs before it is downloaded.
 - The transcription mode follows the engine: built-in MOSS is `conversation` with speakers, everything else is text-only `quick`. Users no longer pick a mode separately.
 - The speech choice is not a model role and takes no `ai_roles` entry. Recording titles and summaries still use `summary` (see [Models](models.en.md#roles)).
-- With an external service, recordings are sent to it; the service must exist and be enabled, otherwise the job waits as `waiting_model`.
+- An external service must be enabled. An address outside loopback also needs approval for the recording's source, such as imported audio, microphone or system audio. The core rechecks approval and the spending cap before each window. A zero cap pauses remote calls. With a positive cap, the job waits when text-token prices cannot bound a duration-based charge. Completed windows remain in the existing checkpoint.
 
 <a id="builtin"></a>
 
