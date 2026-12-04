@@ -535,7 +535,7 @@ struct TimelineScrubber: View {
         if !collapsed.contains(.screen) {
             let top = layout.top(.screen), barY = top + layout.height(.screen) - 11
             ForEach(items.indices, id: \.self) { index in
-                let item = items[index], episode = scene.episodes[item.episodes[0]]
+                let item = items[index]
                 let w = item.x1 - item.x0
                 // Invisible hit target so each episode keeps its own menu.
                 Color.clear.frame(width: max(8, w), height: 18).contentShape(Rectangle())

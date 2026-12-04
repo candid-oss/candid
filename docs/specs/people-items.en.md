@@ -23,7 +23,7 @@ Messages in the curated layer ([curation.en.md](curation.en.md)) carry a sender.
 
 ## 2. General rules
 
-- An LLM verdict of "same person" plus at least one corroborating rule merges automatically. With only the LLM verdict, it becomes a candidate in "Needs your attention". An automatic merge can be undone in one click, and undoing records "not the same person".
+- An LLM verdict of "same person" plus at least one corroborating rule merges automatically. With only the LLM verdict, the core keeps it as a candidate. Undoing an automatic merge records "not the same person".
 - Schedule items, reminders, and commitments go in the `items` table (they have a time and a state, are written to the calendar, and are not recomputed wholesale). Memos go in `memories` (`kind=fact`) and attach to a person.
 - When an item already written to the calendar or reminders is rescheduled or cancelled in chat, only an update/delete proposal is generated and waits for your approval. Items still in the candidate stage are still updated automatically.
 - No new model role: person judgment and item extraction use `summary`. AI reads only the curated layer and the understanding layer by default.
@@ -94,7 +94,7 @@ The unified rules for scheduling, budget, and retries are in [models.en.md](mode
 ### 3.4 External form
 
 - `person` tool: a person card = aliases, recent interactions (messages), open items (`open_items`), memos (`memos`), and automatic merges within that person. Items and memos are looked up by alias key, so they still point to the same person after a recompute. For parameters and fields see [query.en.md](query.en.md).
-- The App's person correction entries (merge, split, rename, reject, confirm) and the "Maybe the same person" cards in "Needs your attention": `candidates` (the LLM judged same person but corroboration is missing; choose merge or not the same person) and `auto_merged` (merged automatically, can be undone). Both read only cached verdicts. On the Swift side there is `PeopleCandidatesModel.swift`.
+- The internal `app_people_candidates` endpoint reads cached verdicts and returns `candidates` (the LLM judged the pair to be the same person, and corroboration is missing) and `auto_merged` (pairs merged automatically). `app_person_correct` records merges, splits, renames, rejections, or confirmations. The current Mac UI has no dedicated person-candidate card.
 - The direction of merging between the voiceprint library and the people page is unchanged, see [3.6](#speaker-labeling).
 
 <a id="entities"></a>
@@ -248,7 +248,7 @@ Feature `item-extract` (off by default, 150 calls/day by default, `summary`, no 
 
 ### 4.5 Presentation
 
-The "Needs your attention" section of the AI page has three groups: schedule items, reminders, and memos, plus "Maybe the same person" and pending proposals. Outputs:
+The following interfaces provide schedule items, reminders, memos, and pending proposals.
 
 - `items` tool: returns only open items by default, and can filter by `state` (`open | done | cancelled | expired | all`), `kind`, and `owner`. Items with `review=rejected` are not returned. Only items with at least one evidence message visible to the client are returned. It is in the MCP catalog and the Pi tool list.
 - `open_items` and `memos` of the `person` tool (require the curated-layer read scope).
@@ -260,7 +260,7 @@ Replay: `excerpt_replay extract select|apply`, `entities` (example programs, use
 
 ## 5. Memos
 
-A memo is a fact about a person or thing. It is stored in `memories` (`kind=fact`, `status=candidate`), and `memory_sources` points to the events behind the evidence messages. The person it belongs to is an alias key, stored in `store_meta` as `memo.person/1:<memory_id>` (not `entity_mentions`, which is cascade-deleted on person recompute). Until you confirm or ignore it (the `memo` action of `/local/agenda`), it is only a candidate. Memos appear in the `memos` of the `person` tool and in the memo group of "Needs your attention".
+A memo is a fact about a person or thing. It is stored in `memories` (`kind=fact`, `status=candidate`), and `memory_sources` points to the events behind the evidence messages. The person it belongs to is an alias key, stored in `store_meta` as `memo.person/1:<memory_id>` (not `entity_mentions`, which is cascade-deleted on person recompute). Until you confirm or ignore it (the `memo` action of `/local/agenda`), it is only a candidate. Memos are available in the `memos` field of the `person` tool and through `/local/agenda`.
 
 The `kind` enum of `memories` is `fact | preference | judgment | commitment | person | project | decision | question | reference`, and the `status` enum is `candidate | confirmed | edited | rejected | expired | superseded`. Item extraction writes only `fact`.
 
@@ -272,7 +272,7 @@ The `kind` enum of `memories` is `fact | preference | judgment | commitment | pe
 |---|---|---|
 | Alias keys, union-find, corrections, recompute, backfill | `core/crates/candid-store/src/people.rs` | `core/crates/candid-store/tests/people.rs` |
 | Candidate pairs, corroboration, LLM verdicts, candidate list | `src/people/judge.rs`, `src/people/pinyin.rs`, `core/prompts/people-judge.md` | `tests/people_judge.rs` |
-| `person` tool, App correction and candidate entries | `src/query/people.rs` | `tests/people.rs`, `tests/people_judge.rs` |
+| `person` tool, internal correction and candidate endpoints | `src/query/people.rs` | `tests/people.rs`, `tests/people_judge.rs` |
 | Items: applying operations, dedup, state, expiry | `src/items.rs`, `src/curated.rs` (DDL) | `tests/items.rs` |
 | Item extraction: trigger, input, job | `src/item_extract.rs`, `core/prompts/item-extract.md` | `tests/items.rs` |
 | `items` tool | `src/query/items.rs` | `tests/items.rs` |
@@ -281,7 +281,7 @@ The `kind` enum of `memories` is `fact | preference | judgment | commitment | pe
 | Whole-recording speaker cleanup | `src/recording_speakers.rs`, `services/voice/` | `tests/speakers.rs`, `services/voice/tests` |
 | Feature entries (off by default, limits, no remote) | `core/workflows/catalog.json` | `tests/items.rs`, `tests/people_judge.rs` |
 | Full lifecycle | `core/fixtures/lifecycle/` | `core/crates/candid-service/tests/lifecycle.rs` |
-| Interface | `apps/macos/Sources/Candid/PeopleCandidatesModel.swift`, `AIAgenda.swift` | Existence checked, behavior unverified |
+| Mac Calendar and Reminders | `apps/macos/Sources/Candid/AIAgenda.swift` | Behavior with system permission awaits on-device verification |
 
 For table definitions see `schema.rs` and `schema_upgrade.rs` (`SCHEMA_VERSION = 13`).
 

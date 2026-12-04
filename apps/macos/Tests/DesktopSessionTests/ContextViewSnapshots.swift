@@ -13,7 +13,6 @@ import Testing
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         _ = NSApplication.shared
         let dark = ProcessInfo.processInfo.environment["CANDID_CONTEXT_QA_DARK"] == "1"
-        let date = ContextDates.timestamp(1796192460000)
         for scenario in ContextSamples.Scenario.allCases {
             let sample = ContextSamples(scenario)
             let base = directory.appendingPathComponent(scenario.rawValue)

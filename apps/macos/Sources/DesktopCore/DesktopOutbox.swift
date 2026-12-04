@@ -43,7 +43,6 @@ public actor DesktopOutbox {
     public let limits: Limits
     private var index: [(seq: UInt64, bytes: Int64)] = []
     private var nextSeq: UInt64 = 1
-    private var waiters: [CheckedContinuation<Void, Never>] = []
 
     public init(directory: URL, limits: Limits = Limits()) throws {
         self.directory = directory.standardizedFileURL
@@ -105,8 +104,6 @@ public actor DesktopOutbox {
             for url in written { try? manager.removeItem(at: url) }
             throw error
         }
-        let ready = waiters; waiters.removeAll()
-        ready.forEach { $0.resume() }
         return seq
     }
 
@@ -144,12 +141,6 @@ public actor DesktopOutbox {
             if all && !events.isEmpty { drop.append(entry.seq) }
         }
         remove(drop)
-    }
-
-    /// Suspends until an entry is appended (or returns at once when entries are waiting).
-    public func waitForEntries() async {
-        if !index.isEmpty { return }
-        await withCheckedContinuation { waiters.append($0) }
     }
 
     // MARK: Files

@@ -119,56 +119,6 @@ struct FirstRunStart: View {
     }
 }
 
-/// About me while the first run goes: which day it is reading, what it is doing, how long is left.
-struct FirstRunProgress: View {
-    let status: FreshStartStatus
-    @Bindable var model = FreshStartModel.shared
-
-    var body: some View {
-        InlinePanel {
-            VStack(alignment: .leading, spacing: Space.s) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(title).typography(.headline, digits: true)
-                    Spacer()
-                    if status.state == .paused {
-                        QuietButton(title: L("继续"), emphasized: true) { Task { await model.resume() } }.disabled(model.sending)
-                    } else {
-                        QuietButton(title: L("暂停")) { Task { await model.pause() } }.disabled(model.sending)
-                    }
-                }
-                ProgressView(value: fraction).progressViewStyle(.linear)
-                    .accessibilityLabel(L("整理进度"))
-                Text(detail).typography(.secondary, digits: true).foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    /// Days already read, plus how far the stage in progress is.
-    private var fraction: Double {
-        guard status.days > 0 else { return 0 }
-        let stages = status.stages.filter { $0.total > 0 }
-        let inDay = stages.isEmpty ? 0 : stages.map { Double($0.done) / Double($0.total) }.reduce(0, +) / Double(stages.count)
-        return min(1, max(Double(status.daysRead) / Double(status.days), inDay))
-    }
-
-    /// What is known so far, in days: the newest day first, then the older ones.
-    private var title: String {
-        if status.daysRead == 0 { return L("正在认识你：先读最近一天") }
-        if status.daysRead >= status.days { return L("已认识最近 %@ 天", status.days) }
-        return L("已认识最近 %@ 天 · 正在读更早的 %@ 天", status.daysRead, status.days - status.daysRead)
-    }
-
-    private var detail: String {
-        if status.state == .paused { return L("已暂停。继续后接着整理。") }
-        if let waiting = status.waiting { return FreshStartModel.waitingText(waiting) }
-        let stage = status.activeStage.map { FreshStartModel.stageTitle($0.id) } ?? L("在整理")
-        if status.remainingMinutes > 0 {
-            return L("%@ · 预计还要 %@", stage, FreshStartModel.duration(minutes: status.remainingMinutes))
-        }
-        return stage
-    }
-}
-
 /// Above the first understanding: where it came from.
 struct FirstRunSources: View {
     let status: FreshStartStatus

@@ -116,14 +116,6 @@ import Observation
         if selectedID == id { drafts = result ?? [:] }
     }
 
-    func refreshJobs() async {
-        guard let channel = channel() else { return }
-        struct JobList: Decodable { var jobs: [Job] }
-        if let list: JobList = try? await channel.post("/local/jobs", body: ["action": "list"]), !Task.isCancelled {
-            jobs = list.jobs
-        }
-    }
-
     func processingMode(_ id: String) -> ProcessingMode {
         guard featureSettings.items[id]?.enabled == true else { return .off }
         guard let key = Settings.automaticKey(for: id) else { return .automatic }
@@ -145,16 +137,6 @@ import Observation
                 policy.enabled = mode != .off
                 try await savePolicy(id, policy, channel: channel)
             }
-            error = nil
-        } catch { self.error = error.localizedDescription }
-    }
-
-    func setTranscriptionMode(_ mode: String) async {
-        guard !saving, !loading, let channel = channel() else { return }
-        saving = true; defer { saving = false }
-        do {
-            var next = settings; next.mode = mode
-            try await saveSettings(next, channel: channel)
             error = nil
         } catch { self.error = error.localizedDescription }
     }

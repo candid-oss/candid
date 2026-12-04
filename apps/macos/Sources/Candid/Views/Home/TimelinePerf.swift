@@ -1,11 +1,5 @@
-import Foundation
-import os
-
-/// Home timeline diagnostics: signpost intervals for Instruments (Points of Interest) and cheap counters that the
-/// performance test reads. Counters only count; nothing here changes what is drawn.
+/// Home timeline counts read by the performance tests.
 enum TimelinePerf {
-    static let signposter = OSSignposter(subsystem: "io.github.candid-oss.candid", category: .pointsOfInterest)
-
     enum Counter: String, CaseIterable, Sendable {
         /// Body evaluations of the home page, the stage above the lanes, the lanes, the day header.
         case homeBody, stageBody, scrubberBody, headerBody
@@ -20,5 +14,4 @@ enum TimelinePerf {
     @MainActor static func tick(_ counter: Counter) { counts[counter, default: 0] += 1 }
     @MainActor static func count(_ counter: Counter) -> Int { counts[counter] ?? 0 }
     @MainActor static func reset() { counts.removeAll() }
-    @MainActor static var snapshot: [Counter: Int] { counts }
 }

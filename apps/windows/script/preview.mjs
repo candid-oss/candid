@@ -116,13 +116,14 @@ async function seed() {
 }
 
 function validCall({ path, method }) {
-  return typeof path === 'string' && path.length <= 2048
+  if (typeof path !== 'string') return false;
+  const route = path.split('?')[0];
+  return path.length <= 2048
     && ['GET', 'POST'].includes(method)
     && (path.startsWith('/local/') || path.startsWith('/v1/') || path === '/health')
     && !/[\s\\]/u.test(path) && !path.includes('//')
-    && !path.split('?')[0].includes('%')
-    && !path.split('?')[0].split('/').some((part) => part === '.' || part === '..')
-    && path.split('?')[0] !== '/local/events';
+    && !route.includes('%') && route !== '/local/events'
+    && !route.split('/').some((part) => part === '.' || part === '..');
 }
 
 function send(reply, status, body) {

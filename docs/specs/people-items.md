@@ -23,7 +23,7 @@
 
 ## 2. 总则
 
-- LLM 判「同一人」且至少一条规则佐证才自动合并；只有 LLM 判断时作为候选进「待你处理」。自动合并可一键撤销，撤销记为「不是同一人」。
+- LLM 判「同一人」且至少一条规则佐证才自动合并。只有 LLM 判断时，核心把它保留为候选。撤销自动合并时，核心记为「不是同一人」。
 - 日程、提醒、承诺放 `items` 表（有时间和状态，会写进日历，不整表重算）。备忘放 `memories`（`kind=fact`）并挂到人。
 - 已写入日历或提醒的条目被聊天改期或取消，只生成 update/delete 提案，等你批准；候选阶段的条目仍自动更新。
 - 不新增模型角色：人物判断与条目抽取用 `summary`。AI 默认只读整理层和理解层。
@@ -94,7 +94,7 @@
 ### 3.4 对外形态
 
 - `person` 工具：人物卡 = 别名、最近往来（消息）、未结条目（`open_items`）、备忘（`memos`）、该人内部的自动合并。条目和备忘按别名键查，所以人物重算后仍指向同一人。参数与字段见 [query.md](query.md)。
-- App 的人物纠正入口（合并、拆分、改名、拒绝、确认）与「待你处理」里的「可能是同一人」卡片：`candidates`（LLM 判同一人但缺佐证，选合并或不是同一人）与 `auto_merged`（自动合并，可撤销）。两者都只读缓存的结论。Swift 侧有 `PeopleCandidatesModel.swift`。
+- 核心的内部接口 `app_people_candidates` 从缓存结论读取 `candidates`（LLM 判同一人但缺规则佐证）和 `auto_merged`（已自动合并）。`app_person_correct` 写入合并、拆分、改名、拒绝或确认。现行 Mac 界面无独立的人物候选卡。
 - 声纹库与人物页合并的方向不变，见 [3.6](#speaker-labeling)。
 
 <a id="entities"></a>
@@ -248,7 +248,7 @@ DDL 在 `curated.rs`。触发器：`item_sources` 删掉某个变更的最后一
 
 ### 4.5 呈现
 
-AI 页「待你处理」分日程、提醒、备忘三组，加「可能是同一人」与待批准提案。出口：
+日程、提醒、备忘与待批准提案有以下接口。
 
 - `items` 工具：默认只返回 open，可按 `state`（`open | done | cancelled | expired | all`）、`kind`、`owner` 过滤；`review=rejected` 的不返回；只返回至少一条依据消息对访问方可见的条目。已进 MCP 目录、Pi 工具清单。
 - `person` 工具的 `open_items` 和 `memos`（需要整理层读取范围）。
@@ -260,7 +260,7 @@ AI 页「待你处理」分日程、提醒、备忘三组，加「可能是同�
 
 ## 5. 备忘
 
-备忘是关于人和事的事实，存 `memories`（`kind=fact`、`status=candidate`），`memory_sources` 指向依据消息背后的事件。所属的人用别名键，存在 `store_meta` 的 `memo.person/1:<memory_id>`（不用 `entity_mentions`，它随人物重算被级联删除）。你确认或忽略（`/local/agenda` 的 `memo` 动作）之前只是候选。备忘出现在 `person` 工具的 `memos` 和「待你处理」的备忘组。
+备忘是关于人和事的事实，存 `memories`（`kind=fact`、`status=candidate`），`memory_sources` 指向依据消息背后的事件。所属的人用别名键，存在 `store_meta` 的 `memo.person/1:<memory_id>`（不用 `entity_mentions`，它随人物重算被级联删除）。你确认或忽略（`/local/agenda` 的 `memo` 动作）之前只是候选。备忘可由 `person` 工具的 `memos` 和 `/local/agenda` 查询。
 
 `memories` 的 `kind` 枚举为 `fact | preference | judgment | commitment | person | project | decision | question | reference`，`status` 枚举为 `candidate | confirmed | edited | rejected | expired | superseded`；条目抽取只写 `fact`。
 
@@ -272,7 +272,7 @@ AI 页「待你处理」分日程、提醒、备忘三组，加「可能是同�
 |---|---|---|
 | 别名键、并查集、纠正、重算、回填 | `core/crates/candid-store/src/people.rs` | `core/crates/candid-store/tests/people.rs` |
 | 候选对、佐证、LLM 结论、候选列表 | `src/people/judge.rs`、`src/people/pinyin.rs`、`core/prompts/people-judge.md` | `tests/people_judge.rs` |
-| `person` 工具、App 纠正与候选入口 | `src/query/people.rs` | `tests/people.rs`、`tests/people_judge.rs` |
+| `person` 工具、内部纠正与候选接口 | `src/query/people.rs` | `tests/people.rs`、`tests/people_judge.rs` |
 | 条目：操作应用、去重、状态、过期 | `src/items.rs`、`src/curated.rs`（DDL） | `tests/items.rs` |
 | 条目抽取：触发、输入、作业 | `src/item_extract.rs`、`core/prompts/item-extract.md` | `tests/items.rs` |
 | `items` 工具 | `src/query/items.rs` | `tests/items.rs` |
@@ -281,7 +281,7 @@ AI 页「待你处理」分日程、提醒、备忘三组，加「可能是同�
 | 整条录音说话人整理 | `src/recording_speakers.rs`、`services/voice/` | `tests/speakers.rs`、`services/voice/tests` |
 | 功能项（默认关闭、上限、不许远端） | `core/workflows/catalog.json` | `tests/items.rs`、`tests/people_judge.rs` |
 | 全流程 | `core/fixtures/lifecycle/` | `core/crates/candid-service/tests/lifecycle.rs` |
-| 界面 | `apps/macos/Sources/Candid/PeopleCandidatesModel.swift`、`AIAgenda.swift` | 存在性已核对，行为未验证 |
+| Mac 日历与提醒 | `apps/macos/Sources/Candid/AIAgenda.swift` | 系统授权下的行为待实机核对 |
 
 表结构见 `schema.rs`、`schema_upgrade.rs`（`SCHEMA_VERSION = 13`）。
 

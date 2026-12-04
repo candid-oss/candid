@@ -150,12 +150,6 @@ enum ContextDayProjection: Sendable {
     case published(ContextToday, blocks: ContextPage<ContextBlock>?)
     case blocks(date: String, ContextPage<ContextBlock>)
 
-    var blockPage: ContextPage<ContextBlock>? {
-        switch self {
-        case .published(_, let page): page
-        case .blocks(_, let page): page
-        }
-    }
 }
 
 extension ContextChannel {

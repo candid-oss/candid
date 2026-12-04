@@ -267,7 +267,7 @@ struct BrowserConnectorPane: View {
     private func title(_ id: String) -> String { ConnectorsModel.browsers.first { $0.id == id }?.name ?? id }
 }
 
-private struct ConnectorStat: View {
+struct ConnectorStat: View {
     let value: String
     let label: String
     var body: some View {

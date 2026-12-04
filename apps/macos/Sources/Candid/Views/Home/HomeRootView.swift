@@ -152,9 +152,6 @@ struct HomeRootView: View {
             if note.object as? String == "about-me" { showingContextProfile = false; page = .aboutMe; raiseMainWindow(); return }
             if let action = note.object as? QuickAction { perform(action) }
         }
-        .onReceive(NotificationCenter.default.publisher(for: .candidCaptureAllowedWindow)) { _ in
-            if !session.isDemo { session.captureNow() }
-        }
         .onReceive(NotificationCenter.default.publisher(for: AIFunctionSettingsView.open)) { _ in
             settingsTab = "ai-functions"; page = .settings
         }

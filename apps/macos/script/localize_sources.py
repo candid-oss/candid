@@ -147,10 +147,13 @@ def rewrite(src, start, end, literal, parts):
             return "".join(rebuilt)
         return literal
     line_start = src.rfind("\n", 0, start) + 1
+    line_end = src.find("\n", end)
+    if line_end < 0:
+        line_end = len(src)
     before = src[line_start:start]
-    after = src[end:src.find("\n", end) if src.find("\n", end) >= 0 else len(src)]
+    after = src[end:line_end]
     stripped_before = before.rstrip()
-    if INTENT_MARK in src[line_start:src.find("\n", end) if src.find("\n", end) >= 0 else len(src)]:
+    if INTENT_MARK in src[line_start:line_end]:
         skip("intent metadata"); return literal
     if SKIP_BEFORE.search(before):
         skip("context"); return literal
@@ -176,23 +179,6 @@ def rewrite(src, start, end, literal, parts):
             args.append(transform(value).strip())
     key.append('"')
     return "L(" + "".join(key) + ", " + ", ".join(args) + ")"
-
-
-def unescape(swift_literal_body):
-    return swift_literal_body.encode("utf-8").decode("unicode_escape").encode("latin-1").decode("utf-8") \
-        if "\\" in swift_literal_body else swift_literal_body
-
-
-def extract():
-    keys = set()
-    pattern = re.compile(r'\bL\("((?:[^"\\\n]|\\.)*)"')
-    for target in TARGETS:
-        for path in (ROOT / target).rglob("*.swift"):
-            for m in pattern.finditer(path.read_text()):
-                body = m.group(1)
-                body = body.replace('\\"', '"').replace("\\n", "\n").replace("\\t", "\t").replace("\\\\", "\\")
-                keys.add(body)
-    print(json.dumps(sorted(keys), ensure_ascii=False, indent=0))
 
 
 def keys_in_sources():
@@ -243,7 +229,7 @@ def main():
         table = json.loads((ROOT.parent / "Resources" / "Localizable.en.json").read_text())
         print(json.dumps({k: table[k] for k in sorted(intent_keys()) if k in table}, ensure_ascii=False, indent=1)); return
     if "--extract" in sys.argv:
-        extract(); return
+        print(json.dumps(sorted(keys_in_sources()), ensure_ascii=False, indent=0)); return
     apply = "--apply" in sys.argv
     changed = []
     for target in TARGETS:
@@ -253,7 +239,7 @@ def main():
             if result != source:
                 changed.append(str(path.relative_to(ROOT)))
                 if apply:
-                    if target != "CandidLocalization" and "import CandidLocalization" not in result:
+                    if "import CandidLocalization" not in result:
                         result = re.sub(r"^(import [^\n]+\n)", r"\1import CandidLocalization\n", result, count=1, flags=re.M)
                     path.write_text(result)
     print(json.dumps({"files": len(changed), **report}, ensure_ascii=False, indent=1))

@@ -6,7 +6,7 @@ import { QuickPanel } from './QuickPanel';
 import { ReviewView } from './ReviewView';
 import { SettingsView } from './SettingsView';
 import { TodayView } from './TodayView';
-import { client, clockTime, coreTransport, initialConnection, localDate, refKey,
+import { client, clockTime, coreTransport, startsInDemo, localDate, refKey,
   type Block, type Evidence, type Language, type Reference, type Today } from './api';
 import { createDemoTransport } from './demo';
 import { Dialog, IconButton, loadLanguage, loadTheme, ReadState, savePreference, translator,
@@ -68,7 +68,7 @@ function SearchView({ t, data, choose }: { t: Translate; data: Today | null; cho
 }
 
 function App() {
-  const [connection, setConnection] = useState(initialConnection);
+  const [demo, setDemo] = useState(startsInDemo);
   const [demoTransport] = useState(createDemoTransport);
   const [language, setLanguage] = useState<Language>(loadLanguage);
   const [theme, setTheme] = useState<Theme>(loadTheme);
@@ -82,7 +82,6 @@ function App() {
   const [search, setSearch] = useState(false);
   const [reference, setReference] = useState<Reference | null>(null);
 
-  const demo = connection === 'demo';
   const t = useMemo(() => translator(language), [language]);
   const api = useMemo(() => client(demo ? demoTransport : coreTransport, language), [demo, demoTransport, language]);
   const read = useCallback(() => api.context<Today>('today', { date }), [api, date]);
@@ -151,7 +150,7 @@ function App() {
     {day.failed && !demo && <div className="connection-notice" role="status">
       {t('未能连接本地核心', 'Could not connect to the local core')}
       <button className="text-button" onClick={day.reload}>{t('重试', 'Retry')}</button>
-      <button className="text-button" onClick={() => { setConnection('demo'); setTurns([]); }}>{t('打开合成样例', 'Open synthetic sample')}</button>
+      <button className="text-button" onClick={() => { setDemo(true); setTurns([]); }}>{t('打开合成样例', 'Open synthetic sample')}</button>
     </div>}
     {page === 'today' && <TodayView date={date} setDate={chooseDate} data={day.value} failed={day.failed} reload={day.reload}
       api={api} language={language} t={t} openEvidence={setReference} openReview={openReview} composer={{ draft, setDraft, send, turns, demo }} />}

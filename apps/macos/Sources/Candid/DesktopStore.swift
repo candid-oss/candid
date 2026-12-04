@@ -136,8 +136,6 @@ import CandidClient
         }
     }
 
-    func stopSender() { sender?.cancel(); sender = nil }
-
     /// The core (re)started, finished the cutover or reported new data: deliver what waits and refresh.
     func coreChanged() {
         startSender()

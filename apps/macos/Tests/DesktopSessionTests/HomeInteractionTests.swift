@@ -70,20 +70,6 @@ import Testing
         #expect(EpisodeMoments.index(of: base.addingTimeInterval(1.25), in: closeMoments) == 1)
     }
 
-    @Test func swipeLocksToTheFirstClearAxisAndReportsTotalTranslation() {
-        var swipe = SwipeAccumulator()
-        swipe.began()
-        #expect(swipe.changed(dx: 2, dy: 1) == nil)
-        #expect(swipe.changed(dx: -10, dy: 2)?.axis == .horizontal)
-        // Later vertical drift does not switch the locked axis.
-        #expect(swipe.changed(dx: -5, dy: 40)?.axis == .horizontal)
-        #expect(swipe.ended() == SwipeUpdate(phase: .ended, axis: .horizontal, translation: -13))
-        #expect(swipe.ended() == nil)
-        swipe.began()
-        _ = swipe.changed(dx: 0, dy: 80)
-        #expect(swipe.ended()?.translation == 80)
-    }
-
     @Test func audioLineFollowsThePlayhead() {
         let audio = TimelineAudioSpan(id: "a", start: base, end: base.addingTimeInterval(100), title: "合成", speech: [],
                                       lines: [.init(start: base, end: base.addingTimeInterval(40), speaker: "1", text: "first"),

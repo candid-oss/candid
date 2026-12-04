@@ -5,7 +5,6 @@ import CandidClient
 extension Notification.Name {
     static let candidActionError = Notification.Name("Candid.actionError")
     static let candidAgentConsentChanged = Notification.Name("Candid.agentConsentChanged")
-    static let candidCaptureAllowedWindow = Notification.Name("Candid.captureAllowedWindow")
     static let candidQuickAction = Notification.Name("Candid.quickAction")
 }
 

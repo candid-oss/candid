@@ -115,7 +115,6 @@ export function createDemoTransport(): Transport {
         return ok(collection(attentionVisible ? [attention] : []));
       }
       case 'answer':
-      case 'mute':
         attentionVisible = false;
         return ok({ ok: true });
       default:
