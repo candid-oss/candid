@@ -140,9 +140,6 @@ pub struct RecognitionResult {
     pub text: String,
     /// Seconds since 2001-01-01.
     pub completed_at: f64,
-    #[allow(dead_code)]
-    #[serde(rename = "usedOCRReference")]
-    pub used_ocr_reference: bool,
     /// Line boxes; kept on `image.text` as `boxes` (see `livesync::ocr_boxes`).
     pub ocr_lines: Option<Value>,
 }
