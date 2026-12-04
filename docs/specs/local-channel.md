@@ -55,6 +55,8 @@
 | `/local/pi/run` | GET | 当前运行状态 |
 | `/local/pi/model` | POST | Pi 的模型网关：用运行冻结的模型做一次对话补全；只认 Pi 的运行令牌 |
 
+`app_recognition` 加 `include_organized: true` 时，附回与选中截图事件直接相连的消息和摘录 `organized`。每条仍须满足所有来源的当前权限。列表按时间排序，至多 64 条，每条正文最长 2048 字符。识别作业沿用默认值，仅读识别结果。
+
 `/local/…` 路径共 35 条（含 `/local/events`），另有 `/health`、`/v1/…` 三组。命令类接口按 `action` 分派，完整动作清单在各自的代码里。
 
 <a id="local-organization"></a>

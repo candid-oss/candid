@@ -64,15 +64,20 @@ struct TimelineSegment: Equatable {
             return segment
         }
         let apps = scene.episodes.filter { $0.kind == .app }
-        if let episode = apps.first(where: { $0.contains(date) }) { return window(episode) }
+        // A text observation can have zero duration. At a shared boundary the newly started
+        // window is the intended target, including an observation with no following sample.
+        if let episode = apps.last(where: { $0.start == date || $0.contains(date) }) { return window(episode) }
+        let nearestWindow = apps.min { left, right in
+            let leftDistance = distance(left.start, left.end, date)
+            let rightDistance = distance(right.start, right.end, date)
+            return leftDistance == rightDistance ? left.start > right.start : leftDistance < rightDistance
+        }
         let nearest = ranges.min { distance($0.start, $0.end, date) < distance($1.start, $1.end, date) }
         if let nearest, let segment = make(nearest.block, start: nearest.start, end: nearest.end, scene: scene) {
-            let window = apps.min { distance($0.start, $0.end, date) < distance($1.start, $1.end, date) }
-            if window == nil || distance(nearest.start, nearest.end, date) <= distance(window!.start, window!.end, date) {
-                return segment
-            }
+            let windowDistance = nearestWindow.map { distance($0.start, $0.end, date) } ?? .infinity
+            if distance(nearest.start, nearest.end, date) <= windowDistance { return segment }
         }
-        return apps.min { distance($0.start, $0.end, date) < distance($1.start, $1.end, date) }.map(window)
+        return nearestWindow.map(window)
     }
 
     private static func distance(_ start: Date, _ end: Date, _ date: Date) -> TimeInterval {

@@ -15,7 +15,7 @@ Candid 帮你把自己选来记录的资料，变成能核对、能改正的认�
 
 用一台干净的 Mac，从空库开始。自己打开记录，选要导入的 AI 对话、项目或邮件，当天在「关于我」读到第一条有出处的认识。打开原文核对，改掉误解，再把自己选好的认识交给自己的 AI。配置模型可以跳过，记录和回看仍然可用。
 
-现有版本已接入项目文件夹和跨来源的活动段。「今天」能看横向时间线，「关于我」能看首批四类认识：身份与角色、在做什么、和谁往来、谁在等谁。竖向首页、结构化观察、跨天跟踪的事和「和我协作」的正式入口还缺。当前用法见[连接器](specs/connectors.md#project-folders)、[今天](specs/design-system.md#timeline-lanes)和[认识整理与交付](specs/memory-runtime.md)。
+现有版本已接入项目文件夹和跨来源的活动段。「今天」打开竖向首页，点开活动可看横向时间线。「关于我」能看身份与角色、在做什么、和谁往来、谁在等谁，也可查看和交付协作说明。结构化观察和完整的跨天跟踪仍待实现。当前用法见[连接器](specs/connectors.md#project-folders)、[今天](specs/design-system.md#timeline-lanes)和[认识整理与交付](specs/memory-runtime.md)。
 
 <a id="principles"></a>
 <a id="non-goals"></a>

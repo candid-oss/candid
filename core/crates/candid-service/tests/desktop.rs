@@ -334,6 +334,50 @@ fn recognition_runs_are_read_revised_and_found_by_hash() {
     service.stop();
 }
 
+#[test]
+fn screenshot_readings_follow_the_selected_event_and_recheck_all_sources() {
+    let f = fixture("shot-reading");
+    let service = Service::start(&options(&f, None), |_| {}).unwrap();
+    ok(&f.socket, "/local/desktop/cutover", Value::Null);
+    let src = desktop_source(&f.socket);
+    let at = Clock::default().now_ms() - 60_000;
+    let image = [9u8; 32];
+    ok(&f.socket, "/local/ingest", json!({"source_id": src, "events": [
+        context("c1", at, "act", "合成", "正文"),
+        screenshot(&f.socket, "s1", at + 1, "c1", "act", &image),
+        screenshot(&f.socket, "s2", at + 2, "c1", "act", &image),
+    ]}));
+    let read = |id: &str| ok(&f.socket, "/v1/app_recognition", json!({"screenshot_id":id,"include_organized":true}));
+    assert!(ok(&f.socket, "/v1/app_recognition", json!({"screenshot_id":"s1"})).get("organized").is_none());
+    assert_eq!(read("s1")["organized"], json!([]));
+    let event = read("s1")["screenshot_event_id"].as_str().unwrap().to_owned();
+    let other = {
+        let store = service.store.lock().unwrap();
+        let other = store.register_source("mac.region", "Synthetic secondary source", &SourcePolicy::new(true, false)).unwrap();
+        let mut secondary = IngestEvent::new("secondary", "screen.text", Some(at));
+        secondary.text = vec![IngestText::new("body", "Synthetic secondary evidence")];
+        store.ingest(&IngestBatch::events(&other, vec![secondary])).unwrap();
+        let secondary = store.event_id(&other, "secondary").unwrap().unwrap();
+        store.raw_db().script(&format!(
+            "INSERT INTO conversations VALUES('chat:s','chat','synthetic','合成群',{at},{at},'test',{at});
+             INSERT INTO messages(message_id,conversation_id,sent_ms,actor,sender,text,producer,created_ms)
+                 VALUES('m-s','chat:s',{at},'other','合成成员','合成消息','test',{at});
+             INSERT INTO message_sources VALUES('m-s','{event}'),('m-s','{secondary}');
+             INSERT INTO excerpts(excerpt_id,key,title,start_ms,end_ms,text,producer,created_ms)
+                 VALUES('ex:s','synthetic','合成文档',{at},{at},'合成摘录','test',{at});
+             INSERT INTO excerpt_sources VALUES('ex:s','{event}');"
+        )).unwrap();
+        other
+    };
+    let excerpt = json!({"id":"ex:s","kind":"excerpt","title":"合成文档","text":"合成摘录"});
+    let message = json!({"id":"m-s","kind":"message","speaker":"合成成员","text":"合成消息"});
+    assert_eq!(read("s1")["organized"], json!([excerpt, message]));
+    assert_eq!(read("s2")["organized"], json!([]));
+    service.store.lock().unwrap().set_source_status(&other, "revoked", None).unwrap();
+    assert_eq!(read("s1")["organized"], json!([excerpt]));
+    service.stop();
+}
+
 fn local_request_with_token(socket: &Path, path: &str, body: &[u8]) -> (u16, Vec<u8>) {
     use std::io::{Read, Write};
     let mut s = std::os::unix::net::UnixStream::connect(socket).unwrap();

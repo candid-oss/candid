@@ -1,6 +1,6 @@
 # Mac 首页「今天」
 
-**状态**：已选竖向 B，待实现。当前 Mac 打开的是[横向时间线](../specs/design-system.md#timeline-lanes)。
+**状态**：竖向 B 已实现。[横向时间线](../specs/design-system.md#timeline-lanes)用于展开活动、搜索和核对依据。
 
 <a id="today"></a>
 

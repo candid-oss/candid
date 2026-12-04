@@ -26,7 +26,10 @@ struct MenuBarPanel: View {
             actions
             if !detailsCollapsed, let next = status.glance?.next {
                 HairlineDivider()
-                GlanceNextRow(next: next, open: openApp)
+                GlanceNextRow(next: next) {
+                    TodayNavigation.shared.next = .init(item: next)
+                    openApp()
+                }
             }
             if !detailsCollapsed, let latest = status.glance?.latest {
                 HairlineDivider()

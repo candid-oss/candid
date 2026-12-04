@@ -21,7 +21,9 @@ use serde_json::Value;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 mod day_shots;
+mod screenshot_readings;
 pub use day_shots::{AppDayShotsRequest, AppDayShotsResponse};
+pub use screenshot_readings::AppScreenshotReading;
 
 /// Event kinds the desktop timeline is drawn from (the ledger's record kinds).
 const DESKTOP_KINDS: &[&str] = &["app.focus", "window.focus", "screen.text", "screen.shot", "marker", "system.state", "coverage.gap"];
@@ -190,6 +192,8 @@ pub struct AppMediaResponse {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct AppRecognitionRequest {
     pub screenshot_id: String,
+    #[serde(default)]
+    pub include_organized: bool,
 }
 
 /// One recognition run on a screenshot (`image.text`).
@@ -222,6 +226,8 @@ pub struct AppRecognitionResponse {
     pub results: Vec<AppRecognition>,
     /// Earlier runs that a newer one replaced but that still exist (to be superseded).
     pub older: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub organized: Option<Vec<AppScreenshotReading>>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -929,7 +935,7 @@ impl TimelineStore {
 
     /// Recognition runs on one screenshot: the newest per method, and the older ones still present.
     pub fn app_recognition(&self, req: &AppRecognitionRequest, client_id: &str) -> Result<AppRecognitionResponse> {
-        self.audited("app_recognition", client_id, req, |r: &AppRecognitionResponse| Some(r.results.len() as i64), |_| {
+        self.audited("app_recognition", client_id, req, |r: &AppRecognitionResponse| Some((r.results.len() + r.organized.as_ref().map_or(0, Vec::len)) as i64), |ctx| {
             self.require_internal(client_id)?;
             let Some((event, sha)) = self.screenshot_event(&req.screenshot_id)? else {
                 return Err(TimelineError::NotFound(req.screenshot_id.clone()).into());
@@ -946,6 +952,7 @@ impl TimelineStore {
                 }
             }
             let files = self.blobs_for(&[event.as_str()])?.remove(&event).unwrap_or_default();
+            let organized = req.include_organized.then(|| self.app_screenshot_readings(ctx, &event)).transpose()?;
             Ok(AppRecognitionResponse {
                 image_path: files.original.map(|(_, p)| p),
                 ax_evidence_path: files.evidence,
@@ -953,6 +960,7 @@ impl TimelineStore {
                 image_hash: sha,
                 results,
                 older,
+                organized,
             })
         })
     }

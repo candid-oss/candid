@@ -1007,7 +1007,7 @@ fn retention_runs_at_the_deadline_and_resumes_when_power_allows() {
         let path = old_shot.image_path.as_ref().unwrap();
         assert_eq!(webp::decode_rgb(&std::fs::read(path).unwrap()).map(|(w,h,_)| (w,h)), Some((512,320)));
         assert_eq!((old_shot.image_width, old_shot.image_height), (Some(512), Some(320)));
-        let recognition = s.app_recognition(&AppRecognitionRequest {screenshot_id: "unique".into()}, &client).unwrap();
+        let recognition = s.app_recognition(&AppRecognitionRequest {screenshot_id: "unique".into(), ..Default::default()}, &client).unwrap();
         assert_eq!(recognition.screenshot_event_id, capture.event_ids["unique"]);
         assert_eq!(recognition.results[0].text, "SYNTHETIC recognized words");
         assert!(recognition.image_path.is_none());

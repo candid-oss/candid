@@ -23,7 +23,7 @@ Candid organizes the material you choose to record on your Mac. You can see what
 
 ## What you can do
 
-- Choose what to record. Today shows windows, screenshots, and AI prompts on a timeline. Library lets you find and replay recordings and open files.
+- Choose what to record. Today shows recent activity, the calendar, to-dos, and earlier conversations with AI. Open an activity to see its windows, screenshots, and prompts on the timeline. Library lets you find and replay recordings and open files.
 - Connect earlier AI sessions, project folders, mail, or calendar data. With models set up, About Me shows the first insights and their sources as organizing progresses.
 - Give a client such as Codex or Claude Code access through MCP. Each client has its own scope and access log. You can revoke access.
 

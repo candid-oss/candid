@@ -8,16 +8,12 @@
 
 ## 大修中的工作
 
-[产品意图](product.md)给验收目标。以下是在做和待验的工作，现行行为以[功能规格](specs/README.md)为准。并行分支里的改动合入后再更新规格。
+[产品意图](product.md)给验收目标。现行行为以[功能规格](specs/README.md)为准。
 
-| 在做什么 | 当前关注点 | 对应规格 |
+| 待验证 | 当前关注点 | 对应规格 |
 |---|---|---|
-| 数据权限与查询（批次 A） | 清理来源中的凭据；缩小分页读入范围；核对撤权后的结果 | [连接器](specs/connectors.md) · [查询](specs/query.md) |
-| 整理与作业顺序（批次 B） | 减少碎块和漏掉的承诺；让手动转写及时拿到执行位；保住人改过的认识 | [整理](specs/curation.md) · [首次整理](specs/fresh-start.md) |
-| 语音与模型桥（批次 D） | 云语音经核心记账；测试覆盖实际模型调用路径 | [语音](specs/speech.md) · [模型](specs/models.md) |
-| 契约与发行（批次 E） | 固定 App 与核心的接口样例；让发行验证从安装包启动 | [契约](contracts/README.md) |
 | Mac 首次体验 | 在干净的 Mac 上做到首次记录、导入、看到并改正一条认识，然后交给自己的 AI | [首次使用](specs/fresh-start.md#overview) · [协作说明](specs/memory-runtime.md#collaboration) |
-| Mac 首页 | 做竖向 B，把日程、待办和问过 AI 放回首页；打开一段后用原横轴查证 | [首页设计](design/today.md) · [细节反馈](feedback.md#d5) |
+| 数据与功耗 | 经批准后用资料库副本对比标准日质量与后台功耗 | [工程规范](engineering.md#real-data) · [模型](specs/models.md#power) |
 
 ## 待验证和待处理
 

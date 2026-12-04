@@ -1,6 +1,6 @@
 # 今天页时间线：布局与尺寸
 
-**状态**：横向时间线已实现。竖向 B 已选为新首页，横轴将作为活动段详情。当前入口见[界面规格](../specs/design-system.md#timeline-lanes)，新布局见[Mac 首页设计](today.md)。
+**状态**：横向时间线已实现。竖向 B 是首页，横轴用于活动详情、搜索与证据定位。当前入口见[界面规格](../specs/design-system.md#timeline-lanes)，新布局见[Mac 首页设计](today.md)。
 
 本页是今天页横向时间线的设计依据：主人定的布局原则、样张、每一块放什么和能放下多少字。界面规则见[界面规范](../specs/design-system.md#timeline-lanes)；具体数值以代码为准，代码注释引用本页的锚点。原出自[这一版的问题与理顺方案](../records/release-recovery.md)第 3.7 节。
 

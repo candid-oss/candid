@@ -55,6 +55,8 @@ The local channel (`/local/…`, plus `/health` and `/v1/…`) is served only on
 | `/local/pi/run` | GET | Current run state |
 | `/local/pi/model` | POST | Pi's model gateway: one chat completion with the model frozen for the run; accepts only Pi's run token |
 
+With `include_organized: true`, `app_recognition` adds an `organized` list of messages and excerpts directly linked to the selected screenshot event. Each entry requires current access to all of its sources. The list is ordered by time and limited to 64 entries, with up to 2,048 characters of text per entry. Recognition jobs keep the default and read only recognition results.
+
 There are 35 `/local/…` paths (including `/local/events`), plus the groups `/health` and `/v1/…`. Command endpoints dispatch by `action`, with the full action lists in their handlers.
 
 <a id="local-organization"></a>

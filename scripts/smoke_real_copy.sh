@@ -187,7 +187,7 @@ shoot() { python3 "$HELPER" shoot --qa "$QA" --timeout "$TIMEOUT" --log "$OUT/sh
 shoot --name today --command "onboarding close" --command "page today"
 shoot --name today-1440x900 --command "size 1440x900" --command "page today"
 # 整理过的一段：播放头放到当天最长的已整理段中间，详情显示段名和主线。
-shoot --name today-block-1440x900 --command "size 1440x900" --command "page today" --command "block"
+shoot --name today-block-1440x900 --command "size 1440x900" --command "page timeline" --command "block"
 shoot --name review --command "page review"
 shoot --name about-me --command "page about-me"
 shoot --name settings --command "page settings"
@@ -195,7 +195,7 @@ for page in general capture connections ai privacy data; do
   shoot --name "settings-$page" --command "size tall" --command "page settings" --command "settings $page"
 done
 shoot --name today-minimum --command "size minimum" --command "page today"
-shoot --name today-block-minimum --command "size minimum" --command "page today" --command "block"
+shoot --name today-block-minimum --command "size minimum" --command "page timeline" --command "block"
 # 悬浮球、菜单栏和会议提问：「state …」只在 QA 实例里画出这个状态，不真的录音、不碰麦克风。
 shoot_kind() { local kind="$1"; shift; python3 "$HELPER" shoot --qa "$QA" --timeout "$TIMEOUT" --min 1.5 --interval 0.8 --kind "$kind" --log "$OUT/shots.json" "$@" || true; }
 for state in recording audio paused problem; do

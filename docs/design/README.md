@@ -15,7 +15,7 @@
 | 文件 | 内容 | 状态 |
 |---|---|---|
 | [memory.md](memory.md) | 记忆：跨来源记录怎样变成有出处、会更新、可纠正的认识；数据、处理节奏、验证 | 已定稿，部分实现 |
-| [today.md](today.md) | Mac 首页：活动分段、日程、待办和过去的提问 | 竖向 B 已选，待实现 |
+| [today.md](today.md) | Mac 首页：活动分段、日程、待办和过去的提问 | 竖向 B 已实现 |
 | [ai-tasks.md](ai-tasks.md) | AI 任务：AI 在 Candid 里承担哪些任务、怎么运行、交付什么 | 已定稿，部分实现 |
 | [seams.md](seams.md) | 接缝约定：记忆、界面、AI 任务之间交接的对象、读写接口、读者范围、名字对照 | 已定稿，已实施 |
 | [timeline.md](timeline.md) | 今天页横向时间线：布局原则、每一块放什么、尺寸与字数 | 已定稿，已实现 |
@@ -28,8 +28,8 @@
 
 | 样张 | 画的是什么 | 主人的选择 |
 |---|---|---|
-| [today-home.html](mockups/today-home.html) | 今天首页的三个方向 | 选 B「叙事」竖向首页（决定流水 2026-12-02）；尚未按它实现，见[细节反馈 D6](../feedback.md#d6) |
-| [timeline-home.html](mockups/timeline-home.html) | 横向多轨时间线 | 已实现为现在的今天页，尺寸见 [timeline.md](timeline.md) |
+| [today-home.html](mockups/today-home.html) | 今天首页的三个方向 | 选 B「叙事」竖向首页（决定流水 2026-12-02），已实现，见[细节反馈 D6](../feedback.md#d6) |
+| [timeline-home.html](mockups/timeline-home.html) | 横向多轨时间线 | 已实现为活动详情里的时间线，尺寸见 [timeline.md](timeline.md) |
 | [floating-ball.html](mockups/floating-ball.html) | 悬浮球的几个方向 | 选 B，已实现 |
 | [menu-bar.html](mockups/menu-bar.html) | 菜单栏面板的几个方向 | 选 A，已实现 |
 | [library.html](mockups/library.html) | 资料页：录音与文件、录音详情 | 选 C，已实现 |
