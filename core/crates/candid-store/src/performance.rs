@@ -1,7 +1,6 @@
 //! Internal query accelerators and transactional invalidation for background work.
 //! Revisions contain no user content; permission checks still run when work executes.
 use crate::{db::{int, text, Db, RowExt}, Result, TimelineStore};
-use serde_json::{json, Value};
 use std::collections::HashMap;
 
 struct QueuedJob {
