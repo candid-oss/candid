@@ -122,12 +122,16 @@ struct PrivacySettingsPage: View {
 
     var body: some View {
         SettingsPage(title: L("隐私与访问"), note: L("哪些内容可以发给在线模型。外部 AI 工具能读什么，在「连接」里管理。")) {
-            AIDataPermissionsView(workflows: workflows, automation: automation)
-                .disabled(isDemo)
-                .task(id: TimelineService.shared.channel?.socketPath) {
-                    await workflows.refresh(includeActivity: false)
-                    await automation.refresh(includeRuns: false)
-                }
+            if !isDemo && TimelineService.shared.coreFailure != nil {
+                CoreInterruptionView()
+            } else {
+                AIDataPermissionsView(workflows: workflows, automation: automation)
+                    .disabled(isDemo)
+                    .task(id: TimelineService.shared.channel?.socketPath) {
+                        await workflows.refresh(includeActivity: false)
+                        await automation.refresh(includeRuns: false)
+                    }
+            }
         }
     }
 }

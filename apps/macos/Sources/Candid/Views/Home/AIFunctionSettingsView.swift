@@ -32,6 +32,7 @@ struct AIFunctionSettingsView: View {
 
     var body: some View {
         SettingsPage(title: "AI", note: L("先连上模型服务，再给每件事选一个模型。所有模型设置都在这一页。")) {
+            if !isDemo { CoreInterruptionView() }
             modelConfigurationProblem
             ProviderCards(model: models, isDemo: isDemo, probesOnAppear: refreshOnAppear)
             SettingsGroup(title: L("用在哪")) {
@@ -62,7 +63,7 @@ struct AIFunctionSettingsView: View {
                             initiallyOpen: Self.advancedRoutes.contains(route)) {
                 SettingsGroup(title: L("网络")) { NetworkProxyRow() }
                 SettingsGroup(title: L("提示词与回退")) { roleRows }
-                if let error = workflows.error {
+                if let error = workflows.error, TimelineService.shared.coreFailure == nil {
                     FunctionProblemView(title: L("整理设置操作未完成"), available: L("仍可记录和回看已有资料。"),
                                         actionTitle: L("重新读取")) { Task { await workflows.refresh(includeActivity: false) } }.help(error)
                 }
@@ -85,7 +86,14 @@ struct AIFunctionSettingsView: View {
             guard isDemo, QASnapshot.isActive, command == "organization on" || command == "organization off" else { return }
             Task { await organization.setEnabled(command == "organization on") }
         }
-        .onReceive(NotificationCenter.default.publisher(for: ModelSettingsModel.configChanged)) { _ in models.reload() }
+        .onReceive(NotificationCenter.default.publisher(for: ModelSettingsModel.configChanged)) { _ in
+            models.reload()
+            guard refreshOnAppear, !isDemo else { return }
+            Task {
+                try? await AIRuntime.shared.syncCore()
+                await workflows.refresh(includeActivity: false)
+            }
+        }
         .sheet(item: $selectedRole) { info in // style-exempt: focused prompt editor on top of settings
             AIWorkspaceSheet(title: info.title) {
                 modelConfigurationProblem
@@ -181,7 +189,7 @@ struct AIFunctionSettingsView: View {
                 }
             }
         }
-        if let problem = organization.problem {
+        if let problem = organization.problem, TimelineService.shared.coreFailure == nil {
             FunctionProblemView(title: L("整理状态暂时无法更新"), available: L("仍可记录和回看已有资料。"),
                                 actionTitle: organization.enabled != nil ? L("重新读取") : nil) {
                 Task { await organization.refresh() }
