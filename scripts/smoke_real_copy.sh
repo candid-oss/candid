@@ -205,7 +205,7 @@ done
 shoot_kind ballshot --name ball-idle --command "ball state clear" --command "ball close"
 shoot_kind ballshot --name ball-audio --command "ball state audio"
 shoot_kind ballshot --name ball-problem --command "ball state problem"
-shoot_kind ballshot --name ball-voice --command "ball state clear" --command "ball voice listening 帮我把刚才会上定的三档价格整理成一段话，发给周夏"
+shoot_kind ballshot --animated --name ball-voice --command "ball state clear" --command "ball voice listening 帮我把刚才会上定的三档价格整理成一段话，发给周夏"
 shoot_kind ballshot --name ball-voice-failed --command "ball voice failed"
 shoot_kind callshot --name call --command "ball voice clear"
 shoot_kind ballshot --name ball-open --command "ball call clear" --command "ball voice clear" --command "ball open"

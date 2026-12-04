@@ -202,7 +202,8 @@ def probe(qa: Path, name: str, wait: float = 10, kind: str = "shot") -> bytes | 
     return None
 
 
-def shoot(qa: Path, name: str, commands: list[str], minimum: float, timeout: float, interval: float, kind: str = "shot") -> dict:
+def shoot(qa: Path, name: str, commands: list[str], minimum: float, timeout: float, interval: float,
+          kind: str = "shot", animated: bool = False) -> dict:
     """发命令后反复截图，连续两张完全相同（且已过最短等待）算页面加载完；超过时限按「超时」记，保留最后一张。
     kind 选截哪个：shot 主窗口，ballshot 悬浮球与面板，menushot 菜单栏面板，iconshot 菜单栏图标，callshot 球上的会议提问。"""
     for line in commands:
@@ -218,6 +219,9 @@ def shoot(qa: Path, name: str, commands: list[str], minimum: float, timeout: flo
             state = "没截到"
             break
         shots += 1
+        if animated and elapsed >= minimum:
+            state = "动画单帧"
+            break
         digest = hashlib.sha256(data).hexdigest()
         if digest == prev and elapsed >= minimum:
             state = "稳定"
@@ -272,13 +276,13 @@ def report(out: Path) -> str:
     qs = json.loads((out / "queries.json").read_text()) if (out / "queries.json").exists() else {}
     shots = json.loads((out / "shots.json").read_text()) if (out / "shots.json").exists() else []
     md = [f"# 实机冒烟报告 {meta.get('started')}", "",
-          "真实资料库副本上的独立核心与 App。只含计数、状态码、字节数和耗时，不含内容。截图含真实数据，只留在本机。", ""]
+          "独立资料库副本上的核心与 App。本报告只含计数、状态码、字节数和耗时。真实资料库的截图只留在本机。", ""]
     md += ["## 运行", "", table([[k, v] for k, v in meta.items() if k != "notes"], ["项", "值"]), ""]
     for note in meta.get("notes", []):
         md.append(f"- {note}")
     md.append("")
 
-    md += ["## 截图", "", "判定方法：发出切页命令后每隔一段时间截一张，连续两张完全相同算加载完；超过时限记「超时」并保留最后一张。", ""]
+    md += ["## 截图", "", "静态页面连续两张相同算加载完，超时保留最后一张。持续滚动的语音输入截取一帧，标记为「动画单帧」。", ""]
     md += [table([[s["name"], s["state"], s["seconds"], s["probes"], s["file"]] for s in shots], ["页面", "结果", "秒", "截图次数", "文件"]), ""]
     status = json.loads((out / "context-status.json").read_text()) if (out / "context-status.json").exists() else None
     if status:
@@ -319,6 +323,7 @@ def main() -> None:
     a.add_argument("--command", action="append", default=[]); a.add_argument("--min", type=float, default=3)
     a.add_argument("--timeout", type=float, default=30); a.add_argument("--interval", type=float, default=1.5)
     a.add_argument("--log", required=True); a.add_argument("--kind", default="shot", choices=["shot", "ballshot", "menushot", "iconshot", "callshot"])
+    a.add_argument("--animated", action="store_true")
     a = sub.add_parser("status"); a.add_argument("--qa", required=True); a.add_argument("--timeout", type=float, default=60); a.add_argument("--out", required=True)
     a = sub.add_parser("report"); a.add_argument("--out", required=True)
     args = p.parse_args()
@@ -340,7 +345,7 @@ def main() -> None:
     elif args.cmd == "queries":
         Path(args.out).write_text(json.dumps(queries(args.socket, args.date), ensure_ascii=False, indent=1))
     elif args.cmd == "shoot":
-        result = shoot(Path(args.qa), args.name, args.command, args.min, args.timeout, args.interval, args.kind)
+        result = shoot(Path(args.qa), args.name, args.command, args.min, args.timeout, args.interval, args.kind, args.animated)
         log = Path(args.log)
         items = json.loads(log.read_text()) if log.exists() else []
         log.write_text(json.dumps(items + [result], ensure_ascii=False, indent=1))
