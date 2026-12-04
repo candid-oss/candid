@@ -1,4 +1,6 @@
 {
+ "%@ 条依据": "%@ evidence records",
+ "在今天的时间线定位": "Locate in the Today timeline",
  "正在读取协作说明": "Reading the collaboration profile",
  "协作说明只收录你改写过、并设为允许外部 AI 读取的协作相关认识。没有符合条件的认识时会提供通用说明。": "The profile includes collaboration-related entries you have rewritten and allowed external AI to read. When none qualify, it offers general guidance.",
  "读者范围或内容已变更，旧版已撤下。请查看新预览再发布。": "The audience or content changed and the previous version was withdrawn. Review the new preview before publishing.",

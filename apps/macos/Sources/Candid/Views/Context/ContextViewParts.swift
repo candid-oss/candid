@@ -244,10 +244,10 @@ private struct ContextEvidenceRow: View {
                             }
                         }
                         if let openReview, record.refs.isEmpty {
-                            QuietButton(title: L("在回看中打开"), emphasized: true) { open(openReview) }
+                            QuietButton(title: L("在今天的时间线定位"), emphasized: true) { open(openReview) }
                                 .fixedSize()
                                 .onReceive(NotificationCenter.default.publisher(for: QASnapshot.command)) { note in
-                                    if ContextPreview.canDriveLive,
+                                    if (ContextPreview.canDriveLive || ContextPreview.shared.canDrive),
                                        note.object as? String == "context open reference " + ref.id { open(openReview) }
                                 }
                         }

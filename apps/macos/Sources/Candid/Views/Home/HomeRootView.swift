@@ -25,7 +25,7 @@ struct HomeRootView: View {
     @ViewState private var pendingJump: Date?
     @ViewState private var requestedAutomationRun: String?
     @ViewState private var overlayID: String?
-    @ViewState private var contextEntry: String?
+    @ViewState private var aboutNavigation = ContextAboutNavigation()
     @ViewState private var contextReview: ContextReviewRoute?
     @ViewState private var showingContextProfile = false
     @ViewState private var contextSettingsRoute: String?
@@ -189,7 +189,7 @@ struct HomeRootView: View {
            let scenario = ContextSamples.Scenario(rawValue: String(line.dropFirst("context scenario ".count))) {
             contextPreview.select(scenario)
             session.selectedDate = contextPreview.day
-            contextEntry = nil
+            aboutNavigation = ContextAboutNavigation()
             contextReview = nil
             showingContextProfile = false
             return
@@ -209,7 +209,9 @@ struct HomeRootView: View {
         case "context review back" where contextPreview.canDrive || ContextPreview.canDriveLive: returnFromContextEvidence()
         case "context profile" where contextPreview.canDrive || ContextPreview.canDriveLive: openContextProfile()
         case "context about entry" where contextPreview.canDrive:
-            page = .aboutMe; showingContextProfile = false; contextEntry = ContextSamples.entryID
+            openAboutEntry(ContextSamples.entryID)
+        case _ where ContextPreview.canDriveLive && line.hasPrefix("context about entry "):
+            openAboutEntry(String(line.dropFirst("context about entry ".count)))
         case "context status" where contextPreview.canDrive: snapshotContextStatus()
         case "context status" where ContextPreview.canDriveLive: snapshotLiveContextStatus()
         case "search": session.searchText = ""; openReviewTimeline()
@@ -336,11 +338,9 @@ struct HomeRootView: View {
                 } else {
                     ContextAboutView(channel: source.channel, evidence: source.evidence,
                                      modelConfigured: source.modelConfigured, revision: source.revision,
-                                     showsLiveProgress: source.previewIdentity == nil, requestedEntry: contextEntry, openModel: { openContextSettings("ai") },
-                                     openSources: { openContextSettings("capture") }, openReview: { record, id in
-                                         contextEntry = id
-                                         openContextEvidence(record)
-                                     }, openProfile: openContextProfile)
+                                     showsLiveProgress: source.previewIdentity == nil, navigation: aboutNavigation, openModel: { openContextSettings("ai") },
+                                     openSources: { openContextSettings("capture") }, openReview: { record, _ in openContextEvidence(record) },
+                                     openProfile: openContextProfile)
                 }
             }
             .padding(.top, 62)
@@ -351,6 +351,12 @@ struct HomeRootView: View {
         } else {
             AboutMePlaceholder(loading: true)
         }
+    }
+
+    private func openAboutEntry(_ id: String) {
+        aboutNavigation.expanded = id
+        showingContextProfile = false
+        page = .aboutMe
     }
 
     private func openContextProfile() {
@@ -393,7 +399,6 @@ struct HomeRootView: View {
     private func returnFromContextEvidence() {
         guard let route = contextReview else { return }
         contextReview = nil
-        contextEntry = route.origin == .aboutMe ? contextEntry : nil
         page = route.origin
         if route.returnToFloating { FloatingControl.shared.openPanel() }
     }
