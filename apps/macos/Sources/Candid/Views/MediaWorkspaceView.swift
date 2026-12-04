@@ -16,16 +16,29 @@ struct MediaWorkspaceView: View {
     @ViewState private var renameRequest: UUID?
     @ViewState private var dropTargeted = false
     @ViewState private var speech = SpeechSettingsModel()
+    @ViewState private var loadingLibrary = true
+    private struct LoadKey: Equatable {
+        let query: String
+        let socket: String?
+    }
 
     var body: some View {
         VStack(spacing: 0) {
-            toolbar
+            if emptyLibrary {
+                if backToReview != nil { toolbar }
+            } else {
+                toolbar
+            }
             HairlineDivider()
             notices
-            HStack(spacing: 0) {
-                list.frame(width: 380)
-                Rectangle().fill(Surface.hairline).frame(width: Surface.hairlineWidth)
-                detail.frame(maxWidth: .infinity, maxHeight: .infinity)
+            if emptyLibrary {
+                emptyContent
+            } else {
+                HStack(spacing: 0) {
+                    list.frame(width: 380)
+                    Rectangle().fill(Surface.hairline).frame(width: Surface.hairlineWidth)
+                    detail.frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
             }
         }
         .overlay {
@@ -41,11 +54,12 @@ struct MediaWorkspaceView: View {
         .padding(.top, 52)
         .animation(Motion.snappy, value: dropTargeted)
         .accessibilityIdentifier("media-workspace")
-        .task(id: store.query) {
+        .task(id: LoadKey(query: store.query, socket: TimelineService.shared.channel?.socketPath)) {
             if !store.query.isEmpty {
                 do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
             }
             await store.refresh()
+            if !Task.isCancelled { loadingLibrary = false }
         }
         // Job progress and speech downloads arrive as change-feed events, not from a timer.
         .refresh(on: TimelineService.shared.jobsVersion) { if store.hasActiveJobs || waitingForModel { await store.refresh() } }
@@ -83,30 +97,55 @@ struct MediaWorkspaceView: View {
     }
 
     private var waitingForModel: Bool { store.cards.contains { $0.transcript?.state == "needs_model" } }
+    private var emptyLibrary: Bool { store.cards.isEmpty && store.draft == nil && store.query.isEmpty }
 
     private var toolbar: some View {
         HStack(spacing: Space.s) {
             if let backToReview { ChromeButton(systemImage: "chevron.left", help: L("返回"), action: backToReview) }
             Spacer()
-            SearchField(prompt: L("搜名字、摘要或转写"), text: $store.query)
-                .frame(width: 230)
-                .accessibilityIdentifier("media-search")
-                .onChange(of: store.query) { _, value in if value.count > 256 { store.query = String(value.prefix(256)) } }
-            ChipButton(title: L("导入"), systemImage: "square.and.arrow.down") { importing = true }
-                .disabled(!store.canCapture)
-                .keyboardShortcut("o", modifiers: .command)
-                .help(L("导入录音或图片（⌘O），也可以直接拖进来"))
-                .accessibilityIdentifier("media-import")
+            if !emptyLibrary {
+                SearchField(prompt: L("搜名字、摘要或转写"), text: $store.query)
+                    .frame(width: 230)
+                    .accessibilityIdentifier("media-search")
+                    .onChange(of: store.query) { _, value in if value.count > 256 { store.query = String(value.prefix(256)) } }
+                ChipButton(title: L("导入"), systemImage: "square.and.arrow.down") { importing = true }
+                    .disabled(!store.canCapture)
+                    .keyboardShortcut("o", modifiers: .command)
+                    .help(L("导入录音或图片（⌘O），也可以直接拖进来"))
+                    .accessibilityIdentifier("media-import")
+            }
         }
         .padding(.horizontal, Space.page).frame(height: 48)
     }
 
+    private var emptyContent: some View {
+        VStack(spacing: Space.s) {
+            if TimelineService.shared.coreFailure == nil {
+                if loadingLibrary && !store.isDemo {
+                    ProgressView().controlSize(.small).accessibilityLabel(L("正在读取资料"))
+                } else if store.connectionError == nil {
+                    Text(L("录音、框选截图和导入的文件会出现在这里。"))
+                        .typography(.body).foregroundStyle(.secondary)
+                    PrimaryButton(title: L("导入文件")) { importing = true }
+                        .disabled(!store.canCapture)
+                        .keyboardShortcut("o", modifiers: .command)
+                        .accessibilityIdentifier("media-import")
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
     /// Only what needs the user: an error, or recordings that keep failing to reach the library.
     @ViewBuilder private var notices: some View {
-        if let error = store.error {
+        if TimelineService.shared.coreFailure != nil && !store.isDemo {
+            CoreInterruptionView().padding(.horizontal, Space.page).padding(.vertical, Space.s)
+        } else if let error = store.error {
             notice(error, symbol: "exclamationmark.triangle", action: (L("知道了"), { store.error = nil }))
-        } else if let error = store.connectionError, !store.isDemo {
-            notice(L("资料库暂时连不上。"), symbol: "externaldrive.badge.exclamationmark", action: (L("重试"), { _ = error; Task { await store.refresh() } }))
+        } else if store.connectionError != nil && !store.isDemo {
+            FunctionProblemView(title: L("暂时读不到资料"), available: L("仍可录音，录音会先留在本机。"),
+                                actionTitle: L("重试")) { Task { await store.refresh() } }
+                .padding(.horizontal, Space.page).padding(.vertical, Space.s)
         } else if store.recordingWarning != nil, store.pendingRecordingCount > 0 {
             notice(L("有 %@ 段录音还没存进资料库，会自动再试。", store.pendingRecordingCount), symbol: "externaldrive",
                    action: (store.recordingSyncing ? L("正在存") : L("现在再试"), { Task { await store.syncRecordings(); await store.refresh() } }))
@@ -197,16 +236,11 @@ struct MediaWorkspaceView: View {
                             editRequest: renameRequest, speech: speech)
                 .id(item.id)
                 .transition(.opacity)
-        } else if store.cards.isEmpty && store.query.isEmpty {
-            VStack(spacing: Space.s) {
-                Text(L("还没有资料")).typography(.headline)
-                Text(L("录音、框选截图和导入的文件会出现在这里。")).typography(.secondary).foregroundStyle(.secondary)
-                SecondaryButton(title: L("导入文件")) { importing = true }.disabled(!store.canCapture)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            Text(store.cards.isEmpty ? L("没有匹配的资料") : L("选一条资料")).typography(.body).foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if !store.cards.isEmpty {
+                Text(L("选一条资料")).typography(.body).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
         }
     }
 }

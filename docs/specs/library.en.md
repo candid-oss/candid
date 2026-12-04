@@ -11,6 +11,7 @@ This spec says what each card of the library page (recordings and files under Re
 ## 1. Principles
 
 - **One recording, one card**; each file (screenshot, imported image) is a card too.
+- An empty library shows one description and an Import File button. The list and detail panes appear with the first card or a screenshot pending save.
 - **The core words every line of a card**: the app only lays it out; it does not read transcripts, jobs or item rows to build a card.
 - **A card holds only what the user can do**: turn on transcription, transcribe now, try again; rename and delete live in the detail's title row and its "⋯" menu, and in the context menu.
 - Not on screen: technical fields such as source and processing state, a pending-import group, a refresh button, counts, file details such as sample rate, internal ids, file extensions.
