@@ -1,4 +1,5 @@
 {
+ "被信号 %@ 终止": "Terminated by signal %@",
  "连不上 %@": "Can’t connect to %@",
  "macOS 语音识别（视系统能力，可能由 Apple 处理）": "macOS speech recognition (Apple may process audio depending on system capabilities)",
  "去向见上方的录音转写": "See Recording transcription above for the destination",

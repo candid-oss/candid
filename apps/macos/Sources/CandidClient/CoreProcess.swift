@@ -68,6 +68,12 @@ public struct CoreLaunch: Sendable, Equatable {
 /// the socket (another instance of the App) is used as is and never started twice; the data root's lock refuses a
 /// second writer anyway (exit 75), which is retried like any other exit.
 @MainActor public final class CoreSupervisor {
+    private struct Exit: Sendable {
+        let status: Int32
+        let signalled: Bool
+        let logLine: String?
+    }
+
     public struct Failure: Equatable, Sendable {
         public let reason: String
         public let attempts: Int
@@ -152,18 +158,18 @@ public struct CoreLaunch: Sendable, Equatable {
             }
             state = .starting
             let deadline = ContinuousClock.now + .seconds(startupTimeout)
-            let exit: AsyncStream<Int32>
-            do { exit = try spawn() } catch {
+            let exits: AsyncStream<Exit>
+            do { exits = try spawn() } catch {
                 state = .failed(Failure(reason: L("无法启动核心：%@", error.localizedDescription), attempts: failures + 1, retryAt: nil))
                 return
             }
             var healthySince: ContinuousClock.Instant?
-            var exitCode: Int32?
+            var exit: Exit?
             var terminatingSince: ContinuousClock.Instant?
-            var iterator = exit.makeAsyncIterator()
+            var iterator = exits.makeAsyncIterator()
             // Wait until it answers, exits, or takes too long.
             while !Task.isCancelled && !stopping {
-                if process?.isRunning != true { exitCode = await iterator.next(); break }
+                if process?.isRunning != true { exit = await iterator.next(); break }
                 let health = try? await channel.health(timeout: 1)
                 guard !Task.isCancelled else { return }
                 if let health, health.ok, health.pid == process?.processIdentifier, terminatingSince == nil {
@@ -172,7 +178,7 @@ public struct CoreLaunch: Sendable, Equatable {
                 if let terminatingSince, ContinuousClock.now - terminatingSince > .seconds(2),
                    let process, process.isRunning {
                     kill(process.processIdentifier, SIGKILL)
-                    exitCode = await iterator.next()
+                    exit = await iterator.next()
                     break
                 }
                 if terminatingSince == nil, ContinuousClock.now >= deadline {
@@ -183,7 +189,7 @@ public struct CoreLaunch: Sendable, Equatable {
             }
             if healthySince != nil, let pid = process?.processIdentifier {
                 state = .running(pid: pid, owned: true)
-                exitCode = await iterator.next()
+                exit = await iterator.next()
             }
             if stopping || Task.isCancelled { break }
             process = nil
@@ -193,8 +199,11 @@ public struct CoreLaunch: Sendable, Equatable {
             let delay = backoff(failures)
             failures += 1
             let code = terminatingSince != nil ? L("核心启动超时") :
-                exitCode.map { $0 == 75 ? L("另一个核心正在运行") : L("退出码 %@", $0) } ?? L("已退出")
-            let detail = log.lastLine.map { L("%@：%@", code, $0) } ?? code
+                exit.map { exit in
+                    if exit.signalled { return L("被信号 %@ 终止", exit.status) }
+                    return exit.status == 75 ? L("另一个核心正在运行") : L("退出码 %@", exit.status)
+                } ?? L("已退出")
+            let detail = exit?.logLine.map { L("%@：%@", code, $0) } ?? code
             repetitions = detail == lastReason ? repetitions + 1 : 1
             lastReason = detail
             let retryAt = repetitions < 4 ? Date().addingTimeInterval(delay) : nil
@@ -206,8 +215,8 @@ public struct CoreLaunch: Sendable, Equatable {
         if stopping { state = .stopped }
     }
 
-    private func spawn() throws -> AsyncStream<Int32> {
-        let (stream, continuation) = AsyncStream<Int32>.makeStream(bufferingPolicy: .bufferingNewest(1))
+    private func spawn() throws -> AsyncStream<Exit> {
+        let (stream, continuation) = AsyncStream<Exit>.makeStream(bufferingPolicy: .bufferingNewest(1))
         let process = Process()
         process.executableURL = launch.executable
         process.arguments = launch.arguments
@@ -217,12 +226,22 @@ public struct CoreLaunch: Sendable, Equatable {
         process.standardError = pipe
         let log = log
         log.beginRun()
+        let stderrDrained = DispatchSemaphore(value: 0)
         pipe.fileHandleForReading.readabilityHandler = { handle in
             let data = handle.availableData
-            if data.isEmpty { handle.readabilityHandler = nil } else { log.append(data) }
+            if data.isEmpty {
+                handle.readabilityHandler = nil
+                stderrDrained.signal()
+            } else {
+                log.append(data)
+            }
         }
         process.terminationHandler = { p in
-            continuation.yield(p.terminationStatus)
+            // Stderr and process completion arrive on separate queues. If a child kept stderr open,
+            // keep the timeout short and still allow the supervisor to recover.
+            _ = stderrDrained.wait(timeout: .now() + .milliseconds(200))
+            continuation.yield(Exit(status: p.terminationStatus, signalled: p.terminationReason == .uncaughtSignal,
+                                    logLine: log.lastLine))
             continuation.finish()
         }
         try process.run()

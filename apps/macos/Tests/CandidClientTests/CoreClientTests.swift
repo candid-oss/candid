@@ -154,6 +154,7 @@ private struct Sandbox {
             #!/bin/sh
             echo attempt >> '\(counts.path)'
             if [ -f '\(marker.path)' ]; then exec '\(coreBinary.path)' "$@"; fi
+            echo 'SYNTHETIC missing dependency' >&2
             exit 1
             """
         try fixture.write(to: launch.executable, atomically: true, encoding: .utf8)
@@ -167,6 +168,7 @@ private struct Sandbox {
         try await waitFor("automatic retries stopped") { failures.last?.attempts == 4 && failures.last?.retryAt == nil }
         #expect(failures.dropLast().allSatisfy { $0.retryAt != nil })
         #expect(failures.map(\.attempts) == [1, 2, 3, 4])
+        #expect(failures.allSatisfy { $0.reason.contains("SYNTHETIC missing dependency") })
         try "".write(to: marker, atomically: true, encoding: .utf8)
         try await Task.sleep(for: .milliseconds(200))
         #expect(try String(contentsOf: counts, encoding: .utf8).split(separator: "\n").count == 4)
