@@ -170,10 +170,11 @@ struct EpisodeDetailView: View {
                                                      onOpen: onOpen, screenshotEvidence: screenshotEvidence)
                 if sidebar.hasContent {
                     sidebar.frame(width: 300, alignment: .topLeading)
+                        .frame(maxHeight: showsImages ? nil : 236)
                         .overlay(alignment: .leading) { HairlineDivider().frame(width: Surface.hairlineWidth).frame(maxHeight: .infinity) }
                 }
             }
-            .frame(maxHeight: showsImages ? .infinity : 236, alignment: .top)
+            .frame(maxHeight: showsImages ? .infinity : nil, alignment: .top)
         }
         .task(id: "\(segment.id):\(episode.spans.count):\(episode.spans.last?.id ?? "")") { await load() }
         .onChange(of: playhead) { _, date in follow(date) }
