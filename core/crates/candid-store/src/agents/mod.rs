@@ -361,7 +361,7 @@ impl Session {
     }
 }
 
-/// Same secret families as the former Swift connector; no dependency or source text in errors.
+/// Mask recognized secret families and any value introduced by the Bearer scheme.
 pub fn redact(s: &str) -> String {
     let mut s = s.to_owned();
     let mut scan=0;
@@ -380,7 +380,7 @@ pub fn redact(s: &str) -> String {
         if t.is_empty() {
             return;
         }
-        let secret = (*b && t.len() >= 24)
+        let secret = *b
             || [
                 ("sk-", 16),
                 ("AKIA", 16),

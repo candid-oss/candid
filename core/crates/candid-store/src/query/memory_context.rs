@@ -142,26 +142,20 @@ fn paragraph<R>(sentences: &[crate::memory_rules::Assertion<R>]) -> String {
 
 fn page_rows(
     page: &ContextPage,
-    mut rows: Vec<(i64, String, Value)>,
-    limit: usize,
+    rows: &[(i64, String, Value)],
+    more: bool,
     max_bytes: i64,
 ) -> Result<Value> {
-    if let Some((at, id)) = page.after() {
-        rows.retain(|(t, key, _)| *t < at || (*t == at && key.as_str() > id));
-    }
-    rows.sort_unstable_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
-    let length = rows.len();
-    rows.truncate(limit);
     let build = |kept: &[(i64, String, Value)]| {
         let next_cursor = kept
             .last()
-            .filter(|_| kept.len() < length)
+            .filter(|_| more || kept.len() < rows.len())
             .map(|(at, id, _)| page.cursor_after(*at, id));
         json!({"items": kept.iter().map(|(_, _, value)| value).collect::<Vec<_>>(),
                "next_cursor": next_cursor})
     };
-    let (kept, _) = fit(&rows, max_bytes, build)?;
-    if kept.is_empty() && length != 0 {
+    let (kept, _) = fit(rows, max_bytes, build)?;
+    if kept.is_empty() && !rows.is_empty() {
         return Err(TimelineError::Denied("max_result_bytes_too_small".into()));
     }
     Ok(build(&kept))
@@ -206,17 +200,16 @@ impl TimelineStore {
                     req.cursor.as_deref(),
                     self.memory_publication_head()?,
                 )?;
-                let mut rows = Vec::new();
-                for view in self.memory_list_through("thread", client, reader, page.snapshot())? {
+                let (views, more) = self.memory_thread_page(client, reader, &page, req.state, limit)?;
+                let mut rows = Vec::with_capacity(views.len());
+                for view in views {
                     let MemoryRecord::Thread(thread) = view.value else {
                         continue;
                     };
-                    if req.state.is_none_or(|state| state == thread.state) {
-                        let value = self.context_thread(&thread, client, false)?;
-                        rows.push((thread.last_active, thread.id, value));
-                    }
+                    let value = self.context_thread(&thread, client, false)?;
+                    rows.push((thread.last_active, thread.id, value));
                 }
-                page_rows(&page, rows, limit, access.scope().max_result_bytes)
+                page_rows(&page, &rows, more, access.scope().max_result_bytes)
             }
             "work_thread" => {
                 let Id { id } = args(request)?;
@@ -236,21 +229,16 @@ impl TimelineStore {
                     req.cursor.as_deref(),
                     self.memory_publication_head()?,
                 )?;
-                let mut rows = Vec::new();
-                for view in self.memory_list_through("entry", client, reader, page.snapshot())? {
+                let (views, more) = self.memory_entry_page(client, reader, &page, req.entries.as_ref(), limit)?;
+                let mut rows = Vec::with_capacity(views.len());
+                for view in views {
                     let MemoryRecord::Entry(version) = view.value else {
                         continue;
                     };
-                    if req
-                        .entries
-                        .as_ref()
-                        .is_none_or(|ids| ids.contains(&version.entry.id))
-                    {
-                        let value = self.context_entry(&version, view.audience, level)?;
-                        rows.push((version.updated_at, version.entry.id, value));
-                    }
+                    let value = self.context_entry(&version, view.audience, level)?;
+                    rows.push((version.updated_at, version.entry.id, value));
                 }
-                page_rows(&page, rows, limit, access.scope().max_result_bytes)
+                page_rows(&page, &rows, more, access.scope().max_result_bytes)
             }
             "coldstart" => {
                 let _: Empty = args(request)?;

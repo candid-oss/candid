@@ -119,7 +119,7 @@ impl TimelineStore {
                 Pass::Processing
             }
         };
-        let has_grounded = !self.memory_list("entry", client, reader)?.is_empty();
+        let has_grounded = self.has_readable_memory_entry(client, reader)?;
         Ok((
             memory_coldstart::state(
                 pass(MemoryPhase::Recent),

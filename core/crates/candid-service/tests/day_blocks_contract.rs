@@ -607,6 +607,12 @@ fn published_memory_uses_the_same_wire_and_live_authority_in_app_mcp_and_pi() {
     assert_eq!(excerpt["excerpt"], "SYNTHETIC-A1");
     assert_eq!(mcp_call("context_reference", cite)["structuredContent"], excerpt);
     assert!(excerpt["refs"][0]["revision_fingerprint"].is_string());
+    let alternate_cite = entry(external_page, "A2")["refs"][0].clone();
+    let alternate_excerpt = home("context_reference", alternate_cite.clone()).1;
+    assert_eq!(alternate_excerpt["excerpt"], "SYNTHETIC-A2");
+    let alternate_evidence = alternate_excerpt["refs"][0].clone();
+    assert_eq!(mcp_call("context_reference", alternate_cite.clone())["structuredContent"], alternate_excerpt);
+    assert_eq!(mcp_call("context_reference", alternate_evidence.clone())["structuredContent"]["status"], "available");
     let thread = home("work_thread", json!({"id":"thread:A1"})).1;
     assert_eq!(thread["blocks"].as_array().unwrap().len(), 1);
     assert_eq!(thread, mcp_call("work_thread", json!({"id":"thread:A1"}))["structuredContent"]);
@@ -653,6 +659,11 @@ fn published_memory_uses_the_same_wire_and_live_authority_in_app_mcp_and_pi() {
         .take(1).collect::<Vec<_>>();
     let next = mcp_call("about_me", continuation);
     assert_eq!(item_ids(&next["structuredContent"]), expected);
+    let unavailable = json!({"status":"unavailable","reason":"reference_unavailable"});
+    for reference in [&alternate_cite, &alternate_evidence] {
+        assert_eq!(mcp_call("context_reference", reference.clone())["structuredContent"], unavailable);
+        assert_eq!(home("context_reference", reference.clone()).1["status"], "available");
+    }
     assert_eq!(mcp_call("correct", json!({"target":"A1","text":"SYNTHETIC not authorized"}))["isError"], true);
     assert_eq!(mcp_call("audience", json!({"target":"A1","level":"self"}))["isError"], false);
     assert_eq!(mcp_call("audience", json!({"target":"A1","level":"external"}))["isError"], true);
@@ -693,5 +704,11 @@ fn published_memory_uses_the_same_wire_and_live_authority_in_app_mcp_and_pi() {
     store.set_source_status(&alternate, "revoked", None).unwrap();
     drop(store);
     assert_eq!(home("work_thread", json!({"id":"thread:A2"})).0, 404);
+    assert_eq!(home("about_me", json!({"entries":["A2"]})).1, json!({"items":[],"next_cursor":null}));
+    assert!(!item_ids(&home("work_threads", json!({})).1).contains(&"thread:A2"));
+    for reference in [alternate_cite, alternate_evidence] {
+        assert_eq!(home("context_reference", reference).1, unavailable);
+    }
+    assert_eq!(entry(&home("about_me", json!({"level":"evidence"})).1, "A3"), entry(&owner, "A3"));
     service.stop();
 }

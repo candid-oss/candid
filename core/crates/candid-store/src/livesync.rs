@@ -360,4 +360,40 @@ mod tests {
         assert_eq!(ocr_boxes(&mismatched), None);
         assert_eq!(ocr_boxes(&result("x", Value::Null)), None);
     }
+
+    #[test]
+    fn legacy_ocr_without_reference_flag_is_mirrored_and_revised() {
+        use crate::fixtures::{ledger_db, ledger_save_recognition, make_synthetic_ledger, temp_root, LEDGER_T0};
+
+        let ledger = make_synthetic_ledger().unwrap();
+        let root = temp_root("legacy-ocr");
+        let store = TimelineStore::open(&root, "candid/test", true, crate::Clock::default()).unwrap();
+        let db = ledger_db(&ledger.root).unwrap();
+        db.execute(
+            "UPDATE image_recognition SET result=CAST(json_remove(CAST(result AS TEXT),'$.usedOCRReference') AS BLOB)
+             WHERE screenshot_id='rec-shot' AND kind='ocr'",
+            &[],
+        ).unwrap();
+        let texts = || store.db.query(
+            "SELECT t.text FROM text_chunks t JOIN event_text x USING(chunk_id)
+             JOIN events e USING(event_id) WHERE e.kind='image.text'",
+            &[],
+            |r| r.text(0),
+        ).unwrap();
+        let before = store.sync_desktop_ledger(&ledger.root, None).unwrap();
+        let first = texts();
+        ledger_save_recognition(&db, "rec-shot", "ocr", "synthetic-ocr/1", "SYNTHETIC OCR revision", LEDGER_T0 + 20.0).unwrap();
+        let after = store.sync_desktop_ledger(&ledger.root, None).unwrap();
+        let second = texts();
+        drop(db);
+        drop(store);
+        fs::remove_dir_all(&ledger.root).unwrap();
+        fs::remove_dir_all(root).unwrap();
+
+        assert!(before.failures.is_empty(), "{:?}", before.failures);
+        assert_eq!(first, ["OCR 合成文字 预算表"]);
+        assert!(after.failures.is_empty(), "{:?}", after.failures);
+        assert_eq!(after.revised, 1);
+        assert_eq!(second, ["SYNTHETIC OCR revision"]);
+    }
 }

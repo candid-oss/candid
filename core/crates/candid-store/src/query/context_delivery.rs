@@ -7,7 +7,7 @@ use super::{
 };
 use crate::{
     context_blocks::{DayBlocksRequest, EvidenceRef},
-    memory_rules::{Audience, EntryStatus, ObjectKey, ThreadState},
+    memory_rules::{Audience, EntryStatus, ObjectKey},
     memory_store::MemoryRecord,
     sha256_hex, Result, TimelineError, TimelineStore,
 };
@@ -148,21 +148,17 @@ impl TimelineStore {
                 .collect::<Vec<_>>()
         });
         let threads = self
-            .memory_list("thread", client, Audience::Owner)?
+            .memory_day_threads(client, start..end, 12)?
             .into_iter()
             .filter_map(|row| match row.value {
-                MemoryRecord::Thread(t) if (start..end).contains(&t.last_active) => {
-                    Some(self.context_thread(&t, client, false))
-                }
+                MemoryRecord::Thread(t) => Some(self.context_thread(&t, client, false)),
                 _ => None,
             })
-            .take(12)
             .collect::<Result<Vec<_>>>()?;
-        let changes = self.memory_changes(client, Audience::Owner)?.into_iter()
-            .filter(|c| (start..end).contains(&c.at))
+        let changes = self.memory_day_changes(client, start..end, 20)?.into_iter()
             .map(|c| json!({"id":c.id,"summary":c.statement,"entries":c.changed.into_iter().filter_map(|key|
                 match key { ObjectKey::Entry(id) => Some(id), _ => None }).collect::<Vec<_>>(),"can_undo":c.undoable}))
-            .take(20).collect::<Vec<_>>();
+            .collect::<Vec<_>>();
         let ledger = self.ledger(
             &serde_json::from_value::<LedgerRequest>(json!({"date":date}))?,
             client,
@@ -285,18 +281,7 @@ impl TimelineStore {
     fn delivery_now(&self, client: &str) -> Result<Value> {
         let now = self.clock.now_ms();
         let thread = self
-            .memory_list("thread", client, Audience::Owner)?
-            .into_iter()
-            .filter_map(|row| match row.value {
-                MemoryRecord::Thread(t)
-                    if t.state == ThreadState::Active
-                        && (now - 3_600_000..=now).contains(&t.last_active) =>
-                {
-                    Some(t)
-                }
-                _ => None,
-            })
-            .max_by_key(|t| t.last_active)
+            .memory_recent_active_thread(client, now - 3_600_000..now + 1)?
             .map(|thread| self.context_thread(&thread, client, false))
             .transpose()?;
         Ok(
