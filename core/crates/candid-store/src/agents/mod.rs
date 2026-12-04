@@ -170,11 +170,18 @@ fn modified(p: &Path) -> Option<std::time::SystemTime> {
 fn max_depth(c: &AgentConsent) -> usize {
     if c.agent == "codex" { 8 } else { 2 }
 }
-/// Transcript files under the consented folders, newest first. Enumeration itself is bounded, including
+/// Transcript files under the consented folders, newest first for live readers.
+fn file_page(c: &AgentConsent) -> Result<(Vec<PathBuf>, bool)> {
+    let (mut paths, limited) = file_listing(c)?;
+    paths.sort_by_cached_key(|p| std::cmp::Reverse(modified(p)));
+    Ok((paths, limited))
+}
+
+/// Cached transcript files under the consented folders. Enumeration itself is bounded, including
 /// non-transcript entries and directories. A folder's modification time moves when an entry is added, removed or
 /// renamed in it, so while no folder read last time has moved the previous listing is reused without reading any
 /// directory (appends to a file are found by its own size and time, see `sync_agent`).
-fn file_page(c: &AgentConsent) -> Result<(Vec<PathBuf>, bool)> {
+fn file_listing(c: &AgentConsent) -> Result<(Vec<PathBuf>, bool)> {
     c.require_read()?;
     // Folders below the known layout (Claude Code keeps subagent sessions one level down) are not the person's
     // conversations: they are skipped, never a reason to stop the whole source.
@@ -199,7 +206,7 @@ fn file_page(c: &AgentConsent) -> Result<(Vec<PathBuf>, bool)> {
     let cached = listings().lock().unwrap_or_else(|p| p.into_inner()).get(&key)
         .filter(|(dirs, ..)| dirs.iter().all(|(d, m)| modified(d) == *m))
         .map(|(_, files, limited)| (files.clone(), *limited));
-    let (mut out, limited) = match cached {
+    Ok(match cached {
         Some(listing) => listing,
         None => {
             // Listing is cheap; the cap only guards against pointing a source at a huge tree by mistake.
@@ -210,10 +217,7 @@ fn file_page(c: &AgentConsent) -> Result<(Vec<PathBuf>, bool)> {
             listings().lock().unwrap_or_else(|p| p.into_inner()).insert(key, (dirs, out.clone(), limited));
             (out, limited)
         }
-    };
-    // Each file's time is read once (a plain sort reads it on every comparison).
-    out.sort_by_cached_key(|p| std::cmp::Reverse(modified(p)));
-    Ok((out, limited))
+    })
 }
 /// Whether `path` is a transcript file the walk in [`file_page`] would list for this consent.
 fn listed(c: &AgentConsent, path: &Path) -> bool {

@@ -92,25 +92,33 @@ impl TimelineStore {
         let mut inserted = 0;
         let mut revised = 0;
         let mut issues = vec![];
-        // Files are ordered by modification time, not by conversation time.
         // Stage every fragment of a session before constructing prompts/work.
         let mut sessions: BTreeMap<String, (Session, Vec<IngestCursor>, CheckpointDelta)> = BTreeMap::new();
         let (paths, limited) = match only {
             Some(files) => (files.to_vec(), false),
-            None => file_page(c)?,
+            None => file_listing(c)?,
         };
         if limited { return Err(failure("source_enumeration_incomplete")); }
         // Files unchanged since their last successful pass are skipped before any read: a pass over a large
         // history with nothing new stays cheap (the store is locked while it runs).
-        let mut processed: Vec<(String, FileStamp)> = vec![];
+        let mut changed = Vec::new();
+        let stamps = self.agent_file_stamps.borrow();
         for path in paths {
             let stamp = std::fs::metadata(&path).ok().map(|m| (m.len(), m.modified().ok()));
-            let key = path.to_string_lossy().to_string();
-            let done_key = format!("{}\u{1f}{}", c.agent, key);
-            let stream = format!("file:{}", path.to_string_lossy());
-            if stamp.is_some() && self.agent_file_stamps.borrow().get(&done_key) == stamp.as_ref() {
-                continue;
+            let done_key = format!("{}\u{1f}{}", c.agent, path.to_string_lossy());
+            if stamp.is_none() || stamps.get(&done_key) != stamp.as_ref() {
+                changed.push((path, stamp, done_key));
             }
+        }
+        drop(stamps);
+        if only.is_none() {
+            changed.sort_by_key(|(_, stamp, _)| std::cmp::Reverse(stamp.and_then(|(_, modified)| modified)));
+        }
+
+        let mut processed: Vec<(String, FileStamp)> = vec![];
+        for (path, stamp, done_key) in changed {
+            let key = path.to_string_lossy().to_string();
+            let stream = format!("file:{key}");
             let previous = self.load_agent_file(&sid, &stream)?;
             // A file that failed to parse is not parsed again until it changes (size or modification time).
             if stamp.is_some() && unreadable().lock().unwrap().get(&key) == stamp.as_ref() {
