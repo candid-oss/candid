@@ -293,14 +293,13 @@ pub fn transcribe_clip(store: &SharedStore, wav: &[u8], preview: bool) -> Result
 
 /// `/local/speech` and `/local/speech/transcribe`, App only (no bearer token).
 pub fn route(store: &SharedStore, request: &crate::http::HttpRequest) -> Option<crate::http::HttpResponse> {
-    use crate::http::HttpResponse;
+    use crate::http::{ok_json, HttpResponse};
     let (path, query) = request.path.split_once('?').unwrap_or((request.path.as_str(), ""));
     if path != "/local/speech" && path != "/local/speech/transcribe" { return None; }
     if request.method != "POST" { return Some(HttpResponse::error(405, "method", "请用 POST。")); }
     if request.headers.get("authorization").is_some_and(|v| !v.trim().is_empty()) {
         return Some(HttpResponse::error(403, "internal_only", "此操作只供 App 使用。"));
     }
-    let ok = |v: Value| HttpResponse { status: 200, body: serde_json::to_vec(&v).unwrap_or_default() };
     if path == "/local/speech/transcribe" {
         if query.split('&').any(|p| p == "engine=external") {
             return Some(dictation::route(store, request, query));
@@ -308,7 +307,7 @@ pub fn route(store: &SharedStore, request: &crate::http::HttpRequest) -> Option<
         let preview = query.split('&').any(|p| p == "preview=1");
         if request.body.len() < 44 || &request.body[..4] != b"RIFF" { return Some(HttpResponse::error(400, "invalid_audio", "需要 16 kHz 单声道 WAV。")); }
         return Some(match transcribe_clip(store, &request.body, preview) {
-            Ok(v) => ok(v),
+            Ok(v) => ok_json(&v),
             Err(e) if e == "waiting_speech_model" => HttpResponse::error(409, "waiting_speech_model", "还没有下载语音模型。"),
             Err(e) => HttpResponse::error(503, &e, "语音模型暂时不可用，请重试。"),
         });
@@ -316,7 +315,7 @@ pub fn route(store: &SharedStore, request: &crate::http::HttpRequest) -> Option<
     let v: Value = if request.body.is_empty() { json!({}) } else {
         match serde_json::from_slice(&request.body) { Ok(v) => v, Err(_) => return Some(HttpResponse::error(400, "json", "请求无效")) }
     };
-    Some(match command(store, &v) { Ok(v) => ok(v), Err(e) => HttpResponse::error(409, "speech_failed", &e) })
+    Some(match command(store, &v) { Ok(v) => ok_json(&v), Err(e) => HttpResponse::error(409, "speech_failed", &e) })
 }
 
 /// A recording's one job (`speech.recording`), on the built-in engine or the external API the user chose.

@@ -5,6 +5,7 @@
 //! SHA-256 becomes the `derived` blob's identity and `payload.ax_evidence_ref`. Swift encodes it with `.sortedKeys`
 //! (its default key order varied per process); `/` stays escaped as the Swift encoder does.
 
+use crate::json::write_string;
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -144,26 +145,6 @@ pub struct RecognitionResult {
     pub ocr_lines: Option<Value>,
 }
 
-/// Swift's default `JSONEncoder` string escaping (it also escapes `/`).
-fn swift_default_string(s: &str, out: &mut String) {
-    out.push('"');
-    for c in s.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '/' => out.push_str("\\/"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            '\u{08}' => out.push_str("\\b"),
-            '\u{0C}' => out.push_str("\\f"),
-            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-}
-
 struct ObjectWriter<'a> {
     out: &'a mut String,
     first: bool,
@@ -179,13 +160,13 @@ impl<'a> ObjectWriter<'a> {
             self.out.push(',');
         }
         self.first = false;
-        swift_default_string(k, self.out);
+        write_string(k, self.out, true);
         self.out.push(':');
     }
     fn str(&mut self, k: &str, v: &Option<String>) {
         if let Some(v) = v {
             self.key(k);
-            swift_default_string(v, self.out);
+            write_string(v, self.out, true);
         }
     }
     fn bool(&mut self, k: &str, v: Option<bool>) {
@@ -232,7 +213,7 @@ impl AxEvidence {
             o.str("placeholder", &n.placeholder);
             o.bool("reportedVisible", n.reported_visible);
             o.key("role");
-            swift_default_string(&n.role, o.out);
+            write_string(&n.role, o.out, true);
             o.bool("selected", n.selected);
             o.str("subrole", &n.subrole);
             o.str("text", &n.text);

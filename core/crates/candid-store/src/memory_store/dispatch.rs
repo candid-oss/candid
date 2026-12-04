@@ -5,11 +5,10 @@ use super::{
 };
 use crate::{
     context_blocks::EvidenceRef,
-    db::{int, opt_int, text, RowExt},
+    db::{int, text, RowExt},
     memory_rules::{match_thread, Audience, BlockRevision, ObjectKey, ThreadMatch},
     sha256_hex, uuid_v4, TimelineStore,
 };
-use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// `keep` items spread evenly over the list (first and last included); the list is in time order.
@@ -326,63 +325,6 @@ impl TimelineStore {
             "UPDATE jobs SET state=?,lease_until_ms=NULL,error_code=?,updated_ms=? WHERE job_id=? AND kind=? AND output_ref=? AND state='running'",
             &[text(if delayed { "queued" } else { "failed" }), text(reason), int(self.clock.now_ms()), text(job), text(JOB), text(&lease.run_id)],
         )
-    }
-
-    pub fn account_memory_job(
-        &self,
-        job: &str,
-        app_cpu: Option<i64>,
-        wall: Option<i64>,
-    ) -> Result<()> {
-        if let Some(cpu) = app_cpu {
-            self.wf_put(&format!("memory.process/1:{job}"), &Value::from(cpu))?;
-        }
-        let core_cpu = self.memory_job_usage(job)?["core_cpu_ms"].as_i64();
-        let process_cpu = self.wf_get(&format!("memory.process/1:{job}"))?.as_i64();
-        let cpu = process_cpu
-            .map(|app| app.saturating_add(core_cpu.unwrap_or(0)))
-            .or(core_cpu);
-        self.db.execute(
-            "UPDATE jobs SET cpu_ms=COALESCE(?,cpu_ms),wall_ms=COALESCE(?,wall_ms) WHERE job_id=? AND kind=?",
-            &[opt_int(cpu), opt_int(wall), text(job), text(JOB)],
-        )
-    }
-
-    pub fn memory_job_usage(&self, job: &str) -> Result<Value> {
-        self.wf_get(&format!("memory.usage/1:{job}"))
-    }
-
-    pub fn save_memory_job_usage(&self, job: &str, usage: &Value) -> Result<()> {
-        self.wf_put(&format!("memory.usage/1:{job}"), usage)?;
-        self.account_memory_job(job, None, None)
-    }
-
-    pub fn memory_job_waiting(
-        &self,
-        client: &str,
-        job: &MemoryJob,
-        input: &MemoryJobInput,
-        why: &str,
-    ) -> Result<()> {
-        self.workflow_wait(&job.id, why)?;
-        for progress in &input.plan.other_progress {
-            let needs_user = matches!(
-                why,
-                "waiting_authorization"
-                    | "waiting_destination"
-                    | "waiting_model"
-                    | "memory_remote_source_unavailable"
-            );
-            self.memory_waiting(
-                client,
-                &progress.source,
-                progress.phase,
-                progress.total,
-                Some(why),
-                needs_user,
-            )?;
-        }
-        Ok(())
     }
 }
 

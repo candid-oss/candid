@@ -2,6 +2,7 @@
 //! one summary-role model call → complete (check provenance, stage, publish). The model never calls tools:
 //! it cites numbered evidence, the core turns that into entry drafts and publishes them through the same
 //! stage/finish path every memory write uses. See docs/specs/memory-runtime.md#fixed-flow.
+use crate::workflows::{enabled_provider, model_assignment};
 use super::{
     dispatch::{MemoryJob, MemoryJobInput},
     runs::{MemoryDestination, MemoryPlan},
@@ -201,18 +202,8 @@ impl TimelineStore {
     pub(crate) fn memory_flow_prepare(&self, job: &Value) -> Result<Value> {
         let _memo = crate::context_blocks::VisibilityMemo::enter();
         let c = self.model_config()?;
-        let a = c["roles"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .find(|a| a["role"] == "summary" && a["model"].is_object())
-            .ok_or_else(|| bad("waiting_model"))?;
-        let provider = c["providers"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .find(|p| p["provider_id"] == a["model"]["provider_id"] && p["enabled"] == true)
-            .ok_or_else(|| bad("waiting_model"))?;
+        let a = model_assignment(&c, &["summary"]).ok_or_else(|| bad("waiting_model"))?;
+        let provider = enabled_provider(&c, &a["model"]).ok_or_else(|| bad("waiting_model"))?;
         let url = provider["base_url"].as_str().unwrap_or("");
         let remote = !crate::is_loopback(url);
         if remote && !url.starts_with("https://") {
@@ -381,15 +372,7 @@ impl TimelineStore {
         if sha256_hex(serde_json::to_vec(&self.model_config()?)?) != r["config_revision"] {
             return Err(bad("source_or_configuration_changed"));
         }
-        let job = self.job_command(&json!({"action":"get","id":r["job"]["id"]}))?;
-        if job["state"] != "running"
-            || job["attempt"] != r["job"]["attempt"]
-            || job["owner"] != r["job"]["owner"]
-            || job["lease_until_ms"].as_i64().unwrap_or(0) <= self.clock.now_ms()
-        {
-            return Err(TimelineError::Denied("stale_job_lease".into()));
-        }
-        Ok(())
+        self.require_active_job_lease(&r["job"])
     }
 
     pub(crate) fn memory_flow_complete(&self, r: &Value, output: &Value) -> Result<Value> {

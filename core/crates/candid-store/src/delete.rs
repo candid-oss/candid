@@ -111,6 +111,20 @@ impl TimelineStore {
         Ok((count, bytes))
     }
 
+    /// Reclaim a chunk and its search index entry within the caller's transaction.
+    pub(crate) fn drop_unreferenced_chunk(&self, id: i64) -> Result<bool> {
+        let body = self.db.first(
+            "SELECT text FROM text_chunks WHERE chunk_id=?1 AND NOT EXISTS
+             (SELECT 1 FROM event_text WHERE chunk_id=?1)",
+            &[int(id)],
+            |r| r.text(0),
+        )?;
+        let Some(body) = body else { return Ok(false) };
+        self.db.execute("INSERT INTO text_fts(text_fts,rowid,text) VALUES('delete',?,?)", &[int(id), text(body)])?;
+        self.db.execute("DELETE FROM text_chunks WHERE chunk_id=?", &[int(id)])?;
+        Ok(true)
+    }
+
     pub(crate) fn delete_in_transaction(&self, requested: &[String], reason: &str, files: &mut Vec<PathBuf>) -> Result<DeletionReport> {
         let mut report = DeletionReport::default();
         // expand to descendants
@@ -229,13 +243,7 @@ impl TimelineStore {
         }
         // 4. unreferenced chunks, blobs, empty threads
         for id in chunk_ids {
-            if self.db.scalar("SELECT COUNT(*) FROM event_text WHERE chunk_id=?", &[int(id)])? == 0 {
-                if let Some(t) = self.db.first("SELECT text FROM text_chunks WHERE chunk_id=?", &[int(id)], |r| r.text(0))? {
-                    self.db.execute("INSERT INTO text_fts(text_fts,rowid,text) VALUES('delete',?,?)", &[int(id), text(t)])?;
-                    self.db.execute("DELETE FROM text_chunks WHERE chunk_id=?", &[int(id)])?;
-                    report.chunks += 1;
-                }
-            }
+            report.chunks += usize::from(self.drop_unreferenced_chunk(id)?);
         }
         report.blobs += self.drop_unreferenced_blobs(shas, files)?.0;
         for t in thread_ids {

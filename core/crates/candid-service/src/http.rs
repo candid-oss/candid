@@ -35,6 +35,10 @@ pub struct HttpResponse {
     pub body: Vec<u8>,
 }
 
+pub(crate) fn ok_json(value: &serde_json::Value) -> HttpResponse {
+    HttpResponse { status: 200, body: serde_json::to_vec(value).unwrap_or_default() }
+}
+
 impl HttpResponse {
     pub fn error(status: u16, code: &str, message: &str) -> HttpResponse {
         let body = serde_json::json!({"error": {"code": code, "message": message}});

@@ -7,7 +7,7 @@
 //! | `POST /local/agenda` `{"action":"proposal","proposal_id","decision":"approve"\|"reject"\|"executed"\|"failed","receipt"?,"error"?}` | move a proposal; `executed` records the system's receipt |
 //! | `POST /local/agenda` `{"action":"commitment","memory_id","decision":"confirm"\|"ignore","due"?}` | decide a candidate; confirm files a `create_reminder` proposal |
 
-use crate::http::{HttpRequest, HttpResponse};
+use crate::http::{ok_json, HttpRequest, HttpResponse};
 use crate::local::Core;
 use crate::router::{bearer, lock, store_error};
 use serde_json::Value;
@@ -33,7 +33,7 @@ pub(crate) fn route(core: &Core, request: &HttpRequest) -> Option<HttpResponse> 
             if v["action"].as_str().unwrap_or("today") != "today" {
                 core.feed.publish("data");
             }
-            HttpResponse { status: 200, body: serde_json::to_vec(&value).unwrap_or_default() }
+            ok_json(&value)
         }
         Err(e) => store_error(&e),
     })

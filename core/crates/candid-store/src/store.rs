@@ -106,8 +106,6 @@ fn iso_utc_seconds(ms: i64) -> String {
 }
 
 impl TimelineStore {
-    pub const SUPPORTED_SCHEMA_VERSION: i64 = SCHEMA_VERSION;
-
     /// Creates the data root when absent (and `create` is true), otherwise validates and reopens it.
     pub fn open(root: impl AsRef<Path>, created_by: &str, create: bool, clock: Clock) -> Result<TimelineStore> {
         let root = standardize(root.as_ref());
@@ -230,10 +228,6 @@ impl TimelineStore {
 
     pub fn staging_directory(&self) -> PathBuf {
         self.root.join("staging")
-    }
-
-    pub fn database_path(&self) -> PathBuf {
-        self.root.join("timeline.sqlite")
     }
 
     /// Raw connection for tests and fixtures in this workspace.

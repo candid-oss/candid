@@ -27,27 +27,14 @@ fn dir() -> PathBuf {
 
 /// A tone with some noise: realistic enough for the encoder, small enough for a test.
 fn wav(path: &Path) {
-    let mut b = Vec::new();
-    b.extend(b"RIFF");
-    b.extend((36 + FRAMES * 2).to_le_bytes());
-    b.extend(b"WAVEfmt ");
-    b.extend(16u32.to_le_bytes());
-    b.extend(1u16.to_le_bytes());
-    b.extend(1u16.to_le_bytes());
-    b.extend(RATE.to_le_bytes());
-    b.extend((RATE * 2).to_le_bytes());
-    b.extend(2u16.to_le_bytes());
-    b.extend(16u16.to_le_bytes());
-    b.extend(b"data");
-    b.extend((FRAMES * 2).to_le_bytes());
     let mut noise = 12345u32;
-    for i in 0..FRAMES {
+    let samples = (0..FRAMES).map(|i| {
         noise = noise.wrapping_mul(1_103_515_245).wrapping_add(12345);
         let t = i as f32 / RATE as f32;
         let v = (t * 440.0 * std::f32::consts::TAU).sin() * 6000.0 + ((noise >> 16) as f32 / 65536.0 - 0.5) * 800.0;
-        b.extend((v as i16).to_le_bytes());
-    }
-    std::fs::write(path, b).unwrap();
+        v as i16
+    });
+    fixtures::write_pcm_wav(path, RATE, samples);
 }
 
 fn part(id: &str, recording: &str, path: &Path) -> Value {

@@ -37,7 +37,7 @@ fn write_value(v: &Value, out: &mut String) {
         Value::Null => out.push_str("null"),
         Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
         Value::Number(n) => write_number(n, out),
-        Value::String(s) => write_string(s, out),
+        Value::String(s) => write_string(s, out, false),
         Value::Array(items) => {
             out.push('[');
             for (i, item) in items.iter().enumerate() {
@@ -56,7 +56,7 @@ fn write_value(v: &Value, out: &mut String) {
                 if i > 0 {
                     out.push(',');
                 }
-                write_string(k, out);
+                write_string(k, out, false);
                 out.push(':');
                 write_value(&map[k.as_str()], out);
             }
@@ -87,7 +87,7 @@ fn write_pretty(v: &Value, indent: usize, out: &mut String) {
             keys.sort();
             for (i, k) in keys.iter().enumerate() {
                 pad(indent + 2, out);
-                write_string(k, out);
+                write_string(k, out, false);
                 out.push_str(" : ");
                 write_pretty(&map[k.as_str()], indent + 2, out);
                 if i + 1 < keys.len() {
@@ -126,12 +126,13 @@ fn write_number(n: &serde_json::Number, out: &mut String) {
     }
 }
 
-pub(crate) fn write_string(s: &str, out: &mut String) {
+pub(crate) fn write_string(s: &str, out: &mut String, escape_slashes: bool) {
     out.push('"');
     for c in s.chars() {
         match c {
             '"' => out.push_str("\\\""),
             '\\' => out.push_str("\\\\"),
+            '/' if escape_slashes => out.push_str("\\/"),
             '\n' => out.push_str("\\n"),
             '\r' => out.push_str("\\r"),
             '\t' => out.push_str("\\t"),

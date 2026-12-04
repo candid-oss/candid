@@ -1,7 +1,6 @@
 //! Internal query accelerators and transactional invalidation for background work.
 //! Revisions contain no user content; permission checks still run when work executes.
 use crate::{db::{int, text, Db, RowExt}, Result, TimelineStore};
-use serde_json::{json, Value};
 use std::collections::HashMap;
 
 struct QueuedJob {
@@ -67,16 +66,8 @@ pub(crate) fn install_media_projection(db: &Db) -> Result<()> {
 }
 
 impl TimelineStore {
-    pub fn background_data_revision(&self) -> Result<i64> { self.current_seq() }
-
     pub fn background_revision(&self, domain: &str) -> Result<i64> {
         self.db.scalar("SELECT revision FROM background_revisions WHERE domain=?", &[text(domain)])
-    }
-
-    /// Internal worker input: only due queued work and expired leases, never historical job details.
-    pub fn pending_workflow_jobs(&self) -> Result<Value> {
-        let jobs = self.pending_job_queue()?.iter().map(|(id, ..)| self.job_command(&json!({"action":"get","id":id}))).collect::<Result<Vec<_>>>()?;
-        Ok(json!({"jobs":jobs}))
     }
 
     /// Due jobs as `(job_id, kind, feature)`. Explicit requests lead, then the automatic day/kind order.

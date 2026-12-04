@@ -14,7 +14,6 @@ const SLICE: Duration = Duration::from_millis(1000);
 pub(crate) struct Converter {
     after: String,
     finished: bool,
-    total: JsonConversionStep,
 }
 
 impl Converter {
@@ -30,12 +29,8 @@ impl Converter {
         let started = Instant::now();
         while started.elapsed() < SLICE {
             match step(store, &self.after, CHUNK) {
-                Ok((s, Some(last))) => {
+                Ok((_, Some(last))) => {
                     self.after = last;
-                    self.total.converted += s.converted;
-                    self.total.skipped += s.skipped;
-                    self.total.bytes_before += s.bytes_before;
-                    self.total.bytes_after += s.bytes_after;
                 }
                 Ok((_, None)) | Err(_) => {
                     self.finished = true;
@@ -47,7 +42,7 @@ impl Converter {
 }
 
 /// One chunk after `after`; returns the step and the last hash looked at (None when nothing is left).
-pub fn step(store: &SharedStore, after: &str, limit: usize) -> candid_store::Result<(JsonConversionStep, Option<String>)> {
+fn step(store: &SharedStore, after: &str, limit: usize) -> candid_store::Result<(JsonConversionStep, Option<String>)> {
     let (root, candidates) = {
         let s = lock(store);
         (s.root.clone(), s.derived_json_candidates(after, limit)?)

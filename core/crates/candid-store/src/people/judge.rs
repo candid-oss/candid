@@ -13,6 +13,7 @@
 //! The cache key of a pair is a hash of both people's alias sets, the prompt (version and text) and the model: a new
 //! alias on either side, an edited prompt or a different model asks again; `unsure` is not asked again for 30 days.
 
+use crate::workflows::{enabled_provider, model_assignment};
 use super::*;
 use crate::{sha256_hex, TimelineError};
 
@@ -103,7 +104,7 @@ impl TimelineStore {
     /// The model that would judge, as `provider/model` (or null without one); part of the cache key.
     pub(crate) fn judge_model(&self) -> Result<Value> {
         let c = self.model_config()?;
-        Ok(["summary", "title"].iter().find_map(|role| c["roles"].as_array().into_iter().flatten().find(|a| a["role"] == *role && a["model"].is_object()).map(|a| a["model"].clone())).unwrap_or(Value::Null))
+        Ok(model_assignment(&c, &["summary", "title"]).map(|a| a["model"].clone()).unwrap_or(Value::Null))
     }
 
     fn judge_alias_infos(&self) -> Result<BTreeMap<String, AliasInfo>> {
@@ -417,11 +418,8 @@ impl TimelineStore {
         let input = self.automation_get(&format!("people.judge.input/1:{id}"))?;
         let pairs = input["pairs"].as_array().cloned().unwrap_or_default();
         let c = self.model_config()?;
-        let a = ["summary", "title"]
-            .iter()
-            .find_map(|role| c["roles"].as_array().into_iter().flatten().find(|a| a["role"] == *role && a["model"].is_object()))
-            .ok_or_else(|| bad("waiting_model"))?;
-        let provider = c["providers"].as_array().into_iter().flatten().find(|p| p["provider_id"] == a["model"]["provider_id"] && p["enabled"] == true).ok_or_else(|| bad("waiting_model"))?;
+        let a = model_assignment(&c, &["summary", "title"]).ok_or_else(|| bad("waiting_model"))?;
+        let provider = enabled_provider(&c, &a["model"]).ok_or_else(|| bad("waiting_model"))?;
         self.feature_check(FEATURE, &json!({}), Some(provider))?;
         let (content, kept) = self.judge_input(&pairs)?.ok_or_else(|| bad("nothing_to_judge"))?;
         let prompt = self.judge_prompt();
@@ -439,13 +437,10 @@ impl TimelineStore {
     }
 
     pub(crate) fn people_judge_reply_allowed(&self, r: &Value) -> Result<()> {
-        if sha256_hex(&serde_json::to_vec(&self.model_config()?)?) != r["config_revision"] || self.feature_settings()?["items"][FEATURE] != r["feature_revision"] {
+        if !self.model_config_matches(r, FEATURE)? {
             return Err(bad("source_or_configuration_changed"));
         }
-        let job = self.job_command(&json!({"action":"get","id":r["job"]["id"]}))?;
-        if job["state"] != "running" || job["attempt"] != r["job"]["attempt"] || job["owner"] != r["job"]["owner"] || job["lease_until_ms"].as_i64().unwrap_or(0) <= self.clock.now_ms() {
-            return Err(TimelineError::Denied("stale_job_lease".into()));
-        }
+        self.require_active_job_lease(&r["job"])?;
         let id = r["job"]["input_ref"].as_str().unwrap_or("");
         let input = self.automation_get(&format!("people.judge.input/1:{id}"))?;
         let pairs = input["pairs"].as_array().map(Vec::as_slice).unwrap_or_default();

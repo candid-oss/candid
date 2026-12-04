@@ -62,6 +62,30 @@ pub fn route_for(mode: ProxyMode, url: &str) -> Route {
     }
 }
 
+pub(crate) fn model_client(
+    url: &str,
+    timeout: std::time::Duration,
+    pin_localhost: bool,
+) -> Result<reqwest::blocking::ClientBuilder, String> {
+    let builder = reqwest::blocking::Client::builder()
+        .no_proxy()
+        .timeout(timeout)
+        .redirect(reqwest::redirect::Policy::none());
+    if pin_localhost {
+        return Ok(builder.resolve_to_addrs("localhost", &[
+            std::net::SocketAddr::from((std::net::Ipv4Addr::LOCALHOST, 0)),
+            std::net::SocketAddr::from((std::net::Ipv6Addr::LOCALHOST, 0)),
+        ]));
+    }
+    let mode = ProxyMode::current(&std::env::vars().collect());
+    let proxy = match route_for(mode, url) {
+        Route::Direct => return Ok(builder),
+        Route::Http { host, port } => format!("http://{host}:{port}"),
+        Route::Socks { host, port } => format!("socks5h://{host}:{port}"),
+    };
+    Ok(builder.proxy(reqwest::Proxy::all(proxy).map_err(|_| "proxy_configuration")?))
+}
+
 pub fn is_loopback(host: &str) -> bool {
     let h = host.trim_start_matches('[').trim_end_matches(']').to_ascii_lowercase();
     h == "localhost" || h == "::1" || h.starts_with("127.") || h.ends_with(".localhost")

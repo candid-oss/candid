@@ -55,14 +55,14 @@ fn due_work_excludes_terminal_jobs_future_retries_and_live_leases() {
     assert_eq!(running["id"], queued["id"]);
     let later = enqueue("later");
     s.raw_db().script(&format!("UPDATE jobs SET next_run_ms={} WHERE job_id='{}'", now.load(Ordering::Relaxed) + 500, later["id"].as_str().unwrap())).unwrap();
-    assert!(s.pending_workflow_jobs().unwrap()["jobs"].as_array().unwrap().is_empty());
+    assert!(s.pending_job_queue().unwrap().is_empty());
     assert_eq!(s.next_workflow_deadline().unwrap(), Some(now.load(Ordering::Relaxed) + 500));
     now.fetch_add(500, Ordering::Relaxed);
-    let jobs = s.pending_workflow_jobs().unwrap();
-    assert_eq!(jobs["jobs"].as_array().unwrap().len(), 1);
-    assert_eq!(jobs["jobs"][0]["id"], later["id"]);
+    let jobs = s.pending_job_queue().unwrap();
+    assert_eq!(jobs.len(), 1);
+    assert_eq!(jobs[0].0, later["id"]);
     now.fetch_add(500, Ordering::Relaxed);
-    assert_eq!(s.pending_workflow_jobs().unwrap()["jobs"].as_array().unwrap().len(), 2);
+    assert_eq!(s.pending_job_queue().unwrap().len(), 2);
 }
 
 #[test]

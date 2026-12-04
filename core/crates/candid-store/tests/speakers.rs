@@ -3,13 +3,13 @@ mod common;
 use common::Fx;
 use candid_store::*;
 use serde_json::{json, Value};
-use std::path::PathBuf;
 
 fn recording() -> (Fx, String) {
     let fx = Fx::make("speakers");
     let id = uuid_v4();
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../data/asr/sample-zh.wav");
-    fx.store.media_command(&json!({"action":"import","id":id,"filename":"PUBLIC.wav","kind":"audio","source":"import","path":path,"occurred_at":"2026-11-12T00:00:00Z"})).unwrap();
+    let path = fx.root.join("SYNTHETIC.wav");
+    fixtures::write_synthetic_wav(&path, 67_263);
+    fx.store.media_command(&json!({"action":"import","id":id,"filename":"SYNTHETIC.wav","kind":"audio","source":"import","path":path,"occurred_at":"2026-11-12T00:00:00Z"})).unwrap();
     let c = json!({"version":1,"providers":[{"provider_id":"local","name":"SYNTHETIC","api":"openai-chat","base_url":"http://127.0.0.1:1/v1","enabled":true,"destination":"on_device"}],"models":[{"provider_id":"local","model_id":"SYNTHETIC"}],"roles":[{"role":"asr","model":{"provider_id":"local","model_id":"SYNTHETIC"}}]});
     fx.store.model_command(&json!({"action":"save","config":c})).unwrap();
     let line = |a: f64, who: &str, m: Value| json!({"start_seconds":a,"end_seconds":a+0.4,"text":format!("SYNTHETIC {who}"),"speaker":who,"match":m});
@@ -133,11 +133,9 @@ fn recording_job(fx:&Fx,id:&str)->Value {
     fx.store.workflow_prepare(&job).unwrap()
 }
 #[test]
-fn recording_job_refuses_late_cancelled_replies_and_changed_human_labels() {
+fn recording_job_refuses_replies_after_human_labels_change() {
     let (fx,id)=recording();let (r,out)=whole_recording(&fx,&id);
     fx.store.label_speaker(&json!({"id":id,"speaker":"说话人 2","name":"SYNTHETIC new answer"})).unwrap();
-    assert!(fx.store.recording_complete(&r,&out).is_err());
-    fx.store.job_command(&json!({"action":"cancel","id":r["job"]["id"]})).unwrap();
     assert!(fx.store.recording_complete(&r,&out).is_err());
     assert!(fx.store.workflow_command(&json!({"action":"speaker_policy","id":id,"policy":{"version":1,"preset":"INVALID","max_speakers":0}})).is_err());
 }

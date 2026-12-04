@@ -19,6 +19,21 @@ pub(crate) struct RecordingScan {
 fn bad(s: &str) -> TimelineError {
     TimelineError::InvalidInput(s.into())
 }
+
+/// The first assigned model in the caller's role order. Provider checks stay separate so callers that
+/// borrow another role only when the preferred provider is unavailable can keep that policy.
+pub(crate) fn model_assignment<'a>(config: &'a Value, roles: &[&str]) -> Option<&'a Value> {
+    let assignments = config["roles"].as_array()?;
+    roles.iter().find_map(|role| {
+        assignments.iter().find(|a| a["role"] == *role && a["model"].is_object())
+    })
+}
+
+pub(crate) fn enabled_provider<'a>(config: &'a Value, model: &Value) -> Option<&'a Value> {
+    config["providers"].as_array()?.iter()
+        .find(|p| p["provider_id"] == model["provider_id"] && p["enabled"] == true)
+}
+
 impl TimelineStore {
     pub(crate) fn wf_get(&self, key: &str) -> Result<Value> {
         Ok(self
@@ -149,12 +164,7 @@ impl TimelineStore {
     pub fn model_prepare(&self, v: &Value) -> Result<Value> {
         let c = self.model_config()?;
         let model = &v["model"];
-        let provider = c["providers"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .find(|p| p["provider_id"] == model["provider_id"] && p["enabled"] == true)
-            .ok_or_else(|| bad("waiting_model"))?;
+        let provider = enabled_provider(&c, model).ok_or_else(|| bad("waiting_model"))?;
         let assignments: Vec<_> = c["roles"]
             .as_array()
             .into_iter()
@@ -593,23 +603,12 @@ impl TimelineStore {
             "summary" => &["summary", "title", "vision"],
             _ => std::slice::from_ref(&role),
         };
-        let provider = |a: &Value| {
-            c["providers"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .find(|p| p["provider_id"] == a["model"]["provider_id"] && p["enabled"] == true)
-        };
         let (a, p, borrowed) = order
             .iter()
             .enumerate()
             .find_map(|(i, r)| {
-                let a = c["roles"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .find(|a| a["role"] == *r && a["model"].is_object())?;
-                Some((a, provider(a)?, i > 0))
+                let a = model_assignment(&c, &[r])?;
+                Some((a, enabled_provider(&c, &a["model"])?, i > 0))
             })
             .ok_or_else(|| bad("waiting_model"))?;
         self.feature_check(step, &item, Some(p))?;
@@ -748,16 +747,14 @@ impl TimelineStore {
         if r["recording"] == true && r["provider"]["speech"] == "external" {
             self.speech_export_allowed(&r["provider"], item["source"].as_str().unwrap_or(""))?;
         }
-        let current = self.job_command(&json!({"action":"get","id":job["id"]}))?;
-        if current["state"] != "running"
-            || current["attempt"] != job["attempt"]
-            || current["owner"] != job["owner"]
-            || current["lease_until_ms"].as_i64().unwrap_or(0) <= self.clock.now_ms()
-        {
-            return Err(TimelineError::Denied("stale_job_lease".into()));
-        }
-        Ok(())
+        self.require_active_job_lease(job)
     }
+
+    pub(crate) fn model_config_matches(&self, request: &Value, feature: &str) -> Result<bool> {
+        Ok(sha256_hex(&serde_json::to_vec(&self.model_config()?)?) == request["config_revision"]
+            && self.feature_settings()?["items"][feature] == request["feature_revision"])
+    }
+
     pub fn workflow_call_start(&self, request: &Value) -> Result<String> {
         self.db.transaction(|| {
             if request["client"] != "app" && request["job"]["id"].is_string() {

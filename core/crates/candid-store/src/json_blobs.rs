@@ -102,7 +102,6 @@ pub struct CompressedJson {
     pub sha256: String,
     pub rel_path: String,
     pub byte_count: i64,
-    pub original_bytes: i64,
 }
 
 /// Outcome of one conversion step.
@@ -126,16 +125,6 @@ impl TimelineStore {
             |r| (r.text(0), r.text(1)),
         )?;
         Ok(rows.into_iter().map(|(sha256, rel)| JsonCandidate { sha256, path: self.root.join(rel) }).collect())
-    }
-
-    /// Number of plain derived JSON blobs left.
-    pub fn derived_json_remaining(&self) -> Result<i64> {
-        self.db.scalar(
-            "SELECT COUNT(*) FROM blobs b WHERE b.mime_type=?
-               AND EXISTS (SELECT 1 FROM event_blobs eb WHERE eb.sha256=b.sha256 AND eb.role='derived')
-               AND NOT EXISTS (SELECT 1 FROM event_blobs eb WHERE eb.sha256=b.sha256 AND eb.role<>'derived')",
-            &[text(JSON_MIME)],
-        )
     }
 
     /// Replaces converted blobs in one transaction: new blob rows, event references, then the old rows; the old files
@@ -214,24 +203,6 @@ impl TimelineStore {
         }
         Ok(step)
     }
-
-    /// One conversion step with the store held throughout (tests and one-shot tools; the service compresses
-    /// outside the lock with `compress_derived_json`).
-    pub fn convert_derived_json_step(&self, after: &str, limit: usize) -> Result<(JsonConversionStep, Option<String>)> {
-        let candidates = self.derived_json_candidates(after, limit)?;
-        let last = candidates.last().map(|c| c.sha256.clone());
-        let mut done = Vec::new();
-        let mut failed = 0;
-        for c in &candidates {
-            match compress_derived_json(&self.root, c) {
-                Ok(d) => done.push(d),
-                Err(_) => failed += 1,
-            }
-        }
-        let mut step = self.swap_derived_json(&done)?;
-        step.skipped += failed;
-        Ok((step, last))
-    }
 }
 
 /// Reads a candidate, checks its hash, and writes the compressed file next to it (not yet referenced).
@@ -247,7 +218,7 @@ pub fn compress_derived_json(root: &Path, c: &JsonCandidate) -> Result<Compresse
     if !dest.exists() {
         write_blob_file(&dest, &packed)?;
     }
-    Ok(CompressedJson { old_sha256: c.sha256.clone(), sha256: sha, rel_path: rel, byte_count: packed.len() as i64, original_bytes: data.len() as i64 })
+    Ok(CompressedJson { old_sha256: c.sha256.clone(), sha256: sha, rel_path: rel, byte_count: packed.len() as i64 })
 }
 
 #[cfg(test)]

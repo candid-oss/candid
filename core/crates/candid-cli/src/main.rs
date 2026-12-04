@@ -99,6 +99,27 @@ fn log(line: &str) {
     let _ = writeln!(err, "{line}");
 }
 
+fn report_result(result: Result<Value, String>, json_output: bool) -> i32 {
+    match result {
+        Ok(mut summary) => {
+            if json_output {
+                summary["ok"] = serde_json::json!(true);
+                println!("{summary}");
+            } else {
+                println!("{}", json::pretty(&summary));
+            }
+            0
+        }
+        Err(error) => {
+            if json_output {
+                println!("{}", serde_json::json!({"ok": false, "error": error}));
+            }
+            log(&error);
+            1
+        }
+    }
+}
+
 fn serve(args: &[String]) {
     let mut opts = ServeOptions::new(PathBuf::new(), RunDirectory::path(&env()));
     let mut once = false;

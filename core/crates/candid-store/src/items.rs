@@ -98,27 +98,8 @@ fn clean(v: &Value, max: usize) -> Option<String> {
 }
 
 /// Dice similarity of character trigrams (bigrams for very short strings), 0–1.
-pub(crate) fn trigram_similarity(a: &str, b: &str) -> f64 {
-    let norm = |s: &str| s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<Vec<_>>();
-    let (a, b) = (norm(a), norm(b));
-    if a == b {
-        return 1.0;
-    }
-    let n = if a.len().min(b.len()) >= 3 { 3 } else { 2 };
-    if a.len() < n || b.len() < n {
-        return 0.0;
-    }
-    let grams = |v: &[char]| v.windows(n).map(|w| w.iter().collect::<String>()).collect::<Vec<_>>();
-    let (ga, mut gb) = (grams(&a), grams(&b));
-    let total = ga.len() + gb.len();
-    let mut hits = 0;
-    for g in ga {
-        if let Some(i) = gb.iter().position(|x| *x == g) {
-            gb.swap_remove(i);
-            hits += 1;
-        }
-    }
-    2.0 * hits as f64 / total as f64
+fn trigram_similarity(a: &str, b: &str) -> f64 {
+    crate::chunk::dice_similarity(a, b, 3)
 }
 
 fn alias_key(kind: &str, alias: &str) -> String {

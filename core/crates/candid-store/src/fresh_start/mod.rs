@@ -10,6 +10,7 @@
 pub mod run;
 
 use crate::clock::Clock;
+use crate::db::immutable_uri;
 use crate::schema::SCHEMA_VERSION;
 use crate::{Result, TimelineError, TimelineStore};
 use chrono::Days;
@@ -68,21 +69,9 @@ pub fn open_archive(root: &Path) -> Result<Connection> {
     if fs::metadata(&wal).is_ok_and(|m| m.len() > 0) {
         return Err(fail("归档库还有未合并的日志，请先让 Candid 正常退出一次"));
     }
-    let uri = format!("file:{}?mode=ro&immutable=1", uri_path(&db));
+    let uri = immutable_uri(&db);
     Connection::open_with_flags(uri, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI | OpenFlags::SQLITE_OPEN_NO_MUTEX)
         .map_err(sql)
-}
-
-fn uri_path(path: &Path) -> String {
-    let mut out = String::new();
-    for b in path.to_string_lossy().bytes() {
-        if b.is_ascii_alphanumeric() || b"/-_.~".contains(&b) {
-            out.push(b as char);
-        } else {
-            out.push_str(&format!("%{b:02X}"));
-        }
-    }
-    out
 }
 
 /// The events kept from `from_ms` on: anything that started, ended or was ingested in the window, plus every event
@@ -187,7 +176,7 @@ fn import_inner(archive: &Path, root: &Path, from_ms: i64, days: u32, created_by
     let db = Connection::open(root.join("timeline.sqlite")).map_err(sql)?;
     db.busy_timeout(std::time::Duration::from_secs(5)).map_err(sql)?;
     db.execute_batch("PRAGMA foreign_keys=OFF;").map_err(sql)?;
-    db.execute("ATTACH DATABASE ?1 AS old", [format!("file:{}?mode=ro&immutable=1", uri_path(&archive.join("timeline.sqlite")))])
+    db.execute("ATTACH DATABASE ?1 AS old", [immutable_uri(&archive.join("timeline.sqlite"))])
         .map_err(sql)?;
     let counts = copy_records(&db, from_ms).map_err(sql)?;
     let violations: Vec<String> = {

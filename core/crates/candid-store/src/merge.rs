@@ -246,12 +246,8 @@ impl TimelineStore {
             self.db.execute("DELETE FROM event_text WHERE event_id=?", &[text(&c.event_id)])?;
             self.insert_text(p, &c.event_id, sid, now, cache)?;
             for id in old {
-                if self.db.scalar("SELECT COUNT(*) FROM event_text WHERE chunk_id=?", &[int(id)])? == 0 {
-                    if let Some(t) = self.db.first("SELECT text FROM text_chunks WHERE chunk_id=?", &[int(id)], |r| r.text(0))? {
-                        self.db.execute("INSERT INTO text_fts(text_fts,rowid,text) VALUES('delete',?,?)", &[int(id), text(&t)])?;
-                        self.db.execute("DELETE FROM text_chunks WHERE chunk_id=?", &[int(id)])?;
-                        cache.retain(|_, v| *v != id);
-                    }
+                if self.drop_unreferenced_chunk(id)? {
+                    cache.retain(|_, v| *v != id);
                 }
             }
         }

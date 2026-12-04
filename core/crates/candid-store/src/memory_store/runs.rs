@@ -201,12 +201,6 @@ impl TimelineStore {
         })
     }
 
-    pub fn validate_memory_lease(&self, client: &str, lease: &MemoryLease) -> Result<()> {
-        let run = self.memory_load_run(client, &lease.run_id)?;
-        self.memory_validate(client, &run, lease.attempt, &run.staged)?;
-        Ok(())
-    }
-
     /// Read the authorized, frozen block input with the same revision used at publication.
     pub fn memory_run_blocks(
         &self,
@@ -241,22 +235,6 @@ impl TimelineStore {
 
     /// Build grounded goal candidates from I1a's exact members. A task key is
     /// accepted only when it is the block's unique explicit task anchor.
-    pub fn memory_thread_candidates(
-        &self,
-        client: &str,
-        lease: &MemoryLease,
-    ) -> Result<Vec<ThreadCandidate<EvidenceRef>>> {
-        let run = self.memory_load_run(client, &lease.run_id)?;
-        self.memory_validate(client, &run, lease.attempt, &run.staged)?;
-        let mut out = Vec::new();
-        for block in &run.plan.blocks {
-            if let Some(candidate) = self.memory_thread_candidate(client, block)? {
-                out.push(candidate);
-            }
-        }
-        Ok(out)
-    }
-
     pub(super) fn memory_thread_candidate(&self, client: &str, block: &BlockRevision) -> Result<Option<ThreadCandidate<EvidenceRef>>> {
         let (view, draft, _) = self.memory_block_input(&block.id, block.revision, client)?
             .ok_or_else(|| denied("memory_block_reference_changed"))?;
@@ -276,13 +254,6 @@ impl TimelineStore {
         view.thread_candidate(&goal, |_, reference| {
             Ok(draft.members.iter().any(|member| &member.reference == reference))
         })
-    }
-
-    /// Return the private staged writes only to the same authorized attempt.
-    pub fn memory_staged(&self, client: &str, lease: &MemoryLease) -> Result<Vec<Proposal>> {
-        let run = self.memory_load_run(client, &lease.run_id)?;
-        self.memory_validate(client, &run, lease.attempt, &run.staged)?;
-        Ok(run.staged)
     }
 
     pub fn stage_memory(

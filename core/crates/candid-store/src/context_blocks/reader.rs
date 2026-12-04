@@ -1,3 +1,4 @@
+use crate::workflows::{enabled_provider, model_assignment};
 use super::{
     storage::{all_events, StoredBlock, DAY_MS, QUIET_MS},
     *,
@@ -133,18 +134,8 @@ impl TimelineStore {
             return Err(denied("source_policy_changed"));
         }
         let config = self.model_config()?;
-        let a = config["roles"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .find(|a| a["role"] == "summary" && a["model"].is_object())
-            .ok_or_else(|| denied("waiting_model"))?;
-        let provider = config["providers"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .find(|p| p["provider_id"] == a["model"]["provider_id"] && p["enabled"] == true)
-            .ok_or_else(|| denied("waiting_model"))?;
+        let a = model_assignment(&config, &["summary"]).ok_or_else(|| denied("waiting_model"))?;
+        let provider = enabled_provider(&config, &a["model"]).ok_or_else(|| denied("waiting_model"))?;
         // As in model pricing: a loopback provider is on this Mac unless marked cloud. Older provider
         // configs carry no destination at all, and an on-device LM Studio must not wait for cloud approval.
         let local = provider["destination"] != "cloud"
@@ -176,19 +167,8 @@ impl TimelineStore {
 
     pub(super) fn block_context_policy_allows(&self, id: &str, rev: i64) -> Result<bool> {
         let config = self.model_config()?;
-        let Some(a) = config["roles"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .find(|a| a["role"] == "summary" && a["model"].is_object())
-        else {
-            return Ok(false);
-        };
-        let Some(provider) = config["providers"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .find(|p| p["provider_id"] == a["model"]["provider_id"] && p["enabled"] == true)
+        let Some(provider) = model_assignment(&config, &["summary"])
+            .and_then(|a| enabled_provider(&config, &a["model"]))
         else {
             return Ok(false);
         };
@@ -392,15 +372,7 @@ impl TimelineStore {
                 return Err(denied("source_or_configuration_changed"));
             }
         }
-        let current = self.job_get(job["id"].as_str().unwrap_or(""))?;
-        if current["state"] != "running"
-            || current["owner"] != job["owner"]
-            || current["attempt"] != job["attempt"]
-            || current["lease_until_ms"].as_i64().unwrap_or(0) <= self.clock.now_ms()
-        {
-            return Err(denied("stale_job_lease"));
-        }
-        Ok(())
+        self.require_active_job_lease(job)
     }
 
     pub(crate) fn context_read_complete(&self, request: &Value, output: &Value) -> Result<Value> {
