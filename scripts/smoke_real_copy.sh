@@ -32,7 +32,7 @@ while [[ $# -gt 0 ]]; do
     --keep) KEEP=1; shift ;;
     --keep-pace) KEEP_PACE=1; shift ;;
     --timeout) TIMEOUT="$2"; shift 2 ;;
-    -h|--help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) die "未知参数 $1（--help 看用法）" ;;
   esac
 done
@@ -42,6 +42,7 @@ STAMP="$(date +%Y%m%d-%H%M%S)"
 # 先解析成绝对路径再自查，自查通过前不建任何目录。
 abspath() { python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$1"; }
 OUT="$(abspath "$OUT")"; WORK_BASE="$(abspath "$WORK_BASE")"; REAL_SUPPORT="$(abspath "$REAL_SUPPORT")"
+SOURCE="$(abspath "$SOURCE")"
 WORK_TEMPLATE="$WORK_BASE/csmoke.XXXXXX"
 SOCK_TEMPLATE="$WORK_TEMPLATE/run/core.sock"
 
