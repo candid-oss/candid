@@ -30,7 +30,7 @@ UPDATE_SNAPSHOTS=1 cargo test --manifest-path core/Cargo.toml -p candid-service 
 
 `scripts/check.sh --base fd1fd9e` 的返回值为 1，原因是已有的声纹测试会拒绝作为原件的软链接，而合成 WAV 第一次以软链接放到既有样本位置。改成同一份合成音频的普通文件后，失败和未执行的 Rust 目标及文档测试全部补跑通过。已通过的套件沿用原结果，没有重跑整套。
 
-产物在 `apps/macos/dist/overhaul-E/`，构建与打包日志分别在 `/tmp/candid-e-release-build.log` 和 `/tmp/candid-e-package.log`。统一检查日志在 `/tmp/candid-e-final-check.log`，Rust 补跑日志在 `/tmp/candid-e-rust-recovery.log`。
+验收使用 `CANDID_SIGNING=adhoc apps/macos/script/build_and_run.sh --build-only` 和 `apps/macos/script/package_release.sh apps/macos/dist/Candid.app v0.1.0 <输出目录>`。交付前清理了本轮创建的合成样本、临时运行目录、验收包、前端产物、npm 依赖目录和运行日志。保留编译缓存，工作区最终占用约 9.8 GB（`du -sh`）。
 
 ## 留给集成
 
