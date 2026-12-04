@@ -117,6 +117,8 @@ struct World {
     dense: PathBuf,
     /// Requests the file server saw: path.
     fetched: &'static Mutex<Vec<String>>,
+    moss_resume: &'static Mutex<Option<usize>>,
+    pause_moss: &'static Mutex<Option<std::sync::mpsc::Receiver<()>>>,
 }
 
 fn sha(bytes: &[u8]) -> String { sha256_hex(bytes) }
@@ -147,6 +149,8 @@ fn world() -> &'static World {
             ("SYNTHETIC/broken/resolve/r3/model.safetensors".into(), b"THE REAL WEIGHTS".to_vec()),
         ];
         let fetched: &'static Mutex<Vec<String>> = Box::leak(Box::default());
+        let moss_resume: &'static Mutex<Option<usize>> = Box::leak(Box::default());
+        let pause_moss: &'static Mutex<Option<std::sync::mpsc::Receiver<()>>> = Box::leak(Box::default());
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         let served = files.clone();
@@ -158,6 +162,26 @@ fn world() -> &'static World {
                 fetched.lock().unwrap().push(path.clone());
                 match served.iter().find(|(p, _)| *p == path) {
                     Some((_, bytes)) => {
+                        if path == "SYNTHETIC/moss/resolve/r2/model.safetensors" {
+                            let start = head.lines().filter_map(|line| line.split_once(':'))
+                                .find(|(key, _)| key.eq_ignore_ascii_case("range"))
+                                .and_then(|(_, value)| value.trim().strip_prefix("bytes=")?.strip_suffix('-')?.parse::<usize>().ok());
+                            if let Some(start) = start {
+                                *moss_resume.lock().unwrap() = Some(start);
+                                let end = bytes.len() - 1;
+                                let _ = write!(stream, "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {start}-{end}/{}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", bytes.len(), bytes.len() - start);
+                                let _ = stream.write_all(&bytes[start..]);
+                                continue;
+                            }
+                            let pause = pause_moss.lock().unwrap().take();
+                            if let Some(pause) = pause {
+                                let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", bytes.len());
+                                let _ = stream.write_all(&bytes[..4096]);
+                                let _ = pause.recv_timeout(Duration::from_secs(10));
+                                let _ = stream.write_all(&bytes[4096..]);
+                                continue;
+                            }
+                        }
                         let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", bytes.len());
                         let _ = stream.write_all(bytes);
                     }
@@ -184,7 +208,7 @@ fn world() -> &'static World {
             std::env::set_var("CANDID_SPEECH_CATALOG", dir.join("catalog.json"));
             std::env::set_var("CANDID_SPEECH_DIR", dir.join("speech"));
         }
-        World { dir, log, dense, fetched }
+        World { dir, log, dense, fetched, moss_resume, pause_moss }
     })
 }
 
@@ -408,6 +432,50 @@ fn models_download_only_when_asked_and_every_file_is_checked() {
 }
 
 #[test]
+fn cancelling_a_download_preserves_its_bytes_and_restart_resumes_from_that_range() {
+    let _turn = turn();
+    let w = world();
+    let (dir, store) = library("speech-cancel");
+    drop(store);
+    let core = Running::start(&dir.join("root"), &dir.join("run"));
+    ensure_downloaded(&core, "sensevoice");
+    core.get("/local/speech", json!({"action":"delete","model":"moss"}));
+    let (release, paused) = std::sync::mpsc::channel();
+    *w.pause_moss.lock().unwrap() = Some(paused);
+    *w.moss_resume.lock().unwrap() = None;
+    core.get("/local/speech", json!({"action":"download","model":"moss"}));
+    let partial = w.dir.join("speech/downloads/moss-model.safetensors.partial");
+    let deadline = Instant::now() + Duration::from_secs(8);
+    while std::fs::metadata(&partial).map(|m| m.len()).unwrap_or(0) != 4096 {
+        assert!(Instant::now() < deadline, "fixture never paused with a partial download");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let deleted = core.raw("/local/speech", br#"{"action":"delete","model":"moss"}"#);
+    assert_eq!(deleted.0, 409, "{deleted:?}");
+    core.get("/local/speech", json!({"action":"cancel","model":"moss"}));
+    release.send(()).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(8);
+    loop {
+        let status = core.get("/local/speech", json!({"action":"status"}));
+        if status["models"][2]["state"] == "not_downloaded" { break; }
+        assert!(Instant::now() < deadline, "cancel did not settle: {status}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(std::fs::read(&partial).unwrap(), vec![7; 4096]);
+    drop(core);
+
+    let core = Running::start(&dir.join("root"), &dir.join("run"));
+    ensure_downloaded(&core, "moss");
+    assert_eq!(*w.moss_resume.lock().unwrap(), Some(4096));
+    assert!(!partial.exists());
+    let installed = w.dir.join("speech/models/moss/r2/model.safetensors");
+    assert_eq!(std::fs::read(installed).unwrap(), vec![7; 300_000]);
+    let before = w.fetched.lock().unwrap().len();
+    ensure_downloaded(&core, "moss");
+    assert_eq!(w.fetched.lock().unwrap().len(), before, "already verified model needs no new download");
+}
+
+#[test]
 fn a_recording_waits_for_a_speech_model_instead_of_failing_and_runs_once_it_is_downloaded() {
     let _turn = turn();
     let (dir, store) = library("speech-waiting");
@@ -553,25 +621,43 @@ fn a_restarted_job_resumes_after_its_saved_windows() {
     store.media_command(&json!({"action":"import","id":id,"filename":"SYNTHETIC.wav","source":"import","kind":"audio","path":audio})).unwrap();
     let job = store.enqueue_recording(&id, "conversation").unwrap();
     let r = store.workflow_prepare(&job).unwrap();
-    // An earlier attempt finished the first window before the app quit.
+    // An earlier attempt finished the first window before the core was interrupted.
     let producer = json!({"model_id":"SYNTHETIC/moss","model_revision":"r2","processor_version":"candid-speech/1"});
     let first = json!({"start":0.0,"end":600.0,"result":{"segments":[{"start":1.0,"end":9.0,"text":"SYNTHETIC 早先","speaker":"S01"}]}});
     let checkpoint = json!({"speaker_windows":{"identity":{"format":"speech-windows/1","mode":"conversation","revision":r["input"]["revision"],"config_revision":r["config_revision"],"producer":producer,"total":780.0},
         "size":600.0,"windows":[first]}});
-    store.raw_db().execute("INSERT INTO job_checkpoints(job_id,owner,checkpoint) VALUES(?,NULL,?) ON CONFLICT(job_id) DO UPDATE SET checkpoint=excluded.checkpoint",
-        &[candid_store::testing::rusqlite::types::Value::Text(job["id"].as_str().unwrap().into()), candid_store::testing::rusqlite::types::Value::Text(checkpoint.to_string())]).unwrap();
+    let claimed = store.job_command(&json!({"action":"claim","id":job["id"],"kind":RECORDING_JOB,"owner":"before-crash"})).unwrap();
+    store.job_command(&json!({"action":"checkpoint","id":job["id"],"owner":claimed["owner"],"attempt":claimed["attempt"],"checkpoint":checkpoint})).unwrap();
+    store.raw_db().execute("UPDATE jobs SET lease_until_ms=0 WHERE job_id=?",
+        &[candid_store::testing::rusqlite::types::Value::Text(job["id"].as_str().unwrap().into())]).unwrap();
+    let stored = PathBuf::from(r["input"]["files"][0]["path"].as_str().unwrap());
+    let digest = candid_store::sha256_hex_file(&stored).unwrap();
     drop(store);
     let before = requests().len();
     let core = Running::start(&dir.join("root"), &dir.join("run"));
     ensure_downloaded(&core, "moss");
-    core.get("/local/jobs", json!({"action":"run_now","id":job["id"]}));
-    core.wait_done(&job["id"]);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let interrupted = core.get("/local/jobs", json!({"action":"get","id":job["id"]}));
+        if interrupted["error_code"] == "interrupted_unknown_charge" {
+            assert_eq!(interrupted["state"], "cancelled");
+            assert_eq!(interrupted["checkpoint"]["speaker_windows"], checkpoint["speaker_windows"]);
+            break;
+        }
+        assert!(Instant::now() < deadline, "expired attempt did not settle: {interrupted}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(candid_store::sha256_hex_file(&stored).unwrap(), digest);
+    core.get("/local/media", json!({"action":"recognize","id":id,"mode":"conversation"}));
+    let done = core.wait_done(&job["id"]);
+    assert_eq!(done["attempt"], 2);
     let calls = &requests()[before..];
     // Only the rest of the recording is sent again: one window from 9 to 13 minutes.
     assert_eq!(calls.len(), 1, "{calls:?}");
     assert!((calls[0]["seconds"].as_f64().unwrap() - 240.0).abs() < 0.01);
     let item = core.get("/local/media", json!({"action":"item","id":id}));
     assert_eq!(item["segments"][0]["text"], "SYNTHETIC 早先");
+    assert_eq!(candid_store::sha256_hex_file(&stored).unwrap(), digest);
 }
 
 #[test]

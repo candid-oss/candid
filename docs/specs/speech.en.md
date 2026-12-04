@@ -47,10 +47,10 @@ Apple-silicon Macs only; elsewhere the download button is disabled and only exte
 
 - **The download source is a choice**: Hugging Face or ModelScope, changed in the "Download source" row of settings; a choice the user made is never overwritten, and on a Chinese-language system the first visit picks ModelScope. Measured on one machine: ModelScope about 16 MB/s, hf-mirror about 1.7 MB/s, direct Hugging Face often unreachable; the 2.47 GB model downloaded in 275 seconds from ModelScope. Both sources serve identical files (every catalogue SHA-256 was checked), so a file is verified against the same catalogue whichever source it came from, and what was already downloaded can continue after switching. The catalogue gives each model's repository name on the mirror (MOSS is `openmoss/MOSS-Transcribe-Diarize` on ModelScope). Download requests carry a generic client name (`candid-core/<version>`); ModelScope's download CDN refuses requests without one.
 - **Network requests happen only when the user clicks Download.** Downloads are registered as job kind `speech.download` (light), run on a background thread and account CPU.
-- Resumable (HTTP Range); each file is checked for size, then SHA-256; a mismatch deletes the file and reports "the downloaded file failed verification and was deleted; please try again".
+- Downloads resume with HTTP Range. The core checks the returned start offset and total size before appending. It also checks the file size and SHA-256. A mismatch discards that file and asks the user to retry.
 - Once every file passes, a `.verified` marker is written; afterwards only the marker and file sizes are checked, hashes are not recomputed.
-- Progress reaches the app as the change-feed `speech` event, at most once a second. Downloads can be cancelled; after a failure, Download starts again.
-- Deleting a model first stops its server; deleting the last model deletes the runtime too.
+- Progress reaches the app as the change-feed `speech` event. Cancellation and connection interruptions preserve partial files for the next download. Verified models are ready to use.
+- Wait for downloading, loading or transcription to finish before deleting a model. Deletion stops its idle server and removes its partial downloads. The runtime can be removed once there are no models and no active downloads.
 - Files live in a speech directory outside the library: `CANDID_SPEECH_DIR`, else `<library parent>/speech`. They can be downloaded again, and backups and library moves leave them out (see [Data locations and migration](../data-migration.md)).
 
 <a id="supervision"></a>

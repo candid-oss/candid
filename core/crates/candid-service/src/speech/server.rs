@@ -58,9 +58,9 @@ impl Supervisor {
     fn lock(&self) -> std::sync::MutexGuard<'_, State> { self.state.lock().unwrap_or_else(|p| p.into_inner()) }
 
     pub fn lease<'a>(&'a self, e: &'static Engine, c: &Catalog, m: &Model, background: bool) -> Result<Lease<'a>, String> {
-        if !e.runtime_ready(c) || !e.model_ready(m) { return Err("waiting_speech_model".into()); }
         let mut st = self.lock();
         loop {
+            if !e.runtime_ready(c) || !e.model_ready(m) { return Err("waiting_speech_model".into()); }
             st.running.retain_mut(|r| matches!(r.child.try_wait(), Ok(None)));
             if let Some(r) = st.running.iter_mut().find(|r| r.model == m.id) {
                 r.busy += 1;
@@ -118,15 +118,18 @@ impl Supervisor {
         });
     }
 
-    pub fn stop_model(&self, id: &str) {
+    /// Keeps new leases from being issued while an idle server and its files are removed.
+    pub fn delete_model(&self, id: &str, delete: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
         let mut st = self.lock();
-        while st.running.iter().any(|r| r.model == id && r.busy > 0) {
-            st = self.changed.wait(st).unwrap_or_else(|p| p.into_inner());
+        if st.starting || st.running.iter().any(|r| r.model == id && r.busy > 0) {
+            return Err("正在加载或使用语音模型，请等当前转写结束后再删除。".into());
         }
         let old: Vec<Running> = st.running.extract_if(.., |r| r.model == id).collect();
-        drop(st);
         old.into_iter().for_each(stop);
+        let result = delete();
+        drop(st);
         self.changed.notify_all();
+        result
     }
 
     pub fn stop_all(&self) {

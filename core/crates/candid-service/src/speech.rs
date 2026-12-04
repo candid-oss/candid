@@ -190,8 +190,8 @@ pub fn supported() -> bool { cfg!(all(target_os = "macos", target_arch = "aarch6
 /// Brings the store's list of downloaded models in line with the disk (start, after a download or delete).
 pub fn sync_installed(store: &SharedStore) {
     let Ok(e) = engine() else { return };
-    let installed = e.installed(&catalog());
     let s = lock(store);
+    let installed = e.installed(&catalog());
     if s.speech_installed().ok().as_ref() != Some(&installed) { let _ = s.set_speech_installed(&installed); }
 }
 
@@ -204,20 +204,18 @@ pub fn command(store: &SharedStore, v: &Value) -> Result<Value, String> {
         "download" => {
             if !supported() { return Err("这台 Mac 不能运行内置语音模型（需要 Apple 芯片）".into()); }
             let m = c.model(v["model"].as_str().unwrap_or("")).ok_or("没有这个语音模型")?.clone();
-            fetch::start(e, store.clone(), c.clone(), m);
+            fetch::start(e, store.clone(), c.clone(), m)?;
         }
-        "cancel" => e.downloads.cancel(v["model"].as_str().unwrap_or("")),
+        "cancel" => {
+            e.downloads.cancel(v["model"].as_str().unwrap_or(""));
+            e.announce("progress");
+        }
         "delete" => {
             let m = c.model(v["model"].as_str().unwrap_or("")).ok_or("没有这个语音模型")?;
-            e.downloads.cancel(&m.id);
-            e.servers.stop_model(&m.id);
-            let _ = std::fs::remove_dir_all(e.dir.join("models").join(&m.id));
+            let result = e.downloads.delete(e, &c, m);
             sync_installed(store);
-            // With no model left, the runtime goes too.
-            if e.installed(&c).is_empty() && c.models.iter().all(|m| !e.model_dir(m).exists()) {
-                let _ = std::fs::remove_dir_all(e.dir.join("runtime"));
-            }
             e.announce("progress");
+            result?;
         }
         "source" => {
             let id = v["source"].as_str().unwrap_or("");
