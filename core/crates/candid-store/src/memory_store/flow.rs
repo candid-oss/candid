@@ -8,6 +8,7 @@ use super::{
     MemoryRecord,
 };
 use crate::{
+    clock::Zone,
     context_blocks::EvidenceRef,
     db::{text, RowExt},
     memory_rules::{
@@ -58,13 +59,13 @@ impl Aliases {
     }
 }
 
-fn clock_text(ms: i64) -> String {
-    use chrono::TimeZone;
-    chrono::Local.timestamp_millis_opt(ms).single().map_or_else(String::new, |t| t.format("%m-%d %H:%M").to_string())
+fn clock_text(zone: &Zone, ms: i64) -> String {
+    zone.local(ms).format("%m-%d %H:%M").to_string()
 }
 
-fn render_block(reading: &BlockReading<EvidenceRef>, aliases: &mut Aliases) -> String {
-    let mut out = format!("# 块 {} · {}–{}\n", reading.block.id.chars().take(8).collect::<String>(), clock_text(reading.start), clock_text(reading.end));
+fn render_block(reading: &BlockReading<EvidenceRef>, aliases: &mut Aliases, zone: &Zone) -> String {
+    let id: String = reading.block.id.chars().take(8).collect();
+    let mut out = format!("# 块 {id} · {}–{}\n", clock_text(zone, reading.start), clock_text(zone, reading.end));
     fn line(label: &str, a: &Assertion<EvidenceRef>, out: &mut String, aliases: &mut Aliases) {
         out.push_str(&format!("{label}{}{}\n", a.statement, aliases.tag(&a.refs)));
     }
@@ -187,7 +188,7 @@ impl TimelineStore {
                 w.channel,
                 w.theirs,
                 w.mine,
-                clock_text(w.last),
+                clock_text(&self.clock.zone, w.last),
                 aliases.tag(&w.sample)
             ));
         }
@@ -353,7 +354,7 @@ impl TimelineStore {
         content.push_str(&self.people_section(&message_refs, &mut aliases)?);
         content.push_str("\n【活动块读数，按时间】\n");
         for reading in &readings {
-            content.push_str(&render_block(reading, &mut aliases));
+            content.push_str(&render_block(reading, &mut aliases, &self.clock.zone));
             content.push('\n');
         }
         let writable: Vec<&str> = CODES
