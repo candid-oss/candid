@@ -7,6 +7,7 @@ struct ContextAboutView: View {
     let evidence: ContextEvidenceAccess
     let modelConfigured: Bool?
     var revision = 0
+    var showsLiveProgress = false
     var requestedEntry: String?
     var openModel: (() -> Void)?
     var openSources: (() -> Void)?
@@ -23,7 +24,7 @@ struct ContextAboutView: View {
     private let firstRun = FreshStartModel.shared
 
     /// The first processing run's state, once the core answered (never in the preview or demo).
-    private var run: FreshStartStatus? { openProfile == nil ? firstRun.status : nil }
+    private var run: FreshStartStatus? { showsLiveProgress ? firstRun.status : nil }
     private var running: Bool { run.map { $0.state == .running || $0.state == .paused } ?? false }
 
     var body: some View {
@@ -42,7 +43,7 @@ struct ContextAboutView: View {
                         FirstRunStart(status: run, openModel: openModel)
                     } else if modelConfigured == false, let openModel {
                         ContextFeedback(text: L("尚未配置模型"), actionTitle: L("设置模型"), action: openModel)
-                    } else if openProfile == nil {
+                    } else if showsLiveProgress {
                         OrganizationStatusRow { retry += 1; progressRetry += 1 }
                     }
                     if !running {
@@ -68,7 +69,7 @@ struct ContextAboutView: View {
         .environment(\.locale, Locale(identifier: Localization.language.rawValue))
         .task(id: retry) { await reload(preservingCurrent: entries.value != nil) }
         .task(id: progressRetry) { await loadProgress() }
-        .task(id: TimelineService.shared.channel?.socketPath) { await firstRun.refresh() }
+        .task(id: TimelineService.shared.channel?.socketPath) { await refreshFirstRun() }
         .onChange(of: revision) {
             // Change events arrive about once a second while recording; a refresh must not cancel the load.
             let query = requestedEntry.map { [$0] }
@@ -77,7 +78,7 @@ struct ContextAboutView: View {
             Task {
                 async let list: Void = entries.refresh { try await channel.read(.aboutMe(entries: query, cursor: cursor)) }
                 async let state: Void = progress.refresh { try await channel.read(.coldStart) }
-                async let first: Void = firstRun.refresh()
+                async let first: Void = refreshFirstRun()
                 _ = await (list, state, first)
             }
         }
@@ -136,6 +137,10 @@ struct ContextAboutView: View {
                 .id(entry.id)
             }
         }
+    }
+
+    private func refreshFirstRun() async {
+        if showsLiveProgress { await firstRun.refresh() }
     }
 
     private func loadProgress() async {

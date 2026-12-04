@@ -207,7 +207,7 @@ struct HomeRootView: View {
         case "ball open" where (contextPreview.canDrive || ContextPreview.canDriveLive) && enablesFloatingBall: FloatingControl.shared.openPanel()
         case "ball close" where contextPreview.canDrive || ContextPreview.canDriveLive: FloatingControl.shared.closePanel()
         case "context review back" where contextPreview.canDrive || ContextPreview.canDriveLive: returnFromContextEvidence()
-        case "context profile" where contextPreview.canDrive: page = .aboutMe; showingContextProfile = true
+        case "context profile" where contextPreview.canDrive || ContextPreview.canDriveLive: openContextProfile()
         case "context about entry" where contextPreview.canDrive:
             page = .aboutMe; showingContextProfile = false; contextEntry = ContextSamples.entryID
         case "context status" where contextPreview.canDrive: snapshotContextStatus()
@@ -330,16 +330,17 @@ struct HomeRootView: View {
     @ViewBuilder private var aboutMe: some View {
         if let source = contextSource {
             Group {
-                if showingContextProfile, source.previewIdentity != nil {
-                    ContextCollaborationView(channel: source.channel, allowsInstallation: false) { showingContextProfile = false }
+                if showingContextProfile {
+                    ContextCollaborationView(channel: source.channel, allowsInstallation: source.previewIdentity == nil,
+                                             revision: source.revision) { showingContextProfile = false }
                 } else {
                     ContextAboutView(channel: source.channel, evidence: source.evidence,
                                      modelConfigured: source.modelConfigured, revision: source.revision,
-                                     requestedEntry: contextEntry, openModel: { openContextSettings("ai") },
+                                     showsLiveProgress: source.previewIdentity == nil, requestedEntry: contextEntry, openModel: { openContextSettings("ai") },
                                      openSources: { openContextSettings("capture") }, openReview: { record, id in
                                          contextEntry = id
                                          openContextEvidence(record)
-                                     }, openProfile: source.previewIdentity == nil ? nil : { showingContextProfile = true })
+                                     }, openProfile: openContextProfile)
                 }
             }
             .padding(.top, 62)
@@ -350,6 +351,11 @@ struct HomeRootView: View {
         } else {
             AboutMePlaceholder(loading: true)
         }
+    }
+
+    private func openContextProfile() {
+        page = .aboutMe
+        showingContextProfile = true
     }
 
     private var reviewEvidence: ContextReviewEvidenceView? {
