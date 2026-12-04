@@ -702,6 +702,35 @@ fn source_redaction_masks_all_previous_secret_families() {
 }
 
 #[test]
+fn short_bearer_credentials_are_removed_before_ingest_and_live_read() {
+    let w = World::new();
+    let prompt = "SYNTHETIC request: Authorization: bEaReR\tfixture87; keep this note";
+    let expected = "SYNTHETIC request: Authorization: bEaReR\t[REDACTED]; keep this note";
+    w.write("codex", &[header("codex"), cm(1, "u1", "user", prompt)]);
+    w.save(&w.consent("codex"));
+    w.sync();
+
+    for (input, expected) in [
+        ("Bearer x", "Bearer [REDACTED]"),
+        ("Bearer Ab12+/=", "Bearer [REDACTED]"),
+        ("Bearer [REDACTED]", "Bearer [REDACTED]"),
+        ("Bearer", "Bearer"),
+    ] {
+        assert_eq!(agents::redact(input), expected);
+    }
+    assert_eq!(w.strings("SELECT text FROM text_chunks"), [expected]);
+    let search = |q: &str| {
+        w.store.search(&SearchRequest { q: Some(q.into()), ..Default::default() }, &w.client)
+            .unwrap()
+            .hits
+    };
+    assert_eq!(search("request").len(), 1);
+    assert!(search("fixture87").is_empty());
+    let live = w.call("codex", "read", Some("agent:codex:synthetic-session")).unwrap();
+    assert_eq!(live["messages"][0]["text"], expected);
+}
+
+#[test]
 fn codex_admission_requires_native_user_signal_not_just_a_user_role() {
     let w = World::new();
     let mut unproven = cm(
