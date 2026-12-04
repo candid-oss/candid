@@ -13,7 +13,7 @@ This document defines the interface design logic and usage rules of the Candid M
 - **Values**: font sizes, spacing, corner radii, background shades, colors and motion parameters are defined only in code under `apps/macos/Sources/Candid/DesignSystem/` (the split of files is in section 14). This document gives only names and uses, not values.
 - **Specimen**: start with `--design-specimen` and the top bar gets a palette button that opens a specimen page rendered by the real components. The top right switches between the three styles.
 - The visual treatment of new features reuses the existing components, styles and themes and does not add a separate visual design. The two-row timeline, the connections page and common actions are built to the interface.
-- Schedules and reminders are managed by the agent. "Today" (「今天」) only shows records, offers "Ask AI" (「问 AI」) and proposal approval, and has no manual create, edit or date forms.
+- Today shows a timeline and a glance strip when there is content. The conversation shortcut opens the floating panel. See the [selected design](../design/today.md#today) for the future home layout with calendar events and to-dos.
 - Layout of model settings: sub-pages under the same title row, four statistics, source cards with a call chart, aligned model-role rows, and a selection panel that is searchable and filterable by capability. Model selection follows "expand in place" from section 2. (Unverified.)
 
 <a id="design-logic"></a>
@@ -182,9 +182,9 @@ Ordinary controls use neutral colors that adapt to light and dark mode. Sources,
 
 <a id="timeline-lanes"></a>
 
-## 12. Today: horizontal timeline (multi-lane)
+## 12. Current Today page: horizontal timeline
 
-The main window opens on Today. Its navigation is Today, Library, About Me, and Settings. Today is the day as a horizontal timeline ([mockup](../design/mockups/timeline-home.html)); any day is viewed there, and search results land on it. Library holds recordings, files and imported images (formerly Review; the old review timeline became Today); an item can jump to its time on the timeline. About Me reads published insights and their currently authorized sources from the core. With no insights, it shows an empty state or processing progress.
+The main window opens on Today. Its navigation is Today, Library, About Me, and Settings. Today currently presents the day as a horizontal timeline ([horizontal timeline mockup](../design/mockups/timeline-home.html)); any day is viewed there, and search results land on it. Library holds recordings, files and imported images (formerly Review; the old review timeline became Today); an item can jump to its time on the timeline. About Me reads published insights and their currently authorized sources from the core. With no insights, it shows an empty state or processing progress.
 
 The timeline is several lanes on one time axis. Information order from top to bottom: the day row (date, previous/next day, calendar, one line of facts, Episodes/Rhythm, Library); the glance strip (organizing not running with the action that fixes it, what waits on you, the next meeting; only when present, at most 3); the detail of the segment under the playhead; the lanes. Detail and lanes share one playhead. Size and text rules are in [release-recovery section 3.7](../design/timeline.md#timeline-sizes).
 
@@ -309,6 +309,8 @@ Without an automatic check: sections 5, 8, 9, 10, 12 and 13.
 
 | Item | Status | Note |
 |---|---|---|
+| Vertical Today home | Not implemented | Design B was selected. The home shows calendar events, to-dos, and past AI questions. Opening a segment shows the horizontal timeline in detail. Where to place the question input in the main window remains open. [Design](../design/today.md#today) · [Feedback](../feedback.md#d6) |
+| Organized results on each screenshot | Not implemented | Detail currently shows differences in recognized text. Messages and excerpts linked to the screenshot are still missing. [Feedback](../feedback.md#d5) |
 | Reduce motion | Partly implemented | See section 9 |
 | Move `SwitchRow`, `PromptEditor`, `PresetTile`, `DateJumperView` into `DesignSystem/` | Not implemented | See section 14 |
 | Extraction and stability of app colors | Unverified | Section 5; not found inside `DesignSystem/` |
