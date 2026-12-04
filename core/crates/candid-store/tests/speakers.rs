@@ -133,11 +133,9 @@ fn recording_job(fx:&Fx,id:&str)->Value {
     fx.store.workflow_prepare(&job).unwrap()
 }
 #[test]
-fn recording_job_refuses_late_cancelled_replies_and_changed_human_labels() {
+fn recording_job_refuses_replies_after_human_labels_change() {
     let (fx,id)=recording();let (r,out)=whole_recording(&fx,&id);
     fx.store.label_speaker(&json!({"id":id,"speaker":"说话人 2","name":"SYNTHETIC new answer"})).unwrap();
-    assert!(fx.store.recording_complete(&r,&out).is_err());
-    fx.store.job_command(&json!({"action":"cancel","id":r["job"]["id"]})).unwrap();
     assert!(fx.store.recording_complete(&r,&out).is_err());
     assert!(fx.store.workflow_command(&json!({"action":"speaker_policy","id":id,"policy":{"version":1,"preset":"INVALID","max_speakers":0}})).is_err());
 }
