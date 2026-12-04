@@ -196,17 +196,7 @@ impl TimelineStore {
                 let Some((id, old)) = self.db.first("SELECT event_id,payload_json FROM events WHERE source_id=? AND source_key=? AND kind='mail.message'", &[text(source_id), text(key)], |r| (r.text(0), r.text(1)))? else {
                     continue;
                 };
-                let mut previous: Value = serde_json::from_str(&old).unwrap_or_default();
-                let previous_rev = previous.get("revision").and_then(|v| v.as_i64()).unwrap_or(0);
-                previous.as_object_mut().map(|o| o.remove("revision"));
-                if json::canonical(&previous) != json::canonical(payload) {
-                    let last = self.db.scalar("SELECT COALESCE(MAX(revision),0) FROM agent_event_revisions WHERE event_id=?", &[text(&id)])?;
-                    let rev = last.max(previous_rev) + 1;
-                    self.db.execute("INSERT INTO agent_event_revisions VALUES(?,?,?,?)", &[text(&id), int(rev), text(old), int(now)])?;
-                    let mut next = payload.clone();
-                    next["revision"] = serde_json::json!(rev);
-                    self.db.execute("UPDATE events SET payload_json=? WHERE event_id=?", &[text(json::canonical(&next)), text(&id)])?;
-                }
+                self.revise_event_payload(&id, &old, payload, now)?;
                 if let Some(fields) = texts {
                     let old_chunks = self.db.query("SELECT DISTINCT chunk_id FROM event_text WHERE event_id=?", &[text(&id)], |r| r.int(0))?;
                     self.db.execute("DELETE FROM event_text WHERE event_id=?", &[text(&id)])?;
@@ -215,11 +205,7 @@ impl TimelineStore {
                     let prepared = self.prepare(&event, &policy)?;
                     self.insert_text(&prepared, &id, source_id, now, &mut HashMap::new())?;
                     for chunk in old_chunks {
-                        if self.db.scalar("SELECT COUNT(*) FROM event_text WHERE chunk_id=?", &[int(chunk)])? == 0 {
-                            let t = self.db.first("SELECT text FROM text_chunks WHERE chunk_id=?", &[int(chunk)], |r| r.text(0))?.unwrap_or_default();
-                            self.db.execute("INSERT INTO text_fts(text_fts,rowid,text) VALUES('delete',?,?)", &[int(chunk), text(t)])?;
-                            self.db.execute("DELETE FROM text_chunks WHERE chunk_id=?", &[int(chunk)])?;
-                        }
+                        self.drop_unreferenced_chunk(chunk)?;
                     }
                 }
                 self.record_change("event", &id, "update")?;

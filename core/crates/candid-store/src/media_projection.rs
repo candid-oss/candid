@@ -130,24 +130,7 @@ impl TimelineStore {
                 &mut Default::default(),
             )?;
             for chunk in old_chunks {
-                if self.db.scalar(
-                    "SELECT COUNT(*) FROM event_text WHERE chunk_id=?",
-                    &[int(chunk)],
-                )? == 0
-                {
-                    if let Some(body) = self.db.first(
-                        "SELECT text FROM text_chunks WHERE chunk_id=?",
-                        &[int(chunk)],
-                        |r| r.text(0),
-                    )? {
-                        self.db.execute(
-                            "INSERT INTO text_fts(text_fts,rowid,text) VALUES('delete',?,?)",
-                            &[int(chunk), text(body)],
-                        )?;
-                        self.db
-                            .execute("DELETE FROM text_chunks WHERE chunk_id=?", &[int(chunk)])?;
-                    }
-                }
+                self.drop_unreferenced_chunk(chunk)?;
             }
             self.record_change("event", id, "update")
         })

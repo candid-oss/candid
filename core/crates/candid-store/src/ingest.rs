@@ -124,6 +124,25 @@ fn fingerprint_text(scalars: [String; 16], texts: &[String], blobs: &[String]) -
 }
 
 impl TimelineStore {
+    /// Preserve the preceding payload and advance the revision only when the contents changed.
+    pub(crate) fn revise_event_payload(&self, id: &str, old: &str, payload: &serde_json::Value, now: i64) -> Result<bool> {
+        let mut previous: serde_json::Value = serde_json::from_str(old).unwrap_or_default();
+        let previous_rev = previous.get("revision").and_then(|v| v.as_i64()).unwrap_or(0);
+        if let Some(fields) = previous.as_object_mut() {
+            fields.remove("revision");
+        }
+        if json::canonical(&previous) == json::canonical(payload) {
+            return Ok(false);
+        }
+        let last = self.db.scalar("SELECT COALESCE(MAX(revision),0) FROM agent_event_revisions WHERE event_id=?", &[text(id)])?;
+        let rev = last.max(previous_rev) + 1;
+        self.db.execute("INSERT INTO agent_event_revisions VALUES(?,?,?,?)", &[text(id), int(rev), text(old), int(now)])?;
+        let mut next = payload.clone();
+        next["revision"] = serde_json::json!(rev);
+        self.db.execute("UPDATE events SET payload_json=? WHERE event_id=?", &[text(json::canonical(&next)), text(id)])?;
+        Ok(true)
+    }
+
     /// One transaction: threads, events, chunks, blob references, change rows, then the cursor (§6.1).
     /// Any failure rolls the whole batch back; re-sending is safe because `(source_id, source_key)` is idempotent.
     pub fn ingest(&self, batch: &IngestBatch) -> Result<IngestResult> {
@@ -801,26 +820,17 @@ impl TimelineStore {
             else {
                 continue;
             };
-            let mut payload = r.payload.clone();
+            let payload = &r.payload;
             let kind_def = schema::kind(&kind).ok_or_else(|| TimelineError::InvalidInput(format!("未知事件种类 {kind}")))?;
             for key in kind_def.required {
                 if payload.get(*key).map(|v| v.is_null()).unwrap_or(true) {
                     return Err(TimelineError::InvalidInput(format!("{kind} payload 缺少 {key}")));
                 }
             }
-            let mut previous: serde_json::Value = serde_json::from_str(&old).unwrap_or_default();
-            let previous_rev = previous.get("revision").and_then(|v| v.as_i64()).unwrap_or(0);
-            previous.as_object_mut().map(|o| o.remove("revision"));
-            if json::canonical(&previous) == json::canonical(&payload) {
-                continue;
+            if self.revise_event_payload(&id, &old, payload, now)? {
+                self.record_change("event", &id, "update")?;
+                result.revised += 1;
             }
-            let last = self.db.scalar("SELECT COALESCE(MAX(revision),0) FROM agent_event_revisions WHERE event_id=?", &[text(&id)])?;
-            let rev = last.max(previous_rev) + 1;
-            self.db.execute("INSERT INTO agent_event_revisions VALUES(?,?,?,?)", &[text(&id), int(rev), text(old), int(now)])?;
-            payload["revision"] = serde_json::json!(rev);
-            self.db.execute("UPDATE events SET payload_json=? WHERE event_id=?", &[text(json::canonical(&payload)), text(&id)])?;
-            self.record_change("event", &id, "update")?;
-            result.revised += 1;
         }
         if !batch.removed_source_keys.is_empty() {
             let mut ids = Vec::new();
@@ -877,7 +887,9 @@ impl TimelineStore {
                     self.db.execute("DELETE FROM event_text WHERE event_id=?",&[text(&id)])?;
                     self.insert_text(&p,&id,&batch.source_id,self.clock.now_ms(),&mut HashMap::new())?;
                     self.db.execute("UPDATE events SET end_ms=?,payload_json=? WHERE event_id=?",&[opt_int(event.end_ms),text(json::canonical(&event.payload)),text(&id)])?;
-                    for chunk in old_chunks {if self.db.scalar("SELECT COUNT(*) FROM event_text WHERE chunk_id=?",&[int(chunk)])?==0 {let t=self.db.first("SELECT text FROM text_chunks WHERE chunk_id=?",&[int(chunk)],|r|r.text(0))?.unwrap_or_default();self.db.execute("INSERT INTO text_fts(text_fts,rowid,text) VALUES('delete',?,?)",&[int(chunk),text(t)])?;self.db.execute("DELETE FROM text_chunks WHERE chunk_id=?",&[int(chunk)])?;}}
+                    for chunk in old_chunks {
+                        self.drop_unreferenced_chunk(chunk)?;
+                    }
                     // Inputs changed: retained derived revisions leave default results until rebuilt.
                     self.db.execute("UPDATE episodes SET status='superseded' WHERE (episode_id,rev) IN (SELECT episode_id,rev FROM episode_evidence WHERE event_id=?)",&[text(&id)])?;
                     self.db.execute("UPDATE memories SET status='superseded' WHERE memory_id IN (SELECT memory_id FROM memory_sources WHERE ref_type='event' AND ref_id=?)",&[text(&id)])?;
