@@ -13,7 +13,7 @@
 //! The model never sees the provider key: the core adds it. The agent tools (`annotate`, …) are also served to other
 //! clients on this channel, where their empty `writes` scope refuses every write.
 
-use crate::http::{HttpRequest, HttpResponse};
+use crate::http::{ok_json as ok, HttpRequest, HttpResponse};
 use crate::local::Core;
 use crate::router::{bearer, lock, run_tool, store_error};
 use candid_store::{ClientScope, ScopeTime, AGENT_TOOL_NAMES};
@@ -69,10 +69,6 @@ pub(crate) fn start_lock() -> std::sync::MutexGuard<'static, ()> {
 
 pub(crate) fn occupied() -> bool {
     current().as_ref().is_some_and(|r| r.active && r.stopped.is_none())
-}
-
-fn ok(v: &Value) -> HttpResponse {
-    HttpResponse { status: 200, body: serde_json::to_vec(v).unwrap_or_default() }
 }
 
 fn strings(v: &Value) -> Option<Vec<String>> {

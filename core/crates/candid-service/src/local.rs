@@ -26,7 +26,7 @@
 //! | `/local/pi/*`, agent tools | the attached Pi agent: run start/stop, model gateway, in-store writes ([`crate::pi`]) |
 
 use crate::catalog;
-use crate::http::{read_request, write_response, Conn, HttpRequest, HttpResponse};
+use crate::http::{ok_json, read_request, write_response, Conn, HttpRequest, HttpResponse};
 use crate::router::{bearer, lock, run_tool, store_error, SharedStore};
 use candid_store::{IngestBatch, SourcePolicy, TimelineStore, APP_TOOL_NAMES};
 use serde::{Deserialize, Serialize};
@@ -171,9 +171,7 @@ impl Core {
     /// `POST /local/power`: the platform layer's report, the pace, the status and the gate for its own work. A
     /// changed decision is published as `power` on the change feed and wakes the worker.
     fn power(&self, request: &HttpRequest) -> HttpResponse {
-        if request.method != "POST" { return HttpResponse::error(405, "method", "请用 POST。"); }
-        if !bearer(request).is_empty() { return HttpResponse::error(403, "internal_only", "此操作只供 App 使用。"); }
-        let v: Value = match decode(request, "电源") { Ok(v) => v, Err(e) => return e };
+        let v = match decode_app_post(request, "电源") { Ok(v) => v, Err(e) => return e };
         let result = lock(&self.store).power_command(&v);
         match result {
             Ok(out) => {
@@ -202,13 +200,19 @@ pub fn setup_snippets(cli: &str, token: &str) -> (String, String, String) {
     )
 }
 
-fn ok_json(value: &Value) -> HttpResponse {
-    HttpResponse { status: 200, body: serde_json::to_vec(value).unwrap_or_default() }
-}
-
 fn decode<T: for<'de> Deserialize<'de>>(request: &HttpRequest, what: &str) -> Result<T, HttpResponse> {
     let body: &[u8] = if request.body.is_empty() { b"{}" } else { &request.body };
     serde_json::from_slice(body).map_err(|e| HttpResponse::error(400, "invalid_input", &format!("参数不符合 {what} 的格式：{}", crate::router::describe(&e))))
+}
+
+fn decode_app_post(request: &HttpRequest, what: &str) -> Result<Value, HttpResponse> {
+    if request.method != "POST" {
+        return Err(HttpResponse::error(405, "method", "请用 POST。"));
+    }
+    if !bearer(request).is_empty() {
+        return Err(HttpResponse::error(403, "internal_only", "此操作只供 App 使用。"));
+    }
+    decode(request, what)
 }
 
 #[derive(Deserialize)]
@@ -509,9 +513,9 @@ impl Core {
 
     /// Answers one local-channel request (everything except the change feed, which keeps the connection).
     pub fn handle(&self, request: &HttpRequest) -> HttpResponse {
-        let path = request.path.split('?').next().unwrap_or("").to_string();
+        let path = request.path.split('?').next().unwrap_or("");
         let method = request.method.as_str();
-        if request.body.len() > crate::http::body_limit(&path) {
+        if request.body.len() > crate::http::body_limit(path) {
             return HttpResponse::error(413, "too_large", "请求体过大。");
         }
         if let Some(response) = crate::speech::route(&self.store, request) {
@@ -561,10 +565,8 @@ impl Core {
         }
         // The first processing run after a fresh start (docs/specs/fresh-start.md#first-run). App only.
         if path == "/local/fresh_start" {
-            if method != "POST" { return HttpResponse::error(405, "method", "请用 POST。"); }
-            if !bearer(request).is_empty() { return HttpResponse::error(403, "internal_only", "此操作只供 App 使用。"); }
-            let v: Value = match decode(request, "首次整理") { Ok(v) => v, Err(e) => return e };
-            let action = v["action"].as_str().unwrap_or("status").to_string();
+            let v = match decode_app_post(request, "首次整理") { Ok(v) => v, Err(e) => return e };
+            let action = v["action"].as_str().unwrap_or("status");
             let result = lock(&self.store).fresh_start_command(&v);
             return match result {
                 Ok(result) => {
@@ -585,9 +587,7 @@ impl Core {
             return match crate::voiceprints::command(&self.store,&v) { Ok(v)=>ok_json(&v), Err(e)=>HttpResponse::error(409,"voiceprint_failed",&e) };
         }
         if path == "/local/automation" || path == "/local/screen" {
-            if method != "POST" {return HttpResponse::error(405,"method","请用 POST。");}
-            if !bearer(request).is_empty() {return HttpResponse::error(403,"internal_only","此操作只供 App 使用。");}
-            let v:Value=match decode(request,"技能管理"){Ok(v)=>v,Err(e)=>return e};
+            let v = match decode_app_post(request, "技能管理") { Ok(v) => v, Err(e) => return e };
             let store=lock(&self.store);
             let result=if path=="/local/screen"{store.screen_command(&v)}else{store.automation_command(&v)};
             return match result {Ok(result)=>{
@@ -595,10 +595,8 @@ impl Core {
                 ok_json(&result)
             },Err(e)=>store_error(&e)};
         }
-        if ["/local/models", "/local/workflows", "/local/models/authorize", "/local/models/complete", "/local/compose"].contains(&path.as_str()) {
-            if method != "POST" {return HttpResponse::error(405,"method","请用 POST。");}
-            if !bearer(request).is_empty(){return HttpResponse::error(403,"internal_only","此操作只供 App 使用。");}
-            let v:Value=match decode(request,"固定流程"){Ok(v)=>v,Err(e)=>return e};
+        if ["/local/models", "/local/workflows", "/local/models/authorize", "/local/models/complete", "/local/compose"].contains(&path) {
+            let v = match decode_app_post(request, "固定流程") { Ok(v) => v, Err(e) => return e };
             if path=="/local/models/authorize" {crate::workflows::authorize(&v);let _=lock(&self.store).workflow_recheck_routes();self.wake_background();self.feed.announce("memory");return ok_json(&json!({"authorized":true}));}
             if path=="/local/compose" {
                 // Draft from the user's history (plan M3): the store builds the request, the call runs unlocked.
@@ -626,7 +624,7 @@ impl Core {
                 Err(e) => store_error(&e),
             };
         }
-        if ["/local/media", "/local/jobs", "/local/records"].contains(&path.as_str()) {
+        if ["/local/media", "/local/jobs", "/local/records"].contains(&path) {
             if method != "POST" {return HttpResponse::error(405,"method","请用 POST。");}
             let token=bearer(request);
             let store=lock(&self.store);
@@ -636,7 +634,7 @@ impl Core {
                 if path!="/local/records" || v["action"].as_str().unwrap_or("query")!="query" {return HttpResponse::error(403,"internal_only","此操作只供 App 使用。");}
                 return match store.record_management(&v,&client) {Ok(v)=>ok_json(&v),Err(e)=>store_error(&e)};
             }
-            let result=match path.as_str() {"/local/media"=>store.media_command(&v),"/local/jobs"=>store.job_command(&v),_=>store.record_management(&v,&self.internal_client)};
+            let result=match path {"/local/media"=>store.media_command(&v),"/local/jobs"=>store.job_command(&v),_=>store.record_management(&v,&self.internal_client)};
             drop(store);
             let run_now = path=="/local/jobs" && v["action"]=="run_now";
             return match result {Ok(v)=>{self.feed.publish("data");if run_now{self.wake_background();}ok_json(&v)},Err(e)=>store_error(&e)};
@@ -703,7 +701,7 @@ impl Core {
                 Err(f) => HttpResponse::error(f.status, &f.code, &f.code),
             };
         }
-        match (method, path.as_str()) {
+        match (method, path) {
 
             ("GET", "/local/agents") => match lock(&self.store).agent_settings() {Ok(v)=>ok_json(&v),Err(e)=>store_error(&e)},
             ("POST", "/local/agents/consent") => {
