@@ -11,17 +11,13 @@ import SwiftUI
 /// time, the words being spoken, 「录这场会？」, or the one problem. The ball itself stays at the end as the knob.
 struct FloatingBallView: View {
     let assistant: FloatingAssistant
-    /// The capsule's natural width, so the window can follow it.
-    var resized: (CGFloat) -> Void = { _ in }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         content
-            .fixedSize()
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { resized($0) }
+            .frame(width: assistant.capsuleWidth, height: FloatingControl.ballSize)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: assistant.anchoredRight ? .trailing : .leading)
             .padding(FloatingControl.margin)
-            .animation(reduceMotion ? nil : Motion.snappy, value: assistant.capsule)
             .visualStyleFromSettings()
     }
 
@@ -46,7 +42,7 @@ struct FloatingBallView: View {
                     .help(problem.title + " · " + problem.detail)
             }
         case .voice:
-            BallCapsule(anchoredRight: assistant.anchoredRight, width: FloatingControl.capsuleMaxWidth, knob: AnyView(voiceKnob)) {
+            BallCapsule(anchoredRight: assistant.anchoredRight, knob: AnyView(voiceKnob)) {
                 VoiceCapsuleText(voice: assistant.voice)
             }
         case .call(let offer):
@@ -83,19 +79,17 @@ private enum BallMetrics {
 /// The stretched ball: content on the inner side, the knob (the ball) at the screen edge.
 private struct BallCapsule<Content: View>: View {
     let anchoredRight: Bool
-    var width: CGFloat?
     let knob: AnyView
     @ViewBuilder let content: Content
 
     var body: some View {
         HStack(spacing: Space.xs) {
             if !anchoredRight { knob }
-            content.frame(maxWidth: width == nil ? nil : .infinity, alignment: .leading)
+            content.frame(maxWidth: .infinity, alignment: .leading)
             if anchoredRight { knob }
         }
         .padding(.leading, anchoredRight ? 14 : 4).padding(.trailing, anchoredRight ? 4 : 14)
-        .frame(width: width, height: FloatingControl.ballSize)
-        .frame(maxWidth: FloatingControl.capsuleMaxWidth)
+        .frame(height: FloatingControl.ballSize)
         .floatingSurface(radius: FloatingControl.ballSize / 2, castsShadow: false)
     }
 }
@@ -229,35 +223,45 @@ struct FloatingPanelView: View {
 
     var body: some View {
         let right = assistant.anchoredRight
+        let up = assistant.panelExpandsUp
         VStack(alignment: .leading, spacing: Space.s - 2) {
-            HStack(spacing: Space.xs) {
-                if !right { knob }
-                input
-                if right { knob }
-            }
-            VStack(alignment: .leading, spacing: Space.s - 2) {
-                tiles
-                if hasDetails { details }
-                if let next = status.glance?.next {
-                    HairlineDivider()
-                    GlanceNextRow(next: next, showsPeople: false, open: assistant.openToday)
-                }
-            }
-            .padding(right ? .trailing : .leading, 6)
+            if !up { composer(right: right, up: up) }
+            panelDetails.padding(.horizontal, Space.xxs)
+            if up { composer(right: right, up: up) }
         }
-        .padding(.top, 6).padding(.bottom, Space.s)
-        .padding(right ? .trailing : .leading, 6).padding(right ? .leading : .trailing, Space.s)
-        .frame(width: FloatingControl.panelWidth, alignment: .topLeading)
+        .padding(up ? .bottom : .top, Space.xxs)
+        .padding(up ? .top : .bottom, Space.s)
+        .padding(right ? .trailing : .leading, Space.xxs).padding(right ? .leading : .trailing, Space.s)
+        .frame(maxWidth: FloatingControl.panelWidth, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
         .floatingSurface(radius: FloatingControl.ballSize / 2, castsShadow: false)
         .background(GeometryReader { geometry in Color.clear.preference(key: FloatingPanelHeight.self, value: geometry.size.height) })
         .onPreferenceChange(FloatingPanelHeight.self) { resized($0) }
-        .frame(maxHeight: .infinity, alignment: .top)
+        .frame(maxHeight: .infinity, alignment: up ? .bottom : .top)
         .onChange(of: assistant.focusRequest) { _, _ in focused = true }
         .onAppear { focused = true }
         .onKeyPress(.escape) {
             if assistant.noteMode { assistant.noteMode = false; return .handled }
             return .ignored
+        }
+    }
+
+    private func composer(right: Bool, up: Bool) -> some View {
+        HStack(alignment: up ? .bottom : .top, spacing: Space.xs) {
+            if !right { knob }
+            input.frame(minHeight: BallMetrics.knob)
+            if right { knob }
+        }
+    }
+
+    private var panelDetails: some View {
+        VStack(alignment: .leading, spacing: Space.s - 2) {
+            tiles
+            if hasDetails { details }
+            if let next = status.glance?.next {
+                HairlineDivider()
+                GlanceNextRow(next: next, showsPeople: false, open: assistant.openToday)
+            }
         }
     }
 
@@ -356,20 +360,20 @@ struct FloatingPanelView: View {
     private var details: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.xs) {
-                if let why = assistant.voiceFailure {
-                    HStack(alignment: .top, spacing: Space.xs) {
-                        InlineMessage(kind: .error, text: why)
-                        Spacer(minLength: 0)
-                        QuietButton(title: L("知道了")) { assistant.voice.dismissError(); focused = true }.fixedSize()
-                    }
+                if assistant.voiceFailure != nil {
+                    FunctionProblemView(title: L("语音没转成文字"), available: L("仍可在输入框里打字。"),
+                                        actionTitle: L("继续打字")) { assistant.voice.dismissError(); focused = true }
                 }
                 if let problem = status.problem {
-                    HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
-                        InlineMessage(kind: .warning, text: problem.title + " · " + problem.detail)
-                        Spacer(minLength: 0)
-                        if let action = problem.actionTitle, problem.fix != nil {
-                            QuietButton(title: action, emphasized: true) { status.fix(problem) }.fixedSize()
-                        }
+                    if problem.id == "core" {
+                        CoreInterruptionView(openApp: {
+                            FloatingControl.shared.closePanel()
+                            FloatingControl.shared.reopenMainWindow?()
+                        })
+                    } else {
+                        FunctionProblemView(title: problem.title, available: problem.available ?? problem.detail,
+                                            next: problem.available == nil ? nil : problem.detail,
+                                            actionTitle: problem.actionTitle) { status.fix(problem) }
                     }
                 }
                 if let exchange = assistant.exchange { answer(exchange.question, exchange.answer) }
@@ -378,7 +382,7 @@ struct FloatingPanelView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { detailHeight = $0 }
         }
-        .frame(height: min(detailHeight, FloatingControl.detailHeightLimit))
+        .frame(height: min(detailHeight, FloatingControl.detailHeightLimit, max(40, assistant.panelHeightLimit - 210)))
     }
 
     private func answer(_ question: AIChatMessage, _ reply: AIChatMessage?) -> some View {

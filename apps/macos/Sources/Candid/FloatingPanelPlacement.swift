@@ -14,15 +14,27 @@ enum FloatingPanelPlacement {
         return NSPoint(x: x, y: y)
     }
 
-    /// The panel takes the ball's place: its outer top corner on the ball's (the ball sits in that corner of the
-    /// panel), growing toward the screen's middle, clamped to the current screen.
-    static func panelFrame(over ball: NSRect, in visible: NSRect, size: CGSize, anchoredRight: Bool) -> NSRect {
-        let bounds = visible.insetBy(dx: Space.xs, dy: Space.xs)
-        let width = min(size.width, bounds.width)
-        let height = min(size.height, bounds.height)
+    /// Free positions open to the right when there is room. Resolve this only when the position settles.
+    static func anchoredRight(over ball: NSRect, docked: FloatingControl.Edge?, in visible: NSRect, width: CGFloat) -> Bool {
+        if let docked { return docked == .right }
+        let leftRoom = ball.maxX - visible.minX
+        let rightRoom = visible.maxX - ball.minX
+        return rightRoom < width && leftRoom > rightRoom
+    }
+
+    static func expandsUp(over ball: NSRect, in visible: NSRect, desiredHeight: CGFloat) -> Bool {
+        let below = ball.maxY - visible.minY
+        let above = visible.maxY - ball.minY
+        return below < desiredHeight && above > below
+    }
+
+    /// Keep the ball's corner fixed while the panel grows. Limit the panel at the opposite edges.
+    static func panelFrame(over ball: NSRect, in visible: NSRect, size: CGSize, anchoredRight: Bool,
+                           expandsUp: Bool = false) -> NSRect {
+        let width = min(size.width, anchoredRight ? ball.maxX - visible.minX : visible.maxX - ball.minX)
+        let height = min(size.height, expandsUp ? visible.maxY - ball.minY : ball.maxY - visible.minY)
         let x = anchoredRight ? ball.maxX - width : ball.minX
-        let y = ball.maxY - height
-        return NSRect(x: min(max(x, bounds.minX), bounds.maxX - width),
-                      y: min(max(y, bounds.minY), bounds.maxY - height), width: width, height: height)
+        let y = expandsUp ? ball.minY : ball.maxY - height
+        return NSRect(x: x, y: y, width: width, height: height)
     }
 }

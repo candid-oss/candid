@@ -189,8 +189,10 @@ struct CallOffer: Equatable {
     private(set) var askedAt: UUID?
     private(set) var notice: String?
     private(set) var callOffer: CallOffer?
-    /// Which side the ball grows toward: true when it sits on the right half of its screen.
+    /// Which outer corner holds the knob. Recomputed when the window is placed, never as content changes.
     var anchoredRight = true
+    var panelExpandsUp = false
+    var panelHeightLimit: CGFloat = 420
     @ObservationIgnored private var noticeTask: Task<Void, Never>?
     @ObservationIgnored private var callTask: Task<Void, Never>?
 
@@ -241,6 +243,15 @@ struct CallOffer: Equatable {
         if status.audioRecording { return .recording(status.audioClock ?? "") }
         if !expanded, let notice { return .notice(notice) }
         return .idle
+    }
+
+    var capsuleWidth: CGFloat {
+        switch capsule {
+        case .idle: FloatingControl.ballSize
+        case .recording: 172
+        case .call, .problem, .notice: 276
+        case .voice: FloatingControl.capsuleMaxWidth
+        }
     }
 
     /// The question asked from the ball and its answer (nil until something was asked here).
