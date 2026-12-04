@@ -101,7 +101,6 @@ extension AIError: LocalizedError {
         switch self {
         case .roleUnassigned(let role): L("还没有为「%@」选择模型。请在 设置 → 模型 → 角色 里选择。", ModelRoleInfo.info(role)?.title ?? role)
         case .unsupportedAPI(let api): L("暂不支持 %@ 接口。", api.rawValue)
-        case .budgetExceeded(let role): L("「%@」今天的用量已达上限。", ModelRoleInfo.info(role)?.title ?? role)
         case .http(let status, let message):
             status == 401 || status == 403 ? L("模型服务拒绝访问（%@），请检查密钥。", status)
                 : L("模型服务返回 %@%@", status, message.isEmpty ? "" : L("：") + String(message.prefix(160)))

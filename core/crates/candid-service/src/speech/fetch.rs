@@ -87,9 +87,9 @@ pub fn start(e: &'static Engine, store: SharedStore, c: Catalog, m: Model) -> Re
         let result = run(e, &c, &m, &source, &cancel, &mut reporter);
         match result {
             Ok(()) => {
-                e.downloads.0.lock().unwrap_or_else(|p| p.into_inner()).remove(&m.id);
                 super::sync_installed(&store);
                 let _ = lock(&store).speech_work_account(JOB_KIND, &m.id, crate::scheduling::thread_cpu_ms() - cpu, started.elapsed().as_millis() as i64);
+                e.downloads.0.lock().unwrap_or_else(|p| p.into_inner()).remove(&m.id);
                 eprintln!("语音：模型 {} 下载完成 {}s", m.id, started.elapsed().as_secs());
                 e.announce("ready");
             }

@@ -397,6 +397,12 @@ fn models_download_only_when_asked_and_every_file_is_checked() {
     // Starting the core fetches nothing.
     std::thread::sleep(Duration::from_millis(200));
     assert_eq!(w.fetched.lock().unwrap().len(), before);
+    // The process shares downloaded artifacts across tests. Force this test's own first downloads
+    // so its accounting assertions refer to actual work performed for this library.
+    for model in ["sensevoice", "moss"] {
+        let body = json!({"action":"delete","model":model});
+        assert_eq!(core.raw("/local/speech", body.to_string().as_bytes()).0, 200);
+    }
     let status = core.get("/local/speech", json!({"action":"status"}));
     let names: Vec<_> = status["models"].as_array().unwrap().iter().map(|m| m["id"].as_str().unwrap()).collect();
     assert_eq!(names, ["sensevoice", "qwen3-asr", "moss"]);
