@@ -9,6 +9,9 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
+#[cfg(test)]
+mod selection_tests;
+
 type Ref = EvidenceRef;
 type Revisions = BTreeMap<ObjectKey, (Option<i64>, i64)>;
 
@@ -96,6 +99,18 @@ fn redact_entry_body(value: &mut MemoryRecord) {
             sentence.statement.clear();
         }
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    static VERSION_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+fn read_version_file(pin: &MemorySnapshot, file: &VersionFile) -> Result<Vec<u8>> {
+    let bytes = pin.read(file)?;
+    #[cfg(test)]
+    VERSION_READS.set(VERSION_READS.get() + 1);
+    Ok(bytes)
 }
 
 impl TimelineStore {
@@ -245,8 +260,8 @@ impl TimelineStore {
                 VersionFile::try_from(hash.ok_or_else(|| invalid("missing entry digest"))?)
                     .map_err(invalid)?;
             let bytes = match files {
-                Some(pin) => pin.read(&version)?,
-                None => MemorySnapshot::open(&self.root)?.read(&version)?,
+                Some(pin) => read_version_file(pin, &version)?,
+                None => read_version_file(&MemorySnapshot::open(&self.root)?, &version)?,
             };
             rehydrate_entry(entry, &bytes)?;
         }
@@ -363,7 +378,7 @@ impl TimelineStore {
                 let hash=self.db.first("SELECT file_hash FROM memory_revisions WHERE kind='change' AND id=? AND revision=?",
                     &[text(&id),int(rev)],|r|r.text(0))?.ok_or_else(||invalid("missing change digest"))?;
                 let file = VersionFile::try_from(hash).map_err(invalid)?;
-                let bytes = MemorySnapshot::open(&self.root)?.read(&file)?;
+                let bytes = read_version_file(&MemorySnapshot::open(&self.root)?, &file)?;
                 let markdown = std::str::from_utf8(&bytes)
                     .map_err(|_| invalid("invalid Markdown encoding"))?;
                 let (_, statement) = markdown
