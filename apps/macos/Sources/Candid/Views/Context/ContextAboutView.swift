@@ -15,6 +15,7 @@ struct ContextAboutView: View {
     var revision = 0
     var showsLiveProgress = false
     @Bindable var navigation = ContextAboutNavigation()
+    var modelName: ((String) -> String)?
     var openModel: (() -> Void)?
     var openSources: (() -> Void)?
     var openReview: ((ContextEvidenceRecord, String) -> Void)?
@@ -49,7 +50,8 @@ struct ContextAboutView: View {
                         QuietButton(title: L("记一笔")) { noting.toggle() }
                     }
                     if let run, run.state == .running || run.state == .paused {
-                        FirstRunProgress(status: run)
+                        ContextFirstRunProgress(status: run, hasFirstEntry: entries.value?.items.isEmpty == false,
+                                                modelName: modelName, openModel: openModel, openSources: openSources)
                     } else if let run, run.state == .notStarted, entries.value?.items.isEmpty ?? true {
                         FirstRunStart(status: run, openModel: openModel)
                     } else if modelConfigured == false, let openModel {

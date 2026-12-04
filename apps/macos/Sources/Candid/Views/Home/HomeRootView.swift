@@ -338,7 +338,8 @@ struct HomeRootView: View {
                 } else {
                     ContextAboutView(channel: source.channel, evidence: source.evidence,
                                      modelConfigured: source.modelConfigured, revision: source.revision,
-                                     showsLiveProgress: source.previewIdentity == nil, navigation: aboutNavigation, openModel: { openContextSettings("ai") },
+                                     showsLiveProgress: source.previewIdentity == nil, navigation: aboutNavigation,
+                                     modelName: assistant.contextModels.taskModelLabel, openModel: { openContextSettings("ai") },
                                      openSources: { openContextSettings("capture") }, openReview: { record, _ in openContextEvidence(record) },
                                      openProfile: openContextProfile)
                 }
