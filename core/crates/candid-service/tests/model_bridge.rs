@@ -135,3 +135,41 @@ fn interactive_bridge_clamps_budget_and_accounts_buffered_replies_and_failures()
     assert!(rows.iter().any(|r| r["error_code"] == "bad_json" && r["status"] == "error"));
     assert!(!json!(rows).to_string().contains("secret-fixture"));
 }
+
+#[test]
+fn interactive_bridge_encodes_anthropic_content_and_accounts_cached_tokens() {
+    let model = LoopbackServer::start(0, 1, Arc::new(move |req, _| {
+        assert_eq!(req.path, "/v1/messages");
+        assert_eq!(req.headers["anthropic-version"], "2023-06-01");
+        let wire: Value = serde_json::from_slice(&req.body).unwrap();
+        assert_eq!(wire["system"], "SYNTHETIC instruction");
+        assert_eq!(wire["messages"].as_array().unwrap().len(), 1);
+        assert_eq!(wire["messages"][0], json!({"role":"user","content":[
+            {"type":"text","text":"SYNTHETIC image"},
+            {"type":"image","source":{"type":"base64","media_type":"image/jpeg","data":"/9j/"}}
+        ]}));
+        HttpResponse { status: 200, body: json!({"content":[{"type":"text","text":"SYNTHETIC "},{"type":"text","text":"answer"}],
+            "usage":{"input_tokens":50,"output_tokens":10,"cache_read_input_tokens":200,"cache_creation_input_tokens":30}})
+            .to_string().into_bytes() }
+    })).unwrap();
+    let core = Core::start();
+    let model_ref = json!({"provider_id":"a","model_id":"synthetic-anthropic"});
+    core.save(&json!({"version":1,"providers":[{"provider_id":"a","name":"SYNTHETIC messages","enabled":true,"destination":"on_device",
+        "base_url":format!("http://127.0.0.1:{}/v1",model.port),"api":"anthropic-messages"}],"roles":[],
+        "models":[{"provider_id":"a","model_id":"synthetic-anthropic",
+            "cost_json":{"currency":"USD","per_mtok":{"input":3,"output":15,"cache_read":0.3,"cache_write":3.75}}}]}));
+    let (status, reply) = core.post("/local/models/complete", json!({"model":model_ref,"feature":"vision","messages":[
+        {"role":"system","content":"SYNTHETIC instruction"},
+        {"role":"user","content":[{"type":"text","text":"SYNTHETIC image"},
+                                  {"type":"image_url","image_url":{"url":"data:image/jpeg;base64,/9j/"}}]}
+    ]}));
+    assert_eq!(status, 200, "{reply}");
+    assert_eq!(reply["text"], "SYNTHETIC answer");
+    assert_eq!(reply["usage"]["cache_read_tokens"], 200);
+    assert_eq!(reply["usage"]["cache_write_tokens"], 30);
+    let usage = core.usage();
+    assert_eq!(usage.len(), 1);
+    assert_eq!(usage[0]["call_id"], reply["call_id"]);
+    assert_eq!(usage[0]["cost_source"], "estimated");
+    assert!((usage[0]["cost"].as_f64().unwrap() - 472.5e-6).abs() < 1e-12);
+}

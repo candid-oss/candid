@@ -64,21 +64,15 @@ public struct ChatResponse: Sendable {
 }
 
 public enum AIError: Error, Equatable, Sendable {
-    case unknownProvider(String)
-    case unknownModel(ModelRef)
-    case providerDisabled(String)
     case unsupportedAPI(ProviderAPI)
-    case missingSecret(String)
     case roleUnassigned(String)
-    case budgetExceeded(role: String)
     case http(status: Int, message: String)
     case network(String)
     case timeout
     case cancelled
     case decoding(String)
-    case noUsableModel(String)
 
-    /// Short stable code stored in `ai_calls.error_code`.
+    /// Short label for a model settings error.
     public var code: String {
         switch self {
         case .http(let status, _): "http_\(status)"
@@ -86,11 +80,8 @@ public enum AIError: Error, Equatable, Sendable {
         case .timeout: "timeout"
         case .cancelled: "cancelled"
         case .decoding: "decode"
-        case .missingSecret: "no_secret"
-        case .unknownProvider, .unknownModel, .roleUnassigned, .noUsableModel: "config"
-        case .providerDisabled: "disabled"
+        case .roleUnassigned: "config"
         case .unsupportedAPI: "unsupported_api"
-        case .budgetExceeded: "budget"
         }
     }
 }
@@ -109,12 +100,7 @@ extension AIError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .roleUnassigned(let role): L("还没有为「%@」选择模型。请在 设置 → 模型 → 角色 里选择。", ModelRoleInfo.info(role)?.title ?? role)
-        case .noUsableModel(let role): L("「%@」没有可用的模型：所选来源已停用或缺少密钥。", ModelRoleInfo.info(role)?.title ?? role)
-        case .unknownProvider: L("所选模型的来源已被删除，请重新选择模型。")
-        case .unknownModel(let ref): L("来源里已没有模型 %@，请重新测试来源或改选模型。", ref.modelID)
-        case .providerDisabled: L("所选模型的来源已停用。")
         case .unsupportedAPI(let api): L("暂不支持 %@ 接口。", api.rawValue)
-        case .missingSecret: L("这个来源需要密钥，请在 设置 → 模型 → 来源 里填写。")
         case .budgetExceeded(let role): L("「%@」今天的用量已达上限。", ModelRoleInfo.info(role)?.title ?? role)
         case .http(let status, let message):
             status == 401 || status == 403 ? L("模型服务拒绝访问（%@），请检查密钥。", status)
