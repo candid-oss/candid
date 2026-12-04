@@ -13,6 +13,7 @@
 //!
 //! The model's last raw reply per conversation is kept as `items.raw/1:<conversation>` for comparing prompts.
 
+use crate::workflows::{enabled_provider, model_assignment};
 use crate::db::{int, text, RowExt};
 use crate::items::Apply;
 use crate::screen_excerpt::{chat_title, parse_json_output};
@@ -85,7 +86,7 @@ impl TimelineStore {
     /// The model that would answer, as its JSON description (null without one); part of the cache key.
     fn extract_model(&self) -> Result<Value> {
         let c = self.model_config()?;
-        Ok(["summary", "title"].iter().find_map(|role| c["roles"].as_array().into_iter().flatten().find(|a| a["role"] == *role && a["model"].is_object()).map(|a| a["model"].clone())).unwrap_or(Value::Null))
+        Ok(model_assignment(&c, &["summary", "title"]).map(|a| a["model"].clone()).unwrap_or(Value::Null))
     }
 
     fn extract_cursor(&self, conversation: &str) -> Result<i64> {
@@ -301,11 +302,8 @@ impl TimelineStore {
     pub(crate) fn items_prepare(&self, job: &Value) -> Result<Value> {
         let conversation = job["input_ref"].as_str().ok_or_else(|| bad("缺少对话"))?;
         let c = self.model_config()?;
-        let a = ["summary", "title"]
-            .iter()
-            .find_map(|role| c["roles"].as_array().into_iter().flatten().find(|a| a["role"] == *role && a["model"].is_object()))
-            .ok_or_else(|| bad("waiting_model"))?;
-        let provider = c["providers"].as_array().into_iter().flatten().find(|p| p["provider_id"] == a["model"]["provider_id"] && p["enabled"] == true).ok_or_else(|| bad("waiting_model"))?;
+        let a = model_assignment(&c, &["summary", "title"]).ok_or_else(|| bad("waiting_model"))?;
+        let provider = enabled_provider(&c, &a["model"]).ok_or_else(|| bad("waiting_model"))?;
         self.feature_check(FEATURE, &json!({"source": "*"}), Some(provider))?;
         let input = self.extract_input(conversation, self.extract_cursor(conversation)?)?.ok_or_else(|| bad("no_new_messages"))?;
         let key = self.extract_cache_key(&input)?;
@@ -330,14 +328,10 @@ impl TimelineStore {
         if self.db.scalar("SELECT COUNT(*) FROM conversations WHERE conversation_id=?", &[text(conversation)])? == 0 {
             return Err(bad("source_changed"));
         }
-        if sha256_hex(&serde_json::to_vec(&self.model_config()?)?) != r["config_revision"] || self.feature_settings()?["items"][FEATURE] != r["feature_revision"] {
+        if !self.model_config_matches(r, FEATURE)? {
             return Err(bad("source_or_configuration_changed"));
         }
-        let job = self.job_command(&json!({"action":"get","id":r["job"]["id"]}))?;
-        if job["state"] != "running" || job["attempt"] != r["job"]["attempt"] || job["owner"] != r["job"]["owner"] || job["lease_until_ms"].as_i64().unwrap_or(0) <= self.clock.now_ms() {
-            return Err(TimelineError::Denied("stale_job_lease".into()));
-        }
-        Ok(())
+        self.require_active_job_lease(&r["job"])
     }
 
     pub(crate) fn items_complete(&self, r: &Value, output: &Value) -> Result<Value> {

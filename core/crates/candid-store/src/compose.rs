@@ -6,6 +6,7 @@
 //! person before (their own messages, as style examples), and the selection. The draft is only text for the user
 //! to insert and edit: nothing is sent.
 
+use crate::workflows::model_assignment;
 use crate::db::{int, text, RowExt};
 use crate::{Result, TimelineError, TimelineStore};
 use serde_json::{json, Value};
@@ -54,9 +55,7 @@ impl TimelineStore {
         let selected = v["selected"].as_str().map(str::trim).filter(|s| !s.is_empty());
         let field = v["field"].as_str().map(str::trim).filter(|s| !s.is_empty());
         let c = self.model_config()?;
-        let a = ["agent_chat", "summary", "title"]
-            .iter()
-            .find_map(|role| c["roles"].as_array().into_iter().flatten().find(|a| a["role"] == *role && a["model"].is_object()))
+        let a = model_assignment(&c, &["agent_chat", "summary", "title"])
             .ok_or_else(|| bad("waiting_model"))?;
         let _ = self.curated_sync();
         let mut context = vec![];

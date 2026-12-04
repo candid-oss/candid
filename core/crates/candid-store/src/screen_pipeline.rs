@@ -1,4 +1,5 @@
 //! Ended screen episodes and per-episode summaries in the existing derived layer.
+use crate::workflows::{enabled_provider, model_assignment};
 use crate::screen_cleanup::{clean_objects, ScreenEpisode, ScreenFrame};
 use crate::{
     db::{int, text, RowExt},
@@ -318,22 +319,8 @@ impl TimelineStore {
             && blocked["feature_revision"] == self.feature_settings()?["items"]["screen-episodes"] {
             return Err(bad("waiting_model_request_rejected"));
         }
-        let a = ["episode", "summary", "title"]
-            .iter()
-            .find_map(|role| {
-                c["roles"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .find(|a| a["role"] == *role && a["model"].is_object())
-            })
-            .ok_or_else(|| bad("waiting_model"))?;
-        let provider = c["providers"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .find(|p| p["provider_id"] == a["model"]["provider_id"] && p["enabled"] == true)
-            .ok_or_else(|| bad("waiting_model"))?;
+        let a = model_assignment(&c, &["episode", "summary", "title"]).ok_or_else(|| bad("waiting_model"))?;
+        let provider = enabled_provider(&c, &a["model"]).ok_or_else(|| bad("waiting_model"))?;
         let ep = self.screen_episode(&data)?;
         for source in ep
             .frames
@@ -385,8 +372,7 @@ impl TimelineStore {
         let data = self.automation_get(&format!("screen.input/1:{id}"))?;
         self.screen_validate(&data)?;
         if data["digest"] != r["source_revision"]
-            || sha256_hex(&serde_json::to_vec(&self.model_config()?)?) != r["config_revision"]
-            || self.feature_settings()?["items"]["screen-episodes"] != r["feature_revision"]
+            || !self.model_config_matches(r, "screen-episodes")?
         {
             return Err(bad("source_or_configuration_changed"));
         }
@@ -394,15 +380,7 @@ impl TimelineStore {
         if self.activity_cache_key(&input)? != r["cache_key"] {
             return Err(bad("source_or_configuration_changed"));
         }
-        let job = self.job_command(&json!({"action":"get","id":r["job"]["id"]}))?;
-        if job["state"] != "running"
-            || job["attempt"] != r["job"]["attempt"]
-            || job["owner"] != r["job"]["owner"]
-            || job["lease_until_ms"].as_i64().unwrap_or(0) <= self.clock.now_ms()
-        {
-            return Err(TimelineError::Denied("stale_job_lease".into()));
-        }
-        Ok(())
+        self.require_active_job_lease(&r["job"])
     }
     pub fn screen_complete(&self, r: &Value, output: &Value) -> Result<Value> {
         self.screen_reply_allowed(r)?;

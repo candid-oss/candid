@@ -13,6 +13,7 @@
 //!
 //! The model's raw output is kept as `screen.excerpt/1:<screenshot>` so prompt changes can be compared.
 
+use crate::workflows::{enabled_provider, model_assignment};
 use crate::db::{int, opt_text, text, RowExt};
 use crate::{sha256_hex, Result, TimelineError, TimelineStore};
 use base64::Engine;
@@ -460,8 +461,8 @@ impl TimelineStore {
             return Err(TimelineError::Denied("feature_disabled".into()));
         }
         let c = self.model_config()?;
-        let a = c["roles"].as_array().into_iter().flatten().find(|a| a["role"] == "vision" && a["model"].is_object()).ok_or_else(|| bad("waiting_model"))?;
-        let provider = c["providers"].as_array().into_iter().flatten().find(|p| p["provider_id"] == a["model"]["provider_id"] && p["enabled"] == true).ok_or_else(|| bad("waiting_model"))?;
+        let a = model_assignment(&c, &["vision"]).ok_or_else(|| bad("waiting_model"))?;
+        let provider = enabled_provider(&c, &a["model"]).ok_or_else(|| bad("waiting_model"))?;
         self.feature_check(FEATURE, &json!({"source": source}), Some(provider))?;
         if !crate::feature_settings::is_loopback(provider["base_url"].as_str().unwrap_or("")) && !self.automation_config()?.remote_sources.contains(&source) {
             return Err(TimelineError::Denied("waiting_authorization".into()));
@@ -618,14 +619,10 @@ impl TimelineStore {
                 return Err(bad("source_changed"));
             }
         }
-        if sha256_hex(&serde_json::to_vec(&self.model_config()?)?) != r["config_revision"] || self.feature_settings()?["items"][FEATURE] != r["feature_revision"] {
+        if !self.model_config_matches(r, FEATURE)? {
             return Err(bad("source_or_configuration_changed"));
         }
-        let job = self.job_command(&json!({"action":"get","id":r["job"]["id"]}))?;
-        if job["state"] != "running" || job["attempt"] != r["job"]["attempt"] || job["owner"] != r["job"]["owner"] || job["lease_until_ms"].as_i64().unwrap_or(0) <= self.clock.now_ms() {
-            return Err(TimelineError::Denied("stale_job_lease".into()));
-        }
-        Ok(())
+        self.require_active_job_lease(&r["job"])
     }
 
     pub(crate) fn excerpt_complete(&self, r: &Value, output: &Value) -> Result<Value> {
