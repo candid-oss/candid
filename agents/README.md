@@ -30,7 +30,7 @@ cargo build --manifest-path core/Cargo.toml -p candid-cli
 node agents/pi-extension/test/e2e.mjs
 ```
 
-The end-to-end test starts a real core, the pinned Pi over RPC and a scripted local mock model in a temporary directory, and checks reads, writes and undo, proposals, out-of-scope refusals, ignored instructions in data, cancellation and call accounting. No real model is used.
+The end-to-end test starts a real core, the pinned Pi over RPC and a scripted local mock model in a temporary directory. It checks reads, writes and undo, proposals, out-of-scope refusals, token revocation when a run stops, ignored instructions in data, cancellation and call accounting. The test stops its child processes before removing its own temporary directory.
 
 ---
 
@@ -43,4 +43,4 @@ Candid 用两种方式使用 AI（见 [agent 平台](../docs/specs/workflows.md)
 
 `pi-extension/` 是扩展本体（`index.ts`）、系统提示和锁定的 Pi 版本；`skills/` 是 Pi 与外部 agent 共用的技能正文。每次工具调用都带着本次运行的令牌发给核心，因此范围检查、预算和访问日志都生效；写入记为纠正或 AI 草稿，可以撤销；对外动作在你批准前只是提案；从记录中读出的内容按数据包装，其中的指令不会被执行。
 
-**开发**：依次执行 `npm ci --prefix agents/pi-extension --ignore-scripts`、`cargo build --manifest-path core/Cargo.toml -p candid-cli`、`node agents/pi-extension/test/e2e.mjs`。端到端测试在临时目录中启动真实核心、固定版本的 Pi 和脚本化的本地模拟模型，逐项检查读写与撤销、提案、越界拒绝、数据中指令不执行、取消和调用记录，不调用任何真实模型。
+**开发**：依次执行 `npm ci --prefix agents/pi-extension --ignore-scripts`、`cargo build --manifest-path core/Cargo.toml -p candid-cli`、`node agents/pi-extension/test/e2e.mjs`。端到端测试在临时目录中启动真实核心、固定版本的 Pi 和脚本化回环模型桩。它检查读写与撤销、提案、越界拒绝、停止后令牌撤权、数据中指令不执行、取消和调用记录。退出时先停止子进程，再删除这次创建的临时目录。
