@@ -84,8 +84,7 @@ private let clip = VoiceClip(samples: Array(repeating: 0.1, count: 16_000))
     disabled.enabled = false
     let config = ProviderConfig(providers: [openai, anthropic, disabled], models: [])
     let target = try #require(CloudVoiceTarget.resolve(providerID: "openai", model: " whisper-1 ", config: config))
-    #expect(target.url.absoluteString == "https://api.example.test/v1/audio/transcriptions")
-    #expect(target.model == "whisper-1")
+    #expect(target.model == ModelRef(providerID: "openai", modelID: "whisper-1"))
     #expect(target.secretRef == "ref-openai")
     #expect(CloudVoiceTarget.resolve(providerID: "claude", model: "whisper-1", config: config) == nil)
     #expect(CloudVoiceTarget.resolve(providerID: "off", model: "whisper-1", config: config) == nil)
@@ -95,21 +94,17 @@ private let clip = VoiceClip(samples: Array(repeating: 0.1, count: 16_000))
 }
 
 @Test func cloudVoiceEngineNeedsATargetAndAKey() async {
-    let target = CloudVoiceTarget(url: URL(string: "https://api.example.test/v1/audio/transcriptions")!, model: "whisper-1", headers: [:], secretRef: "ref", destination: .cloud)
+    let target = CloudVoiceTarget(model: ModelRef(providerID: "openai", modelID: "whisper-1"), secretRef: "ref")
     #expect(await CloudVoiceEngine(target: { target }, secret: { _ in "sk-test" }).available())
     #expect(await !CloudVoiceEngine(target: { target }, secret: { _ in nil }).available())
     #expect(await !CloudVoiceEngine(target: { nil }, secret: { _ in "sk-test" }).available())
 }
 
-@Test func voiceClipEncodesAWavAndTheUploadCarriesTheModel() {
+@Test func voiceClipEncodesAWav() {
     let wav = clip.wav
     #expect(wav.count == 44 + 16_000 * 2)
     #expect(String(data: wav.prefix(4), encoding: .ascii) == "RIFF")
     #expect(String(data: wav[8..<12], encoding: .ascii) == "WAVE")
-    let body = String(decoding: OpenAITranscription.body(VoiceClip(samples: [0]), fields: ["model": "whisper-1"], boundary: "b"), as: UTF8.self)
-    #expect(body.contains("name=\"model\"\r\n\r\nwhisper-1"))
-    #expect(body.contains("filename=\"voice.wav\""))
-    #expect(body.hasSuffix("--b--\r\n"))
 }
 
 @Test func voicePreferencesDefaultToAutomaticWithVoiceOn() throws {

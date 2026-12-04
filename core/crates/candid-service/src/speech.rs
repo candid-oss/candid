@@ -15,6 +15,7 @@
 //!
 //! `POST /local/speech/transcribe[?preview=1]` with a 16 kHz mono WAV body: voice input, `{"text"}`.
 mod cpu;
+mod dictation;
 mod fetch;
 mod recording;
 mod server;
@@ -303,6 +304,9 @@ pub fn route(store: &SharedStore, request: &crate::http::HttpRequest) -> Option<
     }
     let ok = |v: Value| HttpResponse { status: 200, body: serde_json::to_vec(&v).unwrap_or_default() };
     if path == "/local/speech/transcribe" {
+        if query.split('&').any(|p| p == "engine=external") {
+            return Some(dictation::route(store, request, query));
+        }
         let preview = query.split('&').any(|p| p == "preview=1");
         if request.body.len() < 44 || &request.body[..4] != b"RIFF" { return Some(HttpResponse::error(400, "invalid_audio", "需要 16 kHz 单声道 WAV。")); }
         return Some(match transcribe_clip(store, &request.body, preview) {

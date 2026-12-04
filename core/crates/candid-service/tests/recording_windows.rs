@@ -282,6 +282,87 @@ fn ensure_downloaded(core: &Running, model: &str) {
 }
 
 #[test]
+fn external_dictation_checks_permission_and_budget_before_upload_and_accounts_attempts() {
+    let _turn = turn();
+    let (dir, store) = library("external-dictation");
+    drop(store);
+    let core = Running::start(&dir.join("root"), &dir.join("run"));
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = format!("http://{}/v1", listener.local_addr().unwrap());
+    let path = "/local/speech/transcribe?engine=external&provider_id=fixture&model_id=synthetic%2Bspeech%2F1";
+    let file = dir.join("clip.wav");
+    synthetic_wav(&file, 1);
+    let wav = std::fs::read(file).unwrap();
+    let set = |address: &str, destination: &str| {
+        let config = json!({"version":1,"roles":[],"models":[],"providers":[{"provider_id":"fixture",
+            "name":"SYNTHETIC speech","api":"openai-chat","enabled":true,"base_url":address,
+            "destination":destination,"secret_ref":"synthetic-ref","headers_json":{"X-Synthetic":"fixture"}}]});
+        assert_eq!(core.get("/local/models", json!({"action":"save","config":config})), config);
+    };
+    let denied = |status, reason| {
+        let (code, response) = core.raw(path, &wav);
+        assert_eq!((code, response["error"]["code"].as_str()), (status, Some(reason)), "{response}");
+    };
+    // A configured model cannot send microphone data to an unapproved provider or mislabel it as local.
+    set("https://speech.example.invalid/v1", "cloud");
+    let approval = |allowed| core.get("/local/workflows", json!({"action":"authorize","provider_id":"fixture","source":"mac_microphone","allowed":allowed}));
+    assert_eq!(approval(true)["saved"], true);
+    assert_eq!(approval(false)["saved"], true);
+    denied(403, "waiting_authorization");
+    set("https://speech.example.invalid/v1", "on_device");
+    denied(403, "waiting_authorization");
+    set(&endpoint, "cloud"); // Explicit cloud destination, exercised against a loopback model stub.
+    denied(403, "waiting_authorization");
+    assert_eq!(core.get("/local/models/authorize", json!({"secrets":{"synthetic-ref":"synthetic-bearer"}}))["authorized"], true);
+    let budget = |limit| core.get("/local/models", json!({"action":"set_budget","limit_usd":limit}));
+    budget(json!(0));
+    denied(409, "waiting_global_budget");
+    budget(json!(3));
+    denied(409, "waiting_global_budget_cost_unknown");
+    budget(Value::Null);
+    assert_eq!(core.raw(path, b"not audio").0, 400);
+    let usage = || core.get("/local/models", json!({"action":"usage"}))["calls"].as_array().unwrap().clone();
+    assert!(usage().is_empty());
+    listener.set_nonblocking(true).unwrap();
+    assert_eq!(listener.accept().unwrap_err().kind(), std::io::ErrorKind::WouldBlock);
+    listener.set_nonblocking(false).unwrap();
+    let uploaded = wav.clone();
+    let server = std::thread::spawn(move || {
+        for (status, reply) in [
+            (200, json!({"text":"SYNTHETIC dictation","usage":{"cost":0.02,"currency":"USD"}})),
+            (429, json!({"error":"synthetic-bearer"})),
+        ] {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            let (headers, body) = read_request(&mut stream);
+            assert!(headers.starts_with("POST /v1/audio/transcriptions HTTP/1.1"));
+            assert!(headers.to_lowercase().contains("authorization: bearer synthetic-bearer"));
+            assert!(headers.to_lowercase().contains("x-synthetic: fixture"));
+            let text = String::from_utf8_lossy(&body);
+            assert!(text.contains("name=\"model\"\r\n\r\nsynthetic+speech/1"), "{text:.200}");
+            assert!(text.contains("filename=\"voice.wav\""));
+            assert!(body.windows(uploaded.len()).any(|clip| clip == uploaded.as_slice()));
+            respond(&mut stream, status, reply);
+        }
+    });
+    let (status, result) = core.raw(path, &wav);
+    assert_eq!(status, 200, "{result}");
+    assert_eq!(result["text"], "SYNTHETIC dictation");
+    denied(503, "http_429");
+    server.join().unwrap();
+    let rows = usage();
+    assert_eq!(rows.len(), 2);
+    let success = rows.iter().find(|r| r["call_id"] == result["call_id"]).unwrap();
+    assert_eq!(success["status"], "ok");
+    assert_eq!(success["feature"], "speech.dictate");
+    assert_eq!(success["destination"], "cloud");
+    assert_eq!(success["client"], "app");
+    assert_eq!(success["cost"], 0.02);
+    assert!(rows.iter().any(|r| r["status"] == "error" && r["error_code"] == "http_429"));
+    assert!(!json!(rows).to_string().contains("synthetic-bearer"));
+}
+
+#[test]
 fn models_download_only_when_asked_and_every_file_is_checked() {
     let _turn = turn();
     let w = world();

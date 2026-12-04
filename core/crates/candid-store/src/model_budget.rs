@@ -98,6 +98,11 @@ impl TimelineStore {
             None => Ok(model),
         };
 
+        // Transcription prices can be based on audio duration. Text-token quotes cannot bound this charge.
+        if request["audio_input"] == true {
+            return unknown(model);
+        }
+
         let pricing = &model["cost_json"];
         let price = |key: &str| {
             pricing["per_mtok"][key]

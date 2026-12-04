@@ -86,7 +86,9 @@
 - App 把麦克风音频转成 16 kHz WAV，发给 `POST /local/speech/transcribe`；每 0.8 秒左右发一次预览（`?preview=1`），同时最多一个请求在途；松手后发最后一次，结果插入输入框。
 - 核心用已下载模型里最快的一个：Qwen3-ASR，其次 SenseVoice，再次 MOSS；正常优先级。
 - 只在最后一次请求时把这次语音输入记一笔 `speech.dictate`（只记账，不排队）。
-- 没有下载任何模型时返回 409 `waiting_speech_model`，App 提示去设置下载；App 也可以用 macOS 系统识别或用户在悬浮球设置里选的云端来源（见[未实现与待定](#open)）。
+- 没有下载任何模型时返回 409 `waiting_speech_model`，App 提示去设置下载；App 也可以用 macOS 系统识别或用户选的云端来源。
+- 选用云端来源时，App 只把 WAV 和所选来源、模型编号经私有通道交给核心。核心核对启用状态、地址和密钥。非回环服务需要在 AI 的数据权限中批准该来源接收麦克风音频，修改来源配置后重新批准。
+- 核心在上传前检查每日金额上限，在调用账里记录每次已发起的尝试及服务商提供的费用。现有文本 token 报价无法为时长计费的语音请求预留费用，所以设置金额上限时会暂停无法估价的远端云语音。本机回环服务按[模型预算](models.md#budget)的目的地规则处理。
 - 请求体上限 4 MB。
 
 <a id="channel"></a>
@@ -99,7 +101,8 @@
 | `{"action":"download","model"}` / `cancel` / `delete` | 下载、取消、删除一个模型 |
 | `{"action":"source","source"}` | 换下载源（`status` 里有 `sources` 列表和当前 `source`） |
 | `{"action":"select","use","model","external"}` | 保存语音选择（核心校验外部服务存在且已启用） |
-| `POST /local/speech/transcribe[?preview=1]` | 语音输入：WAV 进，`{"text"}` 出 |
+| `POST /local/speech/transcribe[?preview=1]` | 内置语音输入，上传 WAV，返回 `{"text"}` |
+| `POST /local/speech/transcribe?engine=external&provider_id=…&model_id=…` | 云端语音输入，只用于松手后的最终请求，上传 WAV，返回文字和调用编号 |
 
 每个回应都附完整状态。变更通道事件 `speech`：下载进度或模型就绪。
 
@@ -134,5 +137,4 @@
 | 下载中途自动换源 | 未实现 | 现在要用户自己换；连不上时提示换源 |
 | 量化版 MOSS | 未验证 | 社区版推理程序不认，原因没查清 |
 | 推理请求令牌 | 未实现 | 推理程序只监听回环，未加每次启动的随机令牌 |
-| 云端语音输入由 Swift 直连服务商 | 未实现 | 悬浮球选云端来源时仍不经核心，见[架构](../architecture.md#debts) |
 | 外部转写服务出说话人 | 未实现 | 外部服务只当只出文字的引擎用 |

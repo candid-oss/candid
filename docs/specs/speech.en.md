@@ -86,7 +86,9 @@ Apple-silicon Macs only; elsewhere the download button is disabled and only exte
 - The app converts microphone audio to 16 kHz WAV and posts it to `POST /local/speech/transcribe`; about every 0.8 seconds it sends a preview (`?preview=1`), with at most one request in flight; on release it sends the final one and the result is inserted into the text field.
 - The core uses the fastest downloaded model: Qwen3-ASR, then SenseVoice, then MOSS; normal priority.
 - Only the final request accounts the voice input as `speech.dictate` (accounting only, never queued).
-- With no model downloaded it returns 409 `waiting_speech_model` and the app points to Settings; the app can also use macOS speech recognition or a cloud source the user chose in floating-ball settings (see [Open items](#open)).
+- With no model downloaded it returns 409 `waiting_speech_model` and the app points to Settings; the app can also use macOS speech recognition or a cloud source the user chose.
+- For a cloud source, the app sends the WAV and the selected source and model IDs over the private channel. The core checks that the source is enabled and verifies its address and credentials. A non-loopback service requires permission to receive microphone audio under AI data permissions. Editing the source requires approval again.
+- The core enforces the daily spending limit before uploading. It records each attempted call and any charge the provider reports. Text-token prices cannot reserve funds for audio billed by duration, so the cap pauses remote dictation whose cost cannot be estimated. Loopback services follow the [model budget](models.en.md#budget) destination rules.
 - Request bodies are limited to 4 MB.
 
 <a id="channel"></a>
@@ -99,7 +101,8 @@ Apple-silicon Macs only; elsewhere the download button is disabled and only exte
 | `{"action":"download","model"}` / `cancel` / `delete` | Download, cancel or delete one model |
 | `{"action":"source","source"}` | Change the download source (`status` lists `sources` and the current `source`) |
 | `{"action":"select","use","model","external"}` | Save the speech choice (the core checks the external service exists and is enabled) |
-| `POST /local/speech/transcribe[?preview=1]` | Voice input: WAV in, `{"text"}` out |
+| `POST /local/speech/transcribe[?preview=1]` | Built-in voice input, accepts WAV and returns `{"text"}` |
+| `POST /local/speech/transcribe?engine=external&provider_id=…&model_id=…` | Cloud voice input on release, accepts WAV and returns text and call ID |
 
 Every response carries the full status. Change-feed event `speech`: download progress or a model becoming ready.
 
@@ -134,5 +137,4 @@ Settings → AI has one "Speech" group: a row per model (SenseVoice, three Qwen3
 | Switching source automatically mid-download | Not implemented | The user switches; a failed connection suggests it |
 | Quantized MOSS | Unverified | Community builds are not accepted by the runtime, cause not found |
 | Per-launch request token | Not implemented | Servers listen on loopback only, with no random per-launch token |
-| Cloud voice input calls providers from Swift | Not implemented | When the floating ball uses a cloud source it still bypasses the core; see [Architecture](../architecture.md#debts) |
 | Speakers from external services | Not implemented | External services are used as text-only engines |

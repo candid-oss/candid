@@ -19,6 +19,33 @@ pub fn speech_model_speakers(id: &str) -> Option<bool> {
 }
 
 impl TimelineStore {
+    /// Uses the same approval as other exports of microphone data. Editing the provider invalidates consent.
+    pub fn dictation_provider(&self, provider_id: &str) -> Result<Value> {
+        let config = self.model_config()?;
+        let provider = config["providers"].as_array().into_iter().flatten()
+            .find(|p| p["provider_id"] == provider_id && p["enabled"] == true && provider_id != "candid-local-voice")
+            .ok_or_else(|| bad("waiting_model"))?;
+        if !matches!(provider["api"].as_str(), Some("openai-chat" | "openai-responses" | "other")) {
+            return Err(bad("unsupported_model_api"));
+        }
+        let url = provider["base_url"].as_str().unwrap_or("");
+        let local = crate::is_loopback(url);
+        let denied = || TimelineError::Denied("waiting_authorization".into());
+        match provider["destination"].as_str() {
+            Some("on_device") if local => {}
+            Some("on_device") | None => return Err(denied()),
+            Some("self_hosted" | "cloud") if local => {}
+            Some("self_hosted" | "cloud") => {
+                let key = format!("workflows.approval/1:mac_microphone:{provider_id}");
+                if self.wf_get(&key)? != crate::sha256_hex(&serde_json::to_vec(provider)?) {
+                    return Err(denied());
+                }
+            }
+            _ => return Err(denied()),
+        }
+        Ok(provider.clone())
+    }
+
     /// `{"use":"builtin"|"external","model":<built-in id>,"external":{"provider_id","model_id"}|null}`. A new
     /// library uses MOSS (speakers) until the user picks another; nothing runs before a model is downloaded.
     pub fn speech_settings(&self) -> Result<Value> {
