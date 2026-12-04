@@ -91,10 +91,10 @@ struct MailScopePanel: View {
             Text(L("预览（只看邮件头，不读正文）")).typography(.secondary, .medium).foregroundStyle(.secondary)
             if let p = model.preview {
                 HStack(spacing: Space.s) {
-                    PreviewCount(value: "\(p.more ? L("至少 ") : L("约 "))\(p.total)", label: L("封"))
-                    PreviewCount(value: "\(p.metadata)", label: L("只存元数据"))
-                    PreviewCount(value: "\(p.normal)", label: L("普通"))
-                    PreviewCount(value: "\(p.important)", label: L("重点候选"))
+                    ConnectorStat(value: "\(p.more ? L("至少 ") : L("约 "))\(p.total)", label: L("封"))
+                    ConnectorStat(value: "\(p.metadata)", label: L("只存元数据"))
+                    ConnectorStat(value: "\(p.normal)", label: L("普通"))
+                    ConnectorStat(value: "\(p.important)", label: L("重点候选"))
                 }
                 if p.ignored > 0 { Text(L("另有 %@ 封被规则忽略，不入库。", p.ignored)).typography(.secondary).foregroundStyle(.secondary) }
                 if p.stored > 0 { Text(p.stored >= p.total ? L("这个范围的邮件都已入库。") : L("其中 %@ 封已入库，导入只补其余的。", p.stored)).typography(.secondary).foregroundStyle(.secondary) }
@@ -113,20 +113,6 @@ struct MailScopePanel: View {
             }
         }
         .padding(.vertical, Space.row)
-    }
-}
-
-private struct PreviewCount: View {
-    let value: String
-    let label: String
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(value).typography(.section, digits: true)
-            Text(label).typography(.secondary).foregroundStyle(.secondary)
-        }
-        .padding(.horizontal, Space.m).padding(.vertical, Space.s)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: Radius.medium, style: .continuous).fill(Surface.wash.color))
     }
 }
 

@@ -205,13 +205,7 @@ struct RecordingJournal: Sendable {
               audio.processingFormat.sampleRate == Double(sampleRate),
               let buffer = AVAudioPCMBuffer(pcmFormat: audio.processingFormat, frameCapacity: 8192)
         else { throw RecordingJournalError.invalid }
-        var decoded: Int64 = 0
-        while decoded < frames {
-            try audio.read(into: buffer, frameCount: AVAudioFrameCount(min(8192, frames - decoded)))
-            guard buffer.frameLength > 0 else { throw RecordingJournalError.invalid }
-            decoded += Int64(buffer.frameLength)
-        }
-        return (frames, SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined(), data.count)
+        return try validateFrames(audio, buffer: buffer, frames: frames, data: data)
     }
 
     /// A finished AAC part: one channel at the recording's rate, every frame decodable. Frames are the valid frames
@@ -223,6 +217,10 @@ struct RecordingJournal: Sendable {
         guard frames > 0, audio.fileFormat.channelCount == 1, audio.fileFormat.sampleRate == Double(sampleRate),
               let buffer = AVAudioPCMBuffer(pcmFormat: audio.processingFormat, frameCapacity: 8192)
         else { throw RecordingJournalError.invalid }
+        return try validateFrames(audio, buffer: buffer, frames: frames, data: data)
+    }
+
+    private static func validateFrames(_ audio: AVAudioFile, buffer: AVAudioPCMBuffer, frames: Int64, data: Data) throws -> (Int64, String, Int) {
         var decoded: Int64 = 0
         while decoded < frames {
             try audio.read(into: buffer, frameCount: AVAudioFrameCount(min(8192, frames - decoded)))
