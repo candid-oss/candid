@@ -44,7 +44,6 @@ abspath() { python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$
 OUT="$(abspath "$OUT")"; WORK_BASE="$(abspath "$WORK_BASE")"; REAL_SUPPORT="$(abspath "$REAL_SUPPORT")"
 WORK_TEMPLATE="$WORK_BASE/csmoke.XXXXXX"
 SOCK_TEMPLATE="$WORK_TEMPLATE/run/core.sock"
-QA="$OUT/qa"
 
 # ---- 自查：任何一条不满足就退出，什么都不做 ----
 case "$WORK_BASE/" in "$REAL_SUPPORT/"*|"$REPO/"*) die "--work 不能在真实支持目录或仓库里：$WORK_BASE" ;; esac
@@ -52,9 +51,10 @@ case "$OUT/" in "$REAL_SUPPORT/"*|"$REPO/"*) die "--out 不能在真实支持目
 [[ "$(LC_ALL=C printf '%s' "$SOCK_TEMPLATE" | wc -c)" -le 100 ]] || die "运行目录路径太长，套接字超过 100 字节（换个短的 --work）"
 [[ -f "$SOURCE/timeline.sqlite" ]] || die "找不到资料库：$SOURCE/timeline.sqlite"
 command -v sqlite3 >/dev/null || die "需要 sqlite3"
-mkdir -p "$OUT" "$WORK_BASE"; chmod 700 "$OUT"
+(umask 077; mkdir -p "$OUT" "$WORK_BASE")
 WORK="$(mktemp -d "$WORK_TEMPLATE")"
 ROOT="$WORK/timeline"
+QA="$WORK/qa"
 export CANDID_RUN_DIR="$WORK/run"
 SOCK="$CANDID_RUN_DIR/core.sock"
 QA_BUNDLE_ID="io.github.candid-oss.candid.qa-smoke.${WORK##*.}"
@@ -244,8 +244,6 @@ if python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1])).get("
 else
   note "App 报告的记录状态不是「暂停」，请检查"
 fi
-rm -rf "$QA"
-
 # ---- 5. 报告 ----
 write_meta
 python3 "$HELPER" report --out "$OUT"
