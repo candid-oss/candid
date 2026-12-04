@@ -365,22 +365,13 @@ Before the switch, the core refuses the app's desktop batches (409 `cutover_pend
 | `browser.visit` import | Not implemented | The kind is registered, and import is not enabled (see [Connectors](connectors.en.md)) |
 | Levelling, fidelity, slim records, usage rollups, and the tables `chunk_families`, `evidence`, `retention_policies`, `settings`, etc. | Not implemented | The data model spec designs these tables, and the code does not have them; see [Data model](data-model.en.md) |
 | Tombstone reason `compacted` | Not implemented | To be added together with the compaction feature |
-| Portable package export and import | Not implemented | See below |
+| Open export | Not implemented | The first release includes confirmed insights with their citations and original material the user selects. The format needs design. [Backup](../data-migration.md#命令) covers full restoration. |
 | Final Chinese search approach | Partly implemented | Now trigram plus limited literal matching over 5000 chunks. Whether to switch to a two-character split column is to be decided by comparing on a mixed Chinese-English question set |
 | `focus_distance` threshold and ranking weights | In design | Defaults are in Section 10; to be compared against real windows |
 | SQLite `synchronous` level and write cost | In design | Now `FULL`; to be measured over a long period |
 | Removal of the old desktop ledger migration and reconciliation code | Not implemented | The code is still there |
 
-**Export mapping** (not implemented): the plan is to export the library content as a portable package (scopes `agent_text`, `evidence_selected`, `full_owned`). The package can be read without this service and without any model. Import stages first and then validates, writes idempotently by `(source_id, source_key)` and `(artifact_id, revision)`, and puts conflicts in the conflict area without overwriting existing data.
-
-| Content in this library | Form in the portable package |
-|---|---|
-| `events` and `event_text` | One `core.observation` family artifact per event (types such as `desktop.*`, `calendar.*`), with the body text restored in chunk order and a selector attached |
-| `blobs` | `blobs/<sha256>`, with the hash and size listed in the manifest |
-| `threads` | Separate artifacts; events point to them by reference |
-| `episodes`, `memories`, `corrections` | Artifacts of the matching layer, keeping revision and source |
-| `sources`, `clients`, `ai_*` config | Written to the config part of the manifest, with **no** keys or tokens |
-| `ai_calls`, `access_log` | Exported only for the `full_owned` scope, in JSONL format |
+The first open export follows the [product intent](../product.md#principles). The earlier [portable package draft](../archive/portable-export-draft.md) is available for reference.
 
 <a id="sources"></a>
 

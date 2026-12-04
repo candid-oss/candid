@@ -49,5 +49,6 @@ Model calls go through the core's budget and accounting (`ai_calls`, the job's `
 
 ## Pending work
 
+- Health, finances, and family are excluded from long-term insights by default in the selected design. Per-domain opt-in and enforcement in the core are pending. [Scope of insights](../understanding.md#not-asked)
 - Wire production About Me to preview, publishing and file management, and verify audience changes and removal from the real entry point. See the [roadmap](../roadmap.md).
 - Cross-source meeting topics and prior agreements, recipient-specific collaboration context, week and month deliverables, and multiple-choice triggers remain pending. Unknown or expired question submissions are denied.

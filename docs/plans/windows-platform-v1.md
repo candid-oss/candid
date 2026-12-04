@@ -1,6 +1,6 @@
 # Windows 界面与系统接入 v1
 
-**状态**：设计中。A 部分（在 Mac 上清理 Mac 专属的设定、补契约、搭界面骨架）可以开工；B 部分（Windows 系统接入）等有 Windows 电脑再做。
+**状态**：已有 Tauri 原型，可在 Mac 上预览。命名管道、采集、托盘和安装包未交付。Mac 新用户首次价值验收通过后，Windows 是下一个交付平台。[交付顺序](../product.md#open) · [原型用法](../../apps/windows/README.md)
 
 **目标**：Windows 版能装、能用：托盘常驻，管住核心进程，采集前台应用、截图、窗口文字和录音，界面能看时间线、回看和设置。核心与 Mac 版共用，平台端只做界面和系统接入。
 **不做**：Windows 上的本机语音推理（见 [Windows 本机语音 v1](windows-voice-v1.md)）；手机；不带界面的服务器版；系统「邮件」App、MailKit、小组件在 Windows 上的对应物；微软应用商店上架。

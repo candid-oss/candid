@@ -1,6 +1,6 @@
 # 契约清单
 
-**状态**：十一项契约中七项有测试或快照守护，一项部分守护，三项是缺口（第 5 节）。
+**状态**：CLI 和 MCP 有契约测试。App 本地通道和入库协议有行为测试，完整字段快照待补。
 
 本文列出所有「别人依赖、不能悄悄改」的东西：每项的规格在哪、哪个测试守着它、怎样改才算合规。
 它是索引，不复述规格正文；各项的具体内容在链接到的[规格](../specs/README.md)里。
@@ -31,7 +31,7 @@
 | 6 | 表结构与升级（当前版本 17） | 用户已有的库 | [存储](../specs/storage.md)、[数据模型](../specs/data-model.md#migration) | `candid-store/tests/schema_upgrade.rs`、`migration.rs`；`core/fixtures/schema-v*.sql` | 已守护 |
 | 7 | 模型调用的输入 | 质量、成本 | [模型调用](../specs/models.md#call-list)；提示词在 `core/prompts/` | 全流程测试的 `snapshots/model-calls/` | 已守护 |
 | 8 | 备份与恢复 | 用户换机器 | [数据位置与迁移](../data-migration.md) | `core/crates/candid-cli/tests/migrate.rs`：往返一致、不带走密钥、恢复前先全部校验，记忆文件与 SQLite 同代 | 已守护 |
-| 9 | 开放格式导出 | 用户离开 Candid；别的工具读取 | [存储的未实现部分](../specs/storage.md#open)只有一张映射表 | 无 | 缺口：未实现 |
+| 9 | 开放格式导出 | 用户离开 Candid；别的工具读取 | [存储待实现项](../specs/storage.md#open) | 无 | 缺口：未实现 |
 | 10 | 技能正文的前置字段 | Pi、外部 agent、App 的技能页 | [固定流程与 agent](../specs/workflows.md#skills-triggers) | `agents/pi-extension/test/e2e.mjs` 间接覆盖 | 部分 |
 | 11 | 固定流程目录 | 核心调度、App 的流程页 | [固定流程与 agent](../specs/workflows.md#tasks)；`core/workflows/catalog.json`、`outputs.schema.json` | `core/crates/candid-store/tests/workflows.rs` | 已守护 |
 
@@ -81,9 +81,7 @@ UPDATE_SNAPSHOTS=1 cargo test -p candid-cli --test contract
 
 ### 5.1 开放格式导出没有实现
 
-现在能带走数据的只有 `candid backup`，产出的是 Candid 自己的库，别的工具读不了。产品定位的第四段是「带得走」，这是定位和实现之间最大的落差。
-
-旧规格里有一张从库内对象到导出包的映射表，但它依赖一份不在本仓库里的封套格式定义。所以这件事要从「导出包长什么样」定起，是一个需要主人参与的设计，不是照着做的实现。
+整库可以经 `candid backup` 带走并恢复。第一版开放导出的范围已定，格式和实现待补。用户选择的原始资料和认识出处如何落到包里，见[存储待实现项](../specs/storage.md#open)。
 
 ### 5.2 本地通道没有接口清单快照
 
