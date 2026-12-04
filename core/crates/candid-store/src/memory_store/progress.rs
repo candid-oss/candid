@@ -130,37 +130,3 @@ impl TimelineStore {
         ))
     }
 }
-
-impl TimelineStore {
-    /// Persist enumeration or a recoverable wait independently of publication. The
-    /// successful count and cursor can only advance in finish_memory_run.
-    pub fn memory_waiting(
-        &self,
-        client: &str,
-        source: &str,
-        phase: MemoryPhase,
-        total: Option<i64>,
-        reason: Option<&str>,
-        needs_user_action: bool,
-    ) -> Result<()> {
-        let (ctx, false) = self
-            .load_client(client)?
-            .ok_or_else(|| denied("memory_client_unavailable"))?
-        else {
-            return Err(denied("memory_client_unavailable"));
-        };
-        if !ctx
-            .allowed_sources
-            .iter()
-            .any(|candidate| candidate == source)
-            || !ctx.scope.writes.iter().any(|write| write == "memory")
-            || total.is_some_and(|total| total < 0)
-        {
-            return Err(denied("memory_progress_source_unavailable"));
-        }
-        self.db.execute("INSERT INTO memory_progress(source,phase,total,reason,needs_user_action)
-            VALUES(?,?,?,?,?) ON CONFLICT(source,phase) DO UPDATE SET total=COALESCE(total,excluded.total),
-            reason=excluded.reason,needs_user_action=excluded.needs_user_action WHERE settled=0",
-            &[text(source),text(phase.name()),opt_int(total),crate::db::opt_text(reason),int(i64::from(needs_user_action))])
-    }
-}

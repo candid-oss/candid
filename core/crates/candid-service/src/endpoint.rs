@@ -33,10 +33,6 @@ impl RunDirectory {
         Path::new(&data).join("Candid/run")
     }
 
-    pub fn from_process_env() -> PathBuf {
-        Self::path(&std::env::vars().collect())
-    }
-
     pub fn endpoint_file(dir: &Path) -> PathBuf {
         dir.join("endpoint.json")
     }

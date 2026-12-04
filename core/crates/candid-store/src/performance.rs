@@ -67,8 +67,6 @@ pub(crate) fn install_media_projection(db: &Db) -> Result<()> {
 }
 
 impl TimelineStore {
-    pub fn background_data_revision(&self) -> Result<i64> { self.current_seq() }
-
     pub fn background_revision(&self, domain: &str) -> Result<i64> {
         self.db.scalar("SELECT revision FROM background_revisions WHERE domain=?", &[text(domain)])
     }
