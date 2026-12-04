@@ -263,16 +263,16 @@ fn key_column(table: &str) -> &'static str {
     }
 }
 
-fn percent_path(path: &str) -> String {
+pub(crate) fn immutable_uri(path: &Path) -> String {
     let mut out = String::new();
-    for b in path.bytes() {
+    for b in path.to_string_lossy().bytes() {
         if b.is_ascii_alphanumeric() || b"/-._~".contains(&b) {
             out.push(b as char);
         } else {
             out.push_str(&format!("%{b:02X}"));
         }
     }
-    out
+    format!("file:{out}?mode=ro&immutable=1")
 }
 
 impl Db {
@@ -291,7 +291,7 @@ impl Db {
             let wal = format!("{}-wal", path.display());
             if cant_open && !Path::new(&wal).exists() {
                 drop(conn);
-                let uri = format!("file:{}?mode=ro&immutable=1", percent_path(&path.to_string_lossy()));
+                let uri = immutable_uri(path);
                 let conn = Connection::open_with_flags(
                     uri,
                     OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI | OpenFlags::SQLITE_OPEN_NO_MUTEX,

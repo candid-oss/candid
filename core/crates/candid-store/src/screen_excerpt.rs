@@ -106,26 +106,8 @@ fn line_hashes(ocr: &str) -> Vec<(String, usize)> {
 }
 
 /// Character-bigram Dice similarity of two normalized texts, 0–1.
-pub(crate) fn similarity(a: &str, b: &str) -> f64 {
-    let norm = |s: &str| s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<Vec<_>>();
-    let (a, b) = (norm(a), norm(b));
-    if a == b {
-        return 1.0;
-    }
-    if a.len() < 2 || b.len() < 2 {
-        return 0.0;
-    }
-    let grams = |v: &[char]| v.windows(2).map(|w| (w[0], w[1])).collect::<Vec<_>>();
-    let (ga, mut gb) = (grams(&a), grams(&b));
-    let total = ga.len() + gb.len();
-    let mut hits = 0;
-    for g in ga {
-        if let Some(i) = gb.iter().position(|x| *x == g) {
-            gb.swap_remove(i);
-            hits += 1;
-        }
-    }
-    2.0 * hits as f64 / total as f64
+fn similarity(a: &str, b: &str) -> f64 {
+    crate::chunk::dice_similarity(a, b, 2)
 }
 
 /// A chat title without a trailing member count, e.g. 「群名（63）」 → 「群名」: the count changes, the chat does not.

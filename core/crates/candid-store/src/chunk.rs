@@ -21,6 +21,31 @@ fn is_terminator(c: char) -> bool {
     matches!(c, '。' | '.' | '！' | '？' | '!' | '?' | '\n')
 }
 
+/// Dice similarity of lowercase alphanumeric character n-grams, counting repeated n-grams.
+pub(crate) fn dice_similarity(a: &str, b: &str, max_width: usize) -> f64 {
+    let norm = |s: &str| {
+        s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<Vec<_>>()
+    };
+    let (a, b) = (norm(a), norm(b));
+    if a == b {
+        return 1.0;
+    }
+    let width = max_width.min(a.len()).min(b.len());
+    if width < 2 {
+        return 0.0;
+    }
+    let mut remaining: Vec<_> = b.windows(width).collect();
+    let total = a.len() - width + 1 + remaining.len();
+    let mut hits = 0;
+    for gram in a.windows(width) {
+        if let Some(i) = remaining.iter().position(|other| *other == gram) {
+            remaining.swap_remove(i);
+            hits += 1;
+        }
+    }
+    2.0 * hits as f64 / total as f64
+}
+
 impl TextChunker {
     pub const MAX_CHUNK_SCALARS: usize = MAX_CHUNK_SCALARS;
 
