@@ -81,6 +81,7 @@ impl TimelineStore {
 
     /// Due jobs as `(job_id, kind, feature)`. Explicit requests lead, then the automatic day/kind order.
     /// Ordered jobs inherit their group's best priority and remain chronological within the group.
+    /// First-run groups use a separate rank for each local day.
     ///
     /// The power gate applies here first, so held work is not prepared only to be refused every round: in the
     /// manual pace only manual jobs come back; while heavy work is held, kinds registered as heavy and jobs already
@@ -153,7 +154,7 @@ impl TimelineStore {
         let to = self.next_local_midnight();
         let today_input = |at| (from..to).contains(&at);
         // During the first processing run the newest day goes through end to end before older days start
-        // (docs/specs/fresh-start.md#first-run), subject to evidence order within each window.
+        // (docs/specs/fresh-start.md#first-run). Within each day, append a window's frames in order.
         let newest_first = self.fresh_start_running()?;
         let rank = |row: &QueuedJob| (
             !crate::job_priority::requested_priority(&row.kind, row.manual, newest_first),
@@ -167,13 +168,18 @@ impl TimelineStore {
         for row in &rows {
             if let Some(group) = &row.order_group {
                 let priority = rank(row);
-                let best = groups.entry(group.clone()).or_insert(priority);
+                let days = groups.entry(group.clone()).or_insert_with(HashMap::new);
+                let best = days.entry(priority.1).or_insert(priority);
                 *best = (*best).min(priority);
             }
         }
         rows.sort_by_cached_key(|row| {
-            let priority = row.order_group.as_ref().and_then(|group| groups.get(group)).copied()
-                .unwrap_or_else(|| rank(row));
+            let own = rank(row);
+            let priority = row.order_group.as_ref()
+                .and_then(|group| groups.get(group))
+                .and_then(|days| days.get(&own.1))
+                .copied()
+                .unwrap_or(own);
             (priority, row.order_ms, row.ingest_seq, row.id.clone())
         });
         Ok(rows.into_iter().map(|row| (row.id, row.kind, row.feature)).collect())
