@@ -20,6 +20,7 @@ struct ContextAboutView: View {
     var openSources: (() -> Void)?
     var openReview: ((ContextEvidenceRecord, String) -> Void)?
     var openProfile: (() -> Void)?
+    var openConversation: (() -> Void)?
 
     @ViewState private var entries = ContextLoad<ContextPage<ContextEntry>>()
     @ViewState private var progress = ContextLoad<ContextColdStart>()
@@ -46,6 +47,7 @@ struct ContextAboutView: View {
                     HStack(alignment: .firstTextBaseline) {
                         Text(L("关于我")).typography(.title).accessibilityAddTraits(.isHeader)
                         Spacer()
+                        if let openConversation { QuietButton(title: L("问 Candid"), action: openConversation) }
                         if let openProfile { QuietButton(title: L("和我协作"), action: openProfile) }
                         QuietButton(title: L("记一笔")) { noting.toggle() }
                     }
