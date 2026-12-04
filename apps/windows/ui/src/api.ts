@@ -90,11 +90,8 @@ export interface LocalRequest {
 }
 export interface LocalResponse { status: number; body: unknown }
 export type Transport = (request: LocalRequest, language: Language) => Promise<LocalResponse>;
-export type Connection = 'demo' | 'core' | 'tauri';
-
-export function initialConnection(): Connection {
-  if (isTauri()) return 'tauri';
-  return new URLSearchParams(window.location.search).get('core') === '1' ? 'core' : 'demo';
+export function startsInDemo(): boolean {
+  return !isTauri() && new URLSearchParams(window.location.search).get('core') !== '1';
 }
 
 export const coreTransport: Transport = async (request) => {
