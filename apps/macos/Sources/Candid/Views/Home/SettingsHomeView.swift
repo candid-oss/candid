@@ -33,7 +33,7 @@ struct SettingsHomeView: View {
         case "ai-functions", "models", "recognition", "people", "skills", "model-pricing": "ai"
         case "permissions": "privacy"
         case "storage": "data"
-        case "components", "health", "manual", "screen-processing", "runs", "usage", "ledger": "diagnostics"
+        case "components", "health", "manual", "screen-processing", "runs", "usage", "ledger", CoreInterruptionView.diagnosticsRoute: "diagnostics"
         default: (main + other).contains { $0.id == route } ? route : "capture"
         }
     }
@@ -48,13 +48,17 @@ struct SettingsHomeView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.top, 58)
-        .onAppear { qaRoute = QASnapshot.settingsRoute; entryRoute = initialRoute }
+        .onAppear { qaRoute = initialRoute == nil ? QASnapshot.settingsRoute : nil; entryRoute = initialRoute }
         .onReceive(NotificationCenter.default.publisher(for: QASnapshot.command)) { note in
             if let line = note.object as? String, line.hasPrefix("settings ") {
                 qaRoute = String(line.dropFirst(9))
             }
         }
         .onChange(of: selection) { _, _ in qaRoute = nil }
+        .onChange(of: initialRoute) { _, route in
+            entryRoute = route
+            if route != nil { qaRoute = nil }
+        }
     }
 
     private var sidebar: some View {

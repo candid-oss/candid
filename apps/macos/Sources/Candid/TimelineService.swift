@@ -42,6 +42,9 @@ import CandidClient
     }
 
     private(set) var phase: Phase = .off
+    private(set) var coreFailure: CoreSupervisor.Failure?
+    private(set) var coreRetryRequested = false
+    private var coreConnected = false
     /// `ledger` until the cutover passed, then `direct`.
     private(set) var captureMode = "ledger"
     private(set) var cutover: CoreCutover?
@@ -134,25 +137,41 @@ import CandidClient
         supervisor?.start()
     }
 
+    func retryCore() {
+        guard let coreFailure, coreFailure.retryAt == nil, !coreRetryRequested, let supervisor else { return }
+        coreRetryRequested = true
+        supervisor.start()
+    }
+
     var channel: LocalChannel? {
-        guard let supervisor, case .running = supervisor.state else { return nil }
-        return supervisor.channel
+        coreConnected ? supervisor?.channel : nil
     }
 
     private func coreChanged(_ state: CoreSupervisor.State) {
         switch state {
         case .idle, .starting:
-            if case .failed = phase { phase = .opening } else if phase == .off { phase = .opening }
+            coreConnected = false
+            coreRetryRequested = coreFailure != nil
+            phase = .opening
         case .running:
+            coreConnected = true
+            coreFailure = nil
+            coreRetryRequested = false
+            if case .failed = phase { phase = .opening }
             subscribe()
-        case .restarting(let after, let reason):
+        case .failed, .restarting:
+            coreConnected = false
             feed?.cancel(); feed = nil
+            statusTask?.cancel(); statusTask = nil
             endpoint = nil
-            phase = .failed(L("核心进程已退出（%@），%@ 秒后重启。", reason, Int(after.rounded())))
-        case .failed(let message):
-            endpoint = nil
-            phase = .failed(message)
+            coreFailure = supervisor?.failure
+            coreRetryRequested = false
+            // Older callers still see the service phase. Keep technical details in diagnostics.
+            phase = .failed(CoreInterruptionView.title)
         case .stopped:
+            coreConnected = false
+            coreFailure = nil
+            coreRetryRequested = false
             endpoint = nil
         }
     }
@@ -166,6 +185,8 @@ import CandidClient
                 guard let self else { return }
                 switch event.type {
                 case "hello":
+                    self.dataVersion += 1
+                    self.jobsVersion += 1
                     self.refreshStatus()
                     if !AIRuntime.isTesting {
                         AgentFolderWatcher.shared.start(channel: channel)
@@ -220,9 +241,9 @@ import CandidClient
         statusTask = Task { [weak self] in
             while let self, self.statusDirty, !Task.isCancelled {
                 self.statusDirty = false
-                if let status = try? await channel.status() { self.apply(status) }
+                if let status = try? await channel.status(), !Task.isCancelled { self.apply(status) }
             }
-            self?.statusTask = nil
+            if !Task.isCancelled { self?.statusTask = nil }
         }
     }
 

@@ -63,10 +63,23 @@ public struct CoreLaunch: Sendable, Equatable {
 }
 
 /// Keeps one core answering on the socket. It starts `candid serve`, restarts it with backoff when it exits
-/// (1, 2, 4 … 60 s; reset after a minute of healthy running), and stops it on request. A healthy core already on
-/// the socket (another instance of the App) is used as is and never started twice; the data root's lock refuses a
-/// second writer anyway (exit 75), which is retried like any other exit.
+/// (1, 2, 4 … 60 s; reset after a minute of healthy running). Four identical failures stop automatic retries.
+/// Reuse a healthy core already on the socket. If its lock refuses our launch (exit 75), give that core the startup
+/// window to answer before trying another launch.
 @MainActor public final class CoreSupervisor {
+    private struct Exit: Sendable {
+        let status: Int32
+        let signalled: Bool
+        let logLine: String?
+    }
+
+    public struct Failure: Equatable, Sendable {
+        public let reason: String
+        public let attempts: Int
+        /// Nil when automatic retries have stopped.
+        public let retryAt: Date?
+    }
+
     public enum State: Equatable, Sendable {
         case idle
         case starting
@@ -78,6 +91,7 @@ public struct CoreLaunch: Sendable, Equatable {
     }
 
     public private(set) var state: State = .idle { didSet { if state != oldValue { onChange?(state) } } }
+    public private(set) var failure: Failure?
     public var onChange: ((State) -> Void)?
     public let launch: CoreLaunch
     public let channel: LocalChannel
@@ -103,6 +117,7 @@ public struct CoreLaunch: Sendable, Equatable {
         guard loop == nil else { return }
         stopping = false
         loop = Task { [weak self] in await self?.run() }
+        state = .starting
     }
 
     /// Stops the core this App started: SIGTERM, then up to `wait` seconds for it to finish its current pass. A core
@@ -116,16 +131,35 @@ public struct CoreLaunch: Sendable, Equatable {
             while process.isRunning && Date() < deadline { usleep(20_000) }
         }
         process = nil
+        failure = nil
         state = .stopped
     }
 
+    private func reportFailure(_ reason: String, attempts: Int, retryAfter: Double? = nil) {
+        failure = Failure(reason: reason, attempts: attempts, retryAt: retryAfter.map { Date().addingTimeInterval($0) })
+        if let retryAfter { state = .restarting(after: retryAfter, reason: reason) }
+        else { state = .failed(reason) }
+    }
+
     private func run() async {
+        defer { if !Task.isCancelled { loop = nil } }
         var failures = 0
+        var repetitions = 0
+        var lastReason: String?
+        var launchRefusedByLock = false
         while !Task.isCancelled && !stopping {
-            if let health = try? await channel.health(), health.ok {
+            if failure != nil { state = .starting }
+            // A bound socket can be busy opening a large library. Wait for the existing core instead of spending
+            // the short retry window repeatedly asking it to yield the lock.
+            let existing = try? await channel.health(timeout: launchRefusedByLock ? startupTimeout : 2)
+            guard !Task.isCancelled else { return }
+            if let health = existing, health.ok {
                 // Someone else's core (another instance of the App): use it while it answers. Its change feed stays open
                 // until that core goes away, so following it replaces polling its health.
+                failure = nil
                 state = .running(pid: health.pid, owned: false)
+                failures = 0; repetitions = 0; lastReason = nil
+                launchRefusedByLock = false
                 let followed = ContinuousClock.now
                 for await _ in channel.events() where Task.isCancelled || stopping { break }
                 // A feed refused at once (too many subscribers) must not become a busy loop.
@@ -133,46 +167,71 @@ public struct CoreLaunch: Sendable, Equatable {
                 continue
             }
             guard FileManager.default.isExecutableFile(atPath: launch.executable.path) else {
-                state = .failed(L("找不到核心程序：%@", launch.executable.path))
+                reportFailure(L("找不到核心程序：%@", launch.executable.path), attempts: failures + 1)
                 return
             }
             state = .starting
-            let started = Date()
-            let exit: AsyncStream<Int32>
-            do { exit = try spawn() } catch {
-                state = .failed(L("无法启动核心：%@", error.localizedDescription))
+            let deadline = ContinuousClock.now + .seconds(startupTimeout)
+            let exits: AsyncStream<Exit>
+            do { exits = try spawn() } catch {
+                reportFailure(L("无法启动核心：%@", error.localizedDescription), attempts: failures + 1)
                 return
             }
-            var healthy = false
-            var exitCode: Int32?
-            var iterator = exit.makeAsyncIterator()
+            var healthySince: ContinuousClock.Instant?
+            var exit: Exit?
+            var terminatingSince: ContinuousClock.Instant?
+            var iterator = exits.makeAsyncIterator()
             // Wait until it answers, exits, or takes too long.
             while !Task.isCancelled && !stopping {
-                if process?.isRunning != true { exitCode = await iterator.next(); break }
-                if let health = try? await channel.health(timeout: 1), health.pid == process?.processIdentifier {
-                    healthy = true; break
+                if process?.isRunning != true { exit = await iterator.next(); break }
+                let health = try? await channel.health(timeout: 1)
+                guard !Task.isCancelled else { return }
+                if let health, health.ok, health.pid == process?.processIdentifier, terminatingSince == nil {
+                    healthySince = .now; break
                 }
-                if Date().timeIntervalSince(started) > startupTimeout { process?.terminate() }
+                if let terminatingSince, ContinuousClock.now - terminatingSince > .seconds(2),
+                   let process, process.isRunning {
+                    kill(process.processIdentifier, SIGKILL)
+                    exit = await iterator.next()
+                    break
+                }
+                if terminatingSince == nil, ContinuousClock.now >= deadline {
+                    terminatingSince = .now
+                    if process?.isRunning == true { process?.terminate() }
+                }
                 try? await Task.sleep(for: .milliseconds(100))
             }
-            if healthy, let pid = process?.processIdentifier {
+            if healthySince != nil, let pid = process?.processIdentifier {
+                failure = nil
                 state = .running(pid: pid, owned: true)
-                exitCode = await iterator.next()
+                exit = await iterator.next()
             }
             if stopping || Task.isCancelled { break }
-            if Date().timeIntervalSince(started) > 60 { failures = 0 }
+            process = nil
+            if let healthySince, ContinuousClock.now - healthySince >= .seconds(60) {
+                failures = 0; repetitions = 0; lastReason = nil
+            }
             let delay = backoff(failures)
-            failures += 1; restarts += 1
-            let code = exitCode.map { $0 == 75 ? L("另一个核心正在运行") : L("退出码 %@", $0) } ?? L("已退出")
-            let detail = log.lastLine.map { L("%@：%@", code, $0) } ?? code
-            state = .restarting(after: delay, reason: detail)
+            failures += 1
+            launchRefusedByLock = exit.map { !$0.signalled && $0.status == 75 } ?? false
+            let code = terminatingSince != nil ? L("核心启动超时") :
+                exit.map { exit in
+                    if exit.signalled { return L("被信号 %@ 终止", exit.status) }
+                    return exit.status == 75 ? L("另一个核心正在运行") : L("退出码 %@", exit.status)
+                } ?? L("已退出")
+            let detail = exit?.logLine.map { L("%@：%@", code, $0) } ?? code
+            repetitions = detail == lastReason ? repetitions + 1 : 1
+            lastReason = detail
+            reportFailure(detail, attempts: failures, retryAfter: repetitions < 4 ? delay : nil)
+            guard repetitions < 4 else { return }
             try? await Task.sleep(for: .seconds(delay))
+            if !Task.isCancelled { restarts += 1 }
         }
         if stopping { state = .stopped }
     }
 
-    private func spawn() throws -> AsyncStream<Int32> {
-        let (stream, continuation) = AsyncStream<Int32>.makeStream(bufferingPolicy: .bufferingNewest(1))
+    private func spawn() throws -> AsyncStream<Exit> {
+        let (stream, continuation) = AsyncStream<Exit>.makeStream(bufferingPolicy: .bufferingNewest(1))
         let process = Process()
         process.executableURL = launch.executable
         process.arguments = launch.arguments
@@ -182,12 +241,22 @@ public struct CoreLaunch: Sendable, Equatable {
         process.standardError = pipe
         let log = log
         log.beginRun()
+        let stderrDrained = DispatchSemaphore(value: 0)
         pipe.fileHandleForReading.readabilityHandler = { handle in
             let data = handle.availableData
-            if data.isEmpty { handle.readabilityHandler = nil } else { log.append(data) }
+            if data.isEmpty {
+                handle.readabilityHandler = nil
+                stderrDrained.signal()
+            } else {
+                log.append(data)
+            }
         }
         process.terminationHandler = { p in
-            continuation.yield(p.terminationStatus)
+            // Stderr and process completion arrive on separate queues. If a child kept stderr open,
+            // keep the timeout short and still allow the supervisor to recover.
+            _ = stderrDrained.wait(timeout: .now() + .milliseconds(200))
+            continuation.yield(Exit(status: p.terminationStatus, signalled: p.terminationReason == .uncaughtSignal,
+                                    logLine: log.lastLine))
             continuation.finish()
         }
         try process.run()

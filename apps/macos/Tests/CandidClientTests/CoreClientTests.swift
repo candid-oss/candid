@@ -122,22 +122,66 @@ private struct Sandbox {
         let box = try Sandbox("crash"); defer { box.remove() }
         let supervisor = CoreSupervisor(launch: box.launch())
         supervisor.backoff = { 0.2 * pow(2, Double($0)) }
-        var states: [CoreSupervisor.State] = []
-        supervisor.onChange = { states.append($0) }
+        var delays: [Double] = []
+        supervisor.onChange = { [weak supervisor] in
+            if case .restarting = $0, let retryAt = supervisor?.failure?.retryAt {
+                delays.append(retryAt.timeIntervalSinceNow)
+            }
+        }
         supervisor.start()
         try await waitFor("first core") { ownedPID(supervisor) != nil }
         let first = try #require(ownedPID(supervisor))
         kill(first, SIGKILL)
         try await waitFor("restarted core") { ownedPID(supervisor).map { $0 != first } ?? false }
         #expect(supervisor.restarts == 1)
-        #expect(states.contains { if case .restarting(let after, _) = $0 { return after == 0.2 }; return false })
+        #expect(delays.count == 1 && abs(delays[0] - 0.2) < 0.05)
         // The data root survives a hard kill: the new core reopens it and answers.
         #expect(try await supervisor.channel.status().phase == "ready")
         let second = try #require(ownedPID(supervisor))
         kill(second, SIGKILL)
         try await waitFor("second restart") { ownedPID(supervisor).map { $0 != second } ?? false }
-        #expect(states.contains { if case .restarting(let after, _) = $0 { return after == 0.4 }; return false }, "backoff doubles")
+        #expect(delays.count == 2 && abs(delays[1] - 0.4) < 0.05, "backoff doubles")
         supervisor.stop()
+    }
+
+    @Test func repeatedFailuresStopAndAnExplicitRetryCanRecover() async throws {
+        let box = try Sandbox("repeat"); defer { box.remove() }
+        var launch = box.launch()
+        launch.executable = box.dir.appendingPathComponent("synthetic-core")
+        let marker = box.dir.appendingPathComponent("repaired")
+        let counts = box.dir.appendingPathComponent("launch-count")
+        let fixture = """
+            #!/bin/sh
+            echo attempt >> '\(counts.path)'
+            if [ -f '\(marker.path)' ]; then exec '\(coreBinary.path)' "$@"; fi
+            echo 'SYNTHETIC missing dependency' >&2
+            exit 1
+            """
+        try fixture.write(to: launch.executable, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: launch.executable.path)
+        let supervisor = CoreSupervisor(launch: launch)
+        supervisor.backoff = { _ in 0.05 }
+        var failures: [CoreSupervisor.Failure] = []
+        supervisor.onChange = { [weak supervisor] state in
+            switch state {
+            case .failed, .restarting:
+                if let failure = supervisor?.failure { failures.append(failure) }
+            default: break
+            }
+        }
+        supervisor.start()
+        defer { supervisor.stop() }
+        try await waitFor("automatic retries stopped") { failures.last?.attempts == 4 && failures.last?.retryAt == nil }
+        #expect(failures.dropLast().allSatisfy { $0.retryAt != nil })
+        #expect(failures.map(\.attempts) == [1, 2, 3, 4])
+        #expect(failures.allSatisfy { $0.reason.contains("SYNTHETIC missing dependency") })
+        try "".write(to: marker, atomically: true, encoding: .utf8)
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(try String(contentsOf: counts, encoding: .utf8).split(separator: "\n").count == 4)
+        #expect(ownedPID(supervisor) == nil)
+        supervisor.start()
+        try await waitFor("manual retry recovered") { ownedPID(supervisor) != nil }
+        #expect(try await supervisor.channel.health().ok)
     }
 
     @Test func aSecondAppUsesTheRunningCoreInsteadOfStartingAnother() async throws {

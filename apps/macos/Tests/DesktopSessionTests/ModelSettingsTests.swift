@@ -1,11 +1,33 @@
 import AppKit
 import AIProviders
+import CandidLocalization
 import Foundation
 import SwiftUI
 import Testing
 @testable import Candid
 
 @MainActor @Suite(.serialized) struct ModelSettingsTests {
+    @Test func destinationsRespectLoopbackAndCurrentSourceGrants() {
+        let local = AIProvider(name: "SYNTHETIC loopback", api: .openaiChat,
+                               baseURL: "http://127.0.0.1:43210/v1", destination: .selfHosted)
+        let remote = AIProvider(name: "SYNTHETIC online", api: .openaiChat,
+                                baseURL: "https://model.invalid/v1", destination: .cloud)
+        #expect(AIDataDestination.label(local, allowRemote: false, approvedSources: []) == L("去向：仅本机"))
+        #expect(AIDataDestination.label(remote, allowRemote: false) == L("去向：仅允许本机，等待本机模型"))
+        #expect(AIDataDestination.label(remote, approvedSources: []) == L("去向：%@，等待来源授权", remote.name))
+
+        let workflows = WorkflowControlModel(channel: { nil })
+        workflows.remoteProviders = [remote]
+        workflows.approvals["import:" + remote.providerID] = true
+        #expect(AIDataDestination.mediaScope(workflows, provider: remote, selected: ["import", "mac_microphone"]).count == 1)
+        #expect(AIDataDestination.mediaScope(workflows, provider: remote, selected: ["mac_microphone"]).isEmpty)
+        var edited = remote
+        edited.baseURL = "https://other-model.invalid/v1"
+        #expect(AIDataDestination.mediaScope(workflows, provider: edited, selected: ["import"]).isEmpty)
+        edited.destination = .onDevice
+        #expect(AIDataDestination.label(edited) == L("%@ 标为本机，实际地址在远程", edited.name))
+    }
+
     @Test func chooserSearchesFiltersAndKeepsUnknownCapabilitiesSelectable() throws {
         var config = AIRuntime.syntheticSample
         let role = try #require(ModelRoleInfo.info("vision"))

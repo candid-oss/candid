@@ -30,4 +30,26 @@ struct FloatingPanelPlacementTests {
         #expect(panel.height < visible.height)
         #expect(panel.width == oversized.width)
     }
+
+    @Test func bottomDockedBallKeepsItsCornerAsThePanelGrows() {
+        let ball = CGRect(x: -64, y: 50, width: 48, height: 48)
+        let up = FloatingPanelPlacement.expandsUp(over: ball, in: visible, desiredHeight: 400)
+        #expect(up)
+        let initial = FloatingPanelPlacement.panelFrame(over: ball, in: visible, size: panelSize, anchoredRight: true, expandsUp: up)
+        let expanded = FloatingPanelPlacement.panelFrame(over: ball, in: visible, size: CGSize(width: 300, height: 400),
+                                                          anchoredRight: true, expandsUp: up)
+        #expect(initial.minY == ball.minY && expanded.minY == ball.minY)
+        #expect(initial.maxX == ball.maxX && expanded.maxX == ball.maxX)
+        #expect(initial.height == 200 && expanded.height == 400)
+        #expect(visible.contains(initial) && visible.contains(expanded))
+    }
+
+    @Test func freeBallDoesNotSwitchSidesAtTheScreenMidpoint() {
+        for x in [visible.midX - 25, visible.midX - 23] {
+            let ball = CGRect(x: x, y: 300, width: 48, height: 48)
+            #expect(!FloatingPanelPlacement.anchoredRight(over: ball, docked: nil, in: visible, width: 320))
+        }
+        let ball = CGRect(x: -100, y: 300, width: 48, height: 48)
+        #expect(FloatingPanelPlacement.anchoredRight(over: ball, docked: nil, in: visible, width: 320))
+    }
 }

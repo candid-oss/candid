@@ -249,7 +249,7 @@ Never switch to a remote model silently. Retries use the configured route. If th
 
 | Location | Controls |
 |---|---|
-| Settings → AI | The only model settings page: service cards grouped as On this Mac and Online, connected, keyed and tested in place; "What each model does" picks one model each for reading screenshots, organizing, and chat and writing; the "Speech" group downloads and chooses the speech model for transcription (see [Speech](speech.en.md#settings)); organizing, the daily spending cap and background processing; the page's Advanced fold holds the network proxy, prompts and fallbacks, organizing details (per-feature sources, remote access and call limits), the voice library and skills |
+| Settings → AI | The only model settings page: service cards grouped as On this Mac and Online, connected, keyed and tested in place; "What each model does" picks one model each for reading screenshots, organizing, and chat and writing; the "Speech" group downloads and chooses the speech model for transcription (see [Speech](speech.en.md#settings)); organizing, the daily spending cap and background processing; the page's Advanced fold holds the network proxy, prompts, organizing details (per-feature sources, remote access and call limits), the voice library and skills |
 | Settings → Connections | Connect external AI tools (MCP, command line, one-click setup) |
 | Settings → Privacy & Access | Authorize content for remote models |
 | Settings → Diagnostics | Model usage and energy, manual processing, screen episodes, and skill runs |
@@ -259,6 +259,8 @@ Connecting a service fills empty assignments for supported tasks from its model 
 The interface no longer asks for prices or context lengths. The daily spending cap defaults to No cap; choosing Set a cap saves an amount in USD through the core, and the page explains that online models without a published price then pause. With a cap, calls already recorded with unknown cost can block spending until the next budget day.
 
 The save format of "AI features" (`features.settings/1`, validated by the core): each feature has exactly four fields, `enabled`, `sources`, `allow_remote` and `daily_calls`. `sources` takes `import`, `mac_microphone`, `mac_system_audio`, `mac_region`. Screenshot excerpts, item extraction, person judgment and activity block summaries can also take `*` or a specific source id. Turning a feature off cancels its queued and running jobs (`feature_disabled`).
+
+Each main task shows its actual destination and which source permissions apply. The core still decides whether each input can leave the Mac under its scope and budget.
 
 Rules:
 

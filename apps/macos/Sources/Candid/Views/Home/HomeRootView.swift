@@ -318,13 +318,14 @@ struct HomeRootView: View {
                                  context: contextSource?.channel, modelConfigured: contextSource?.modelConfigured ?? true,
                                  revision: contextSource?.revision ?? 0, openModel: { openContextSettings("ai") })
                     .accessibilityIdentifier("candid.today")
+                    .requiresCandidCore()
                     .transition(pageTransition)
             case .review, .library:
                 MediaWorkspaceView(store: media, showInTimeline: { openReviewTimeline(at: $0) },
                                    backToReview: { openReviewTimeline() })
                     .transition(pageTransition)
             case .aboutMe:
-                aboutMe.transition(pageTransition)
+                aboutMe.requiresCandidCore().transition(pageTransition)
             case .connections:
                 ConnectionsView(session: session, media: media,
                                 open: { target in
@@ -361,8 +362,6 @@ struct HomeRootView: View {
             .padding(.top, 62)
         } else if session.isDemo {
             AboutMePlaceholder()
-        } else if case .failed(let problem) = TimelineService.shared.phase {
-            AboutMePlaceholder(problem: problem)
         } else {
             AboutMePlaceholder(loading: true)
         }

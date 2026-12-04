@@ -363,9 +363,14 @@ final class SystemLiveTranscription: LiveTranscription, @unchecked Sendable {
 
 // MARK: Microphone
 
+@MainActor protocol VoiceCapture: AnyObject {
+    func start(live: LiveTranscription?, onLevel: @escaping @Sendable (Float) -> Void) throws
+    func stop() -> VoiceClip
+}
+
 /// Opens the microphone through its own `AVAudioEngine` only while held. Collects 16 kHz mono samples and a level
 /// for the waveform; forwards the raw buffers to a live recognizer when there is one.
-final class VoiceRecorder: @unchecked Sendable {
+final class VoiceRecorder: VoiceCapture, @unchecked Sendable {
     static let maximumSeconds: Double = 60
     private var engine: AVAudioEngine?
     private let lock = NSLock()

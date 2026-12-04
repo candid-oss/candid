@@ -32,9 +32,11 @@ This document defines the interface design logic and usage rules of the Candid M
 
 ### Conversation and organization
 
-Conversation lives only in the floating panel: a question uses the time it was sent for nearby records, and history records the time of each question. The main window has no composer. When you open a raw record cited in a reply, the app rereads the authorized evidence through the core and opens it in Review. Review shows a source as unavailable when its content has been removed or access has been revoked.
+The floating panel and main window share a conversation. A question from the ball uses the time it was asked. A question from the main window uses the selected date. Opening a citation rechecks current access through the core and locates the evidence. Returning restores the conversation. A removed or revoked source is shown as unavailable.
 
 Settings → AI → Let Candid Organize shows the value confirmed by the core. If you choose Record Only for Now in the guide, Start Recording first pauses automatic organization. Continuing through the guide with a configured model keeps the library’s current setting. The app rereads the setting from the core after a failed save.
+
+Today, the timeline and About Me share a notice when the core cannot connect. The first failure shows the next automatic retry. Later failures offer a link to the expanded diagnostic. Four identical failures stop retries and offer a manual restart. Audio can still be saved locally.
 
 The core provides activity blocks for the selected day and published threads and insights. When Today cannot read organized results it still shows the raw records (screenshots, windows, AI prompts, recordings), and the floating panel says its prompts are unavailable. Failed reads offer a retry. The app rereads evidence from the core using the reference’s revision, fingerprint and span. It shows the source as unavailable if access has changed or the exact revision can no longer be read.
 
@@ -115,7 +117,7 @@ Ordinary controls use neutral colors that adapt to light and dark mode. Sources,
 | AI actions that may take a while (review, pre-meeting points, run a skill) | `RunButton`: after a click it becomes a spinner plus a description plus "Cancel" (「取消」), and cancel really stops the run | No feedback after the click, cannot be stopped midway |
 | Top-bar icon actions | `ChromeButton` | Hand-drawn square icon buttons |
 | A "more" menu in the top bar or next to a title | `ChromeMenu` | System borderless menu (`menuStyle(.borderlessButton)`, blocked by the style check) |
-| Minor text menus (speed, add fallback) | `QuietMenu` | Same as above |
+| Minor text menus (such as speed) | `QuietMenu` | Same as above |
 | Switch between different views of the same content | `PillSwitcher` | System segmented control |
 | Setting a value (up to about five options) | `CapsuleChoice` | System segmented control, radio buttons |
 | Setting a value (more options) | `MenuChoice`: a light-background capsule showing the current value and a small arrow, with a system menu for the list | System pop-up button, `Picker` |
@@ -233,7 +235,7 @@ Clicking the icon toggles the panel (the owner's pick A, [mockup](../design/mock
 - **The latest block**: its time, the top three apps' icons, its name and main line (two lines). An unorganized block is named "App · window" and has no main line.
 - **Open Candid** (⌘O).
 
-Clicking outside, switching apps or pressing Esc closes the panel; so do any action and Open Candid. The panel reads the core once when it opens and again when the core's data changes while it is open; nothing polls. It uses an `NSStatusItem` with a transient `NSPopover` (`StatusItemController`, `MenuBarPanel`); its state comes from `SurfaceStatus`.
+Collapsing activity details keeps the status, resume time and shortcuts visible. Candid remembers the preference across launches. Clicking outside, switching apps or pressing Esc closes the panel; so do any action and Open Candid. The panel reads the core once when it opens and again when the core's data changes while it is open; nothing polls. It uses an `NSStatusItem` with a transient `NSPopover` (`StatusItemController`, `MenuBarPanel`); its state comes from `SurfaceStatus`.
 
 Only Open Floating Ball (⌥Space) and Help Me Write (⇧⌘J) have global shortcuts by default. When the persistent ball is off, the shortcut shows the ball and its panel temporarily; both disappear when the panel closes. Run Mark This Moment and Capture Allowed Window from the shortcut controls in Settings.
 
@@ -255,7 +257,7 @@ The owner's pick B, "the capsule that stretches" ([mockup](../design/mockups/flo
 
 ## 13. List-plus-detail pages
 
-The Settings sidebar lists General, Recording, Connections, AI, Privacy & Access, and Data, followed by Diagnostics and About; there is no separate Advanced page. The selected page appears on the right: a line under the title says what the page controls, each group of settings is an outlined card, and an Advanced fold at the bottom holds that page's detailed controls (General: system integration; Recording: capture details, windows and sessions; Connections: mail rules; AI: network, prompts and fallbacks, organizing details, voice library, skills). Sources show their status and action in a single row; Manage expands the controls below that row. The AI page is the only place for model settings: service cards grouped as on this Mac and online, and task rows that pick a model from a menu in place. Diagnostics holds health, usage, and processing records. Old routes (such as `models`, `appearance`, `mail-rules`) land on the page that now holds them, unfolded. The guide shows app scope and system permissions together. Users can start recording immediately or open optional model setup. It then shows the first saved record and offers a separate step for importing existing material. [First launch](fresh-start.en.md#overview)
+The Settings sidebar lists General, Recording, Connections, AI, Privacy & Access, and Data, followed by Diagnostics and About; there is no separate Advanced page. The selected page appears on the right: a line under the title says what the page controls, each group of settings is an outlined card, and an Advanced fold at the bottom holds that page's detailed controls (General: system integration; Recording: capture details, windows and sessions; Connections: mail rules; AI: network, prompts, organizing details, voice library, skills). Sources show their status and action in a single row; Manage expands the controls below that row. The AI page is the only place for model settings: service cards grouped as on this Mac and online, and task rows that pick a model from a menu in place. Diagnostics holds health, usage, and processing records. Old routes (such as `models`, `appearance`, `mail-rules`) land on the page that now holds them, unfolded. The guide shows app scope and system permissions together. Users can start recording immediately or open optional model setup. It then shows the first saved record and offers a separate step for importing existing material. [First launch](fresh-start.en.md#overview)
 
 Data settings preview and confirm deletion of desktop records and their descendants before the selected date. Startup no longer sends an automatic desktop retention command.
 

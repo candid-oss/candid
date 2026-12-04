@@ -20,6 +20,65 @@ private final class FakeEngine: SpeechEngine, @unchecked Sendable {
 
 private let clip = VoiceClip(samples: Array(repeating: 0.1, count: 16_000))
 
+enum VoiceStartStage: CaseIterable { case microphone, engine, systemSpeech }
+
+@MainActor private final class VoiceStartGate {
+    private var reply: CheckedContinuation<Bool, Never>?
+    private var arrived: CheckedContinuation<Void, Never>?
+
+    func waitForStart() async {
+        if reply == nil { await withCheckedContinuation { arrived = $0 } }
+    }
+
+    func pause() async -> Bool {
+        await withCheckedContinuation {
+            reply = $0
+            arrived?.resume()
+            arrived = nil
+        }
+    }
+
+    func resume() {
+        reply?.resume(returning: true)
+        reply = nil
+    }
+}
+
+@MainActor private final class CountingCapture: VoiceCapture {
+    private(set) var starts = 0
+    func start(live: LiveTranscription?, onLevel: @escaping @Sendable (Float) -> Void) throws { starts += 1 }
+    func stop() -> VoiceClip { clip }
+}
+
+private final class SuspendedLiveVoice: LiveSpeechEngine {
+    let kind = VoiceEngineKind.system
+    let availability: @Sendable () async -> Bool
+    init(availability: @escaping @Sendable () async -> Bool) { self.availability = availability }
+    func available() async -> Bool { await availability() }
+    func startLive(onPartial: @escaping @Sendable (String) -> Void) throws -> LiveTranscription {
+        Issue.record("A released gesture started live recognition")
+        throw CancellationError()
+    }
+    func transcribe(_ clip: VoiceClip) async throws -> String { throw CancellationError() }
+}
+
+@MainActor @Test(arguments: VoiceStartStage.allCases)
+func releasingVoiceWhileStartupIsSuspendedNeverStartsCapture(stage: VoiceStartStage) async throws {
+    let gate = VoiceStartGate()
+    let recorder = CountingCapture()
+    let engine = SuspendedLiveVoice { stage == .engine ? await gate.pause() : true }
+    let voice = VoiceInputController(engines: [engine], recorder: recorder,
+        authorizeMicrophone: { stage == .microphone ? await gate.pause() : true },
+        authorizeSystemSpeech: { stage == .systemSpeech ? await gate.pause() : true })
+    let start = try #require(voice.begin())
+    await gate.waitForStart()
+    #expect(voice.end() == nil)
+    gate.resume()
+    await start.value
+    #expect(recorder.starts == 0)
+    #expect(voice.phase == .idle)
+}
+
 @Test func voiceEngineOrderPutsTheChoiceFirstThenBestToLastResort() {
     #expect(VoiceEngines.order(.automatic) == [.local, .cloud, .system])
     #expect(VoiceEngines.order(.local) == [.local, .cloud, .system])

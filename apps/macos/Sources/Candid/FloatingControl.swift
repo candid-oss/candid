@@ -19,7 +19,6 @@ import SwiftUI
     static let detailHeightLimit: CGFloat = 224
 
     private var ball: NSPanel?
-    private var host: BallHostingView?
     private var panel: FloatingKeyPanel?
     private var panelHeight: CGFloat = 160
     private var assistant: FloatingAssistant?
@@ -31,7 +30,6 @@ import SwiftUI
     private var watchingCapsule = false
     /// The ball's own square (the knob) in screen coordinates; the window grows from it toward the screen's middle.
     private var home = NSRect(x: 0, y: 0, width: FloatingControl.windowSize, height: FloatingControl.windowSize)
-    private var capsuleWidth: CGFloat = FloatingControl.ballSize
     var reopenMainWindow: (() -> Void)?
     enum Edge: String { case left, right }
 
@@ -72,9 +70,9 @@ import SwiftUI
     private func showBall(session: DesktopSession, media: MediaWorkspaceStore) {
         let assistant = FloatingAssistant.shared(session: session, media: media)
         self.assistant = assistant
-        if ball == nil { makeBall(assistant) }
+        if ball == nil { makeBall(assistant); restorePosition() }
         guard ball?.isVisible != true, panel?.isVisible != true else { return }
-        restorePosition()
+        layoutBall()
         ball?.orderFrontRegardless()
         watchCapsule()
     }
@@ -93,7 +91,8 @@ import SwiftUI
                                        styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         Self.configure(window)
         window.acceptsMouseMovedEvents = true
-        let host = BallHostingView(rootView: FloatingBallView(assistant: assistant, resized: { [weak self] width in self?.capsuleResized(width) }))
+        let host = BallHostingView(rootView: FloatingBallView(assistant: assistant))
+        host.sizingOptions = []
         host.frame = NSRect(x: 0, y: 0, width: size, height: size)
         host.onClick = { [weak self] in self?.togglePanel() }
         host.onHoldBegan = { [weak self] in
@@ -103,10 +102,10 @@ import SwiftUI
         host.onHoldEnded = { [weak self] in self?.assistant?.endVoice() }
         host.onDrag = { [weak self] origin in self?.move(to: origin) }
         host.onDragEnded = { [weak self] in self?.dragEnded() }
+        host.knobOrigin = { [weak self] in self?.home.origin }
         host.isKnob = { [weak self] point in self?.knobContains(point) ?? true }
         window.contentView = host
         self.ball = window
-        self.host = host
         qaObserver = NotificationCenter.default.addObserver(forName: QASnapshot.command, object: nil, queue: .main) { [weak self] note in
             let line = note.object as? String ?? ""
             MainActor.assumeIsolated { self?.qa(line) }
@@ -127,19 +126,12 @@ import SwiftUI
         window.isReleasedWhenClosed = false
     }
 
-    /// The capsule's width changed: the window follows, keeping the ball (the knob) where it is.
-    private func capsuleResized(_ width: CGFloat) {
-        let width = ceil(max(Self.ballSize, min(width, Self.capsuleMaxWidth)))
-        guard abs(width - capsuleWidth) > 0.5 else { return }
-        capsuleWidth = width
-        layoutBall()
-    }
-
     private func layoutBall() {
         guard let ball else { return }
-        let total = capsuleWidth + Self.margin * 2
+        let total = (assistant?.capsuleWidth ?? Self.ballSize) + Self.margin * 2
         let x = (assistant?.anchoredRight ?? true) ? home.maxX - total : home.minX
-        ball.setFrame(NSRect(x: x, y: home.minY, width: total, height: home.height), display: true)
+        let frame = NSRect(x: x, y: home.minY, width: total, height: home.height)
+        if frame != ball.frame { ball.setFrame(frame, display: true) }
     }
 
     /// Whether a point in the ball window's view hits the knob (where click, hold and drag work); the rest of a
@@ -160,6 +152,7 @@ import SwiftUI
                 guard let self else { return }
                 self.watchingCapsule = false
                 self.watchCapsule()
+                self.layoutBall()
                 self.hideIfTransient()
             }
         }
@@ -195,9 +188,7 @@ import SwiftUI
     /// Dragging moves the knob; the capsule follows.
     private func move(to origin: NSPoint) {
         docked = nil
-        guard let ball else { return }
-        let right = assistant?.anchoredRight ?? true
-        home.origin = NSPoint(x: right ? origin.x + ball.frame.width - Self.windowSize : origin.x, y: origin.y)
+        home.origin = origin
         layoutBall()
     }
 
@@ -215,9 +206,10 @@ import SwiftUI
         guard let screen = screen(for: NSPoint(x: home.midX, y: home.midY)) else { return }
         let visible = screen.visibleFrame
         home.origin = FloatingPanelPlacement.ballOrigin(home, docked: docked, in: visible)
-        assistant?.anchoredRight = home.midX > visible.midX
+        assistant?.anchoredRight = FloatingPanelPlacement.anchoredRight(over: home, docked: docked, in: visible,
+                                                                      width: Self.capsuleMaxWidth + Self.margin * 2)
         layoutBall()
-        if panel?.isVisible == true { placePanel() }
+        if panel?.isVisible == true { resolvePanelDirection(); placePanel() }
     }
 
     // MARK: Panel
@@ -233,10 +225,12 @@ import SwiftUI
             Self.configure(window)
             window.hasShadow = true
             let hosting = NSHostingView(rootView: FloatingPanelView(assistant: assistant, resized: { [weak self] height in self?.resize(height) }).visualStyleFromSettings())
+            hosting.sizingOptions = []
             window.contentView = hosting
             panel = window
         }
         assistant.expanded = true
+        if panel?.isVisible != true { resolvePanelDirection() }
         placePanel()
         if panel?.isVisible != true {
             panel?.orderFrontRegardless()
@@ -270,12 +264,22 @@ import SwiftUI
         if panel?.isVisible == true { placePanel() }
     }
 
-    /// Over the ball's corner: top edges aligned, the panel's outer edge where the ball's is, kept on screen.
+    private func resolvePanelDirection() {
+        guard let assistant, let screen = screen(for: NSPoint(x: home.midX, y: home.midY)) else { return }
+        let knob = home.insetBy(dx: Self.margin, dy: Self.margin)
+        let visible = screen.visibleFrame
+        assistant.panelExpandsUp = FloatingPanelPlacement.expandsUp(over: knob, in: visible,
+                                                                   desiredHeight: max(panelHeight, 420))
+        assistant.panelHeightLimit = assistant.panelExpandsUp ? visible.maxY - knob.minY : knob.maxY - visible.minY
+    }
+
+    /// Anchor the panel to the ball for the entire session, including when the input and answer grow.
     private func placePanel() {
         guard let panel, let screen = screen(for: NSPoint(x: home.midX, y: home.midY)) else { return }
         panel.setFrame(FloatingPanelPlacement.panelFrame(over: home.insetBy(dx: Self.margin, dy: Self.margin), in: screen.visibleFrame,
                                                         size: CGSize(width: Self.panelWidth, height: panelHeight),
-                                                        anchoredRight: assistant?.anchoredRight ?? true),
+                                                        anchoredRight: assistant?.anchoredRight ?? true,
+                                                        expandsUp: assistant?.panelExpandsUp ?? false),
                        display: true)
     }
 
@@ -322,6 +326,12 @@ extension FloatingControl {
                 home.origin.x = docked == .left ? screen.visibleFrame.minX : screen.visibleFrame.maxX - Self.windowSize
             }
             settleBall()
+        case "place bottom-right":
+            if let screen = screen(for: NSPoint(x: home.midX, y: home.midY)) {
+                docked = .right
+                home.origin = NSPoint(x: screen.visibleFrame.maxX - Self.windowSize, y: screen.visibleFrame.minY)
+                settleBall()
+            }
         case "recording screen": status.applyPreview("recording")
         case "recording audio": status.applyPreview("audio")
         case "recording clear": status.applyPreview("clear")
@@ -367,6 +377,16 @@ extension FloatingControl {
         image.unlockFocus()
         guard let tiff = image.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) else { return }
         try? png.write(to: url)
+        if ProcessInfo.processInfo.arguments.contains("--qa-ball-geometry"), let assistant {
+            let isPanel = first === panel
+            let offset = Self.ballSize / 2 + (isPanel ? 0 : Self.margin)
+            let x = assistant.anchoredRight ? first.frame.maxX - offset : first.frame.minX + offset
+            let y = isPanel && assistant.panelExpandsUp ? first.frame.minY + offset : first.frame.maxY - offset
+            let fields = ["knobX": x, "knobY": y, "width": first.frame.width, "height": first.frame.height]
+            if let data = try? JSONEncoder().encode(fields) {
+                try? data.write(to: url.deletingPathExtension().appendingPathExtension("json"), options: .atomic)
+            }
+        }
     }
 }
 
@@ -391,6 +411,7 @@ final class BallHostingView: NSHostingView<FloatingBallView> {
     var onHoldEnded: () -> Void = {}
     var onDrag: (NSPoint) -> Void = { _ in }
     var onDragEnded: () -> Void = {}
+    var knobOrigin: () -> NSPoint? = { nil }
     /// Whether a point (view coordinates) is on the knob; elsewhere on a stretched capsule its buttons take the click.
     var isKnob: (NSPoint) -> Bool = { _ in true }
     static let holdDelay: Duration = .milliseconds(350)
@@ -411,7 +432,7 @@ final class BallHostingView: NSHostingView<FloatingBallView> {
         passThrough = !isKnob(convert(event.locationInWindow, from: nil))
         if passThrough { super.mouseDown(with: event); return }
         pressStart = NSEvent.mouseLocation
-        originStart = window?.frame.origin
+        originStart = knobOrigin()
         dragging = false; holding = false
         holdTask?.cancel()
         holdTask = Task { @MainActor [weak self] in

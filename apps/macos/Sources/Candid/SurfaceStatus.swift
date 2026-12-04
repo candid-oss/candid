@@ -22,6 +22,7 @@ import SwiftUI
         let detail: String
         /// The ball's single line: 「截图停了：需要授权」.
         let short: String
+        var available: String?
         var actionTitle: String?
         var fix: HealthMonitor.Item.Fix?
     }
@@ -44,6 +45,7 @@ import SwiftUI
         case "audio": preview = .init(capture: .audio, clock: "47:12")
         case "paused": preview = .init(capture: .paused, resumeAt: Calendar.current.date(bySettingHour: 16, minute: 30, second: 0, of: Date()))
         case "problem": preview = .init(capture: .problem)
+        case "toggle-details": MenuBarPanel.toggleActivityDetails()
         default: preview = nil
         }
     }
@@ -90,7 +92,15 @@ import SwiftUI
     var problems: [Problem] {
         guard let session, let media else { return [] }
         var out: [Problem] = []
-        for item in HealthMonitor.shared.problems { out.append(Self.problem(item)) }
+        if let failure = TimelineService.shared.coreFailure {
+            let canOpen = failure.attempts > 1 || failure.retryAt == nil
+            out.append(Problem(id: "core", title: CoreInterruptionView.title,
+                               detail: CoreInterruptionView.nextStep(failure), short: CoreInterruptionView.title,
+                               available: CoreInterruptionView.available,
+                               actionTitle: canOpen ? L("查看原因") : nil,
+                               fix: canOpen ? .settings(CoreInterruptionView.diagnosticsRoute) : nil))
+        }
+        for item in HealthMonitor.shared.problems where item.id != "core" { out.append(Self.problem(item)) }
         if let error = session.error { out.append(Problem(id: "error", title: L("记录出错"), detail: error, short: L("记录出错"))) }
         if let error = media.error { out.append(Problem(id: "media-error", title: L("录音出错"), detail: error, short: L("录音出错"))) }
         let known = Set(out.map(\.id))
@@ -100,9 +110,6 @@ import SwiftUI
         if !session.isDemo, session.textEnabled, !session.accessibilityPermission, !known.contains("ax") {
             out.append(Self.problem(id: "ax"))
         }
-        if case .failed(let why) = TimelineService.shared.phase, !known.contains("core") {
-            out.append(Problem(id: "core", title: L("Candid 没连上"), detail: why, short: L("Candid 没连上")))
-        }
         return out
     }
 
@@ -111,8 +118,10 @@ import SwiftUI
     private static func problem(id: String) -> Problem {
         switch id {
         case "ax": Problem(id: id, title: L("读不到文字"), detail: L("需要辅助功能授权"), short: L("读不到文字：需要授权"),
+                           available: L("仍可记录使用应用的时间，也可以录音。"),
                            actionTitle: L("去授权"), fix: .grant(.accessibility))
         default: Problem(id: "screen", title: L("截图停了"), detail: L("需要屏幕录制授权"), short: L("截图停了：需要授权"),
+                         available: L("应用活动和录音仍可记录。"),
                          actionTitle: L("去授权"), fix: .grant(.screen))
         }
     }
@@ -120,17 +129,18 @@ import SwiftUI
     private static func problem(_ item: HealthMonitor.Item) -> Problem {
         switch item.id {
         case "screen", "ax": problem(id: item.id)
-        case "core": Problem(id: item.id, title: L("Candid 没连上"), detail: item.detail, short: L("Candid 没连上"),
-                             actionTitle: item.fixTitle, fix: item.fix)
         case "storage": Problem(id: item.id, title: L("截图存储快满了"), detail: item.detail, short: L("截图存储快满了"),
+                                available: L("应用活动和录音仍可记录。"),
                                 actionTitle: item.fixTitle, fix: item.fix)
         case "models": Problem(id: item.id, title: L("模型连不上"), detail: item.detail, short: L("模型连不上"),
+                               available: L("仍可记录和回看已有资料。"),
                                actionTitle: item.fixTitle, fix: item.fix)
         default: Problem(id: item.id, title: item.title, detail: item.detail, short: item.title, actionTitle: item.fixTitle, fix: item.fix)
         }
     }
 
     func fix(_ problem: Problem) {
+        if problem.id == "core" { CoreInterruptionView.showDiagnostics(); return }
         guard let fix = problem.fix else { return }
         HealthMonitor.shared.perform(fix)
     }

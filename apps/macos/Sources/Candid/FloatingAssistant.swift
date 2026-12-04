@@ -45,17 +45,26 @@ enum FloatingPreferences {
     private(set) var resolved: VoiceEngineKind?
     private(set) var lastEngine: VoiceEngineKind?
 
-    private let recorder = VoiceRecorder()
+    private let recorder: any VoiceCapture
+    private let authorizeMicrophone: () async -> Bool
+    private let authorizeSystemSpeech: () async -> Bool
     private var live: LiveTranscription?
     private var liveKind: VoiceEngineKind?
     private var started: Date?
     private var task: Task<Void, Never>?
+    private var hold: UUID?
     private let defaults: UserDefaults
     let engines: [any SpeechEngine]
 
-    init(defaults: UserDefaults = .standard, engines: [any SpeechEngine]? = nil) {
+    init(defaults: UserDefaults = .standard, engines: [any SpeechEngine]? = nil,
+         recorder: any VoiceCapture = VoiceRecorder(),
+         authorizeMicrophone: @escaping () async -> Bool = { await VoiceRecorder.authorize() },
+         authorizeSystemSpeech: @escaping () async -> Bool = { await SystemVoiceEngine.authorize() }) {
         self.defaults = defaults
         self.engines = engines ?? Self.standardEngines(defaults: defaults)
+        self.recorder = recorder
+        self.authorizeMicrophone = authorizeMicrophone
+        self.authorizeSystemSpeech = authorizeSystemSpeech
     }
 
     static func standardEngines(defaults: UserDefaults) -> [any SpeechEngine] {
@@ -75,41 +84,69 @@ enum FloatingPreferences {
     func refreshResolved() async { resolved = await VoiceEngines.pick(choice, from: engines)?.kind }
 
     /// Microphone on. The best engine is chosen now; the system one also writes live words.
-    func begin() async {
-        guard phase != .listening, phase != .transcribing else { return }
-        task?.cancel()
+    @discardableResult func begin() -> Task<Void, Never>? {
+        guard phase != .listening, phase != .transcribing else { return nil }
+        let id = UUID()
+        let pressedAt = Date()
+        hold = id
         partial = ""; levels = Array(repeating: 0, count: levels.count)
         phase = .listening
-        started = Date()
-        guard await VoiceRecorder.authorize() else { phase = .failed(VoiceInputError.microphonePermission.localizedDescription); return }
-        guard phase == .listening else { return } // released while the permission prompt was up
+        let task = Task { await openMicrophone(hold: id, pressedAt: pressedAt) }
+        self.task = task
+        return task
+    }
+
+    private func openMicrophone(hold id: UUID, pressedAt: Date) async {
+        guard hold == id else { return }
+        let authorized = await authorizeMicrophone()
+        guard hold == id else { return }
+        guard authorized else {
+            finishHold()
+            phase = .failed(VoiceInputError.microphonePermission.localizedDescription)
+            return
+        }
         let engine = await VoiceEngines.pick(choice, from: engines)
+        guard hold == id else { return }
         resolved = engine?.kind
         live = nil; liveKind = nil
         if let engine = engine as? LiveSpeechEngine {
             // macOS recognition needs its own permission; the built-in model only the microphone.
-            let permitted = engine.kind == .system ? await SystemVoiceEngine.authorize() : true
+            let permitted = engine.kind == .system ? await authorizeSystemSpeech() : true
+            guard hold == id else { return }
             if permitted {
-                live = try? engine.startLive(onPartial: { [weak self] text in Task { @MainActor in self?.partial = text } })
+                live = try? engine.startLive(onPartial: { [weak self] text in
+                    Task { @MainActor in if self?.hold == id { self?.partial = text } }
+                })
                 liveKind = live == nil ? nil : engine.kind
             }
         }
         do {
-            try recorder.start(live: live, onLevel: { [weak self] level in Task { @MainActor in self?.push(level) } })
+            try recorder.start(live: live, onLevel: { [weak self] level in
+                Task { @MainActor in if self?.hold == id { self?.push(level) } }
+            })
+            started = pressedAt
         } catch {
             live?.cancel(); live = nil
+            finishHold()
             phase = .failed(error.localizedDescription)
         }
     }
 
     /// Microphone off; returns the words, or nil (and an explained `.failed`) when there are none.
-    func end() async -> String? {
+    func end() -> Task<String?, Never>? {
         guard phase == .listening else { return nil }
+        finishHold()
+        guard let started else { phase = .idle; return nil }
+        self.started = nil
         let clip = recorder.stop()
-        let held = Date().timeIntervalSince(started ?? Date())
-        phase = .transcribing
-        defer { if phase == .transcribing { phase = .idle } }
+        let held = Date().timeIntervalSince(started)
         guard held >= 0.4, clip.seconds >= 0.3 else { live?.cancel(); live = nil; phase = .failed(VoiceInputError.tooShort.localizedDescription); return nil }
+        phase = .transcribing
+        return Task { await transcribe(clip) }
+    }
+
+    private func transcribe(_ clip: VoiceClip) async -> String? {
+        defer { if phase == .transcribing { phase = .idle } }
         var tried: Set<VoiceEngineKind> = []
         if let live, let kind = liveKind {
             self.live = nil
@@ -131,9 +168,16 @@ enum FloatingPreferences {
 
     func cancel() {
         guard phase == .listening else { return }
-        _ = recorder.stop()
+        finishHold()
+        if started != nil { _ = recorder.stop(); started = nil }
         live?.cancel(); live = nil
         phase = .idle
+    }
+
+    private func finishHold() {
+        hold = nil
+        task?.cancel()
+        task = nil
     }
 
     func dismissError() { if case .failed = phase { phase = .idle } }
@@ -189,8 +233,10 @@ struct CallOffer: Equatable {
     private(set) var askedAt: UUID?
     private(set) var notice: String?
     private(set) var callOffer: CallOffer?
-    /// Which side the ball grows toward: true when it sits on the right half of its screen.
+    /// Which outer corner holds the knob. Recomputed when the window is placed, never as content changes.
     var anchoredRight = true
+    var panelExpandsUp = false
+    var panelHeightLimit: CGFloat = 420
     @ObservationIgnored private var noticeTask: Task<Void, Never>?
     @ObservationIgnored private var callTask: Task<Void, Never>?
 
@@ -241,6 +287,15 @@ struct CallOffer: Equatable {
         if status.audioRecording { return .recording(status.audioClock ?? "") }
         if !expanded, let notice { return .notice(notice) }
         return .idle
+    }
+
+    var capsuleWidth: CGFloat {
+        switch capsule {
+        case .idle: FloatingControl.ballSize
+        case .recording: 172
+        case .call, .problem, .notice: 276
+        case .voice: FloatingControl.capsuleMaxWidth
+        }
     }
 
     /// The question asked from the ball and its answer (nil until something was asked here).
@@ -347,12 +402,13 @@ struct CallOffer: Equatable {
     /// Hold the ball (or the panel's microphone): the words show live in the capsule.
     func beginVoice() {
         guard voiceEnabled, !session.isDemo else { return }
-        Task { await voice.begin() }
+        voice.begin()
     }
 
     func endVoice() {
+        guard let transcription = voice.end() else { return }
         Task {
-            guard let text = await voice.end() else { return }
+            guard let text = await transcription.value else { return }
             acceptTranscript(text)
         }
     }

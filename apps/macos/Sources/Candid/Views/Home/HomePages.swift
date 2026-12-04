@@ -14,14 +14,11 @@ struct HomeNav: View {
 /// A destination for the understanding layer once it is available.
 struct AboutMePlaceholder: View {
     var loading = false
-    var problem: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s) {
             Text(L("关于我")).typography(.title).accessibilityAddTraits(.isHeader)
-            if let problem {
-                InlineMessage(kind: .error, text: problem)
-            } else if loading {
+            if loading {
                 ProgressView().controlSize(.small).accessibilityLabel(L("正在加载认识"))
             } else {
                 Text(L("还没有可查看的认识条目。")).typography(.body).foregroundStyle(.secondary)

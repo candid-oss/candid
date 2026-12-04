@@ -36,7 +36,10 @@ struct AIDataPermissionsView: View {
             }
         }
         SettingsGroup(title: L("时间线与技能")) {
-            if let error = automation.error { InlineMessage(kind: .error, text: error) }
+            if let error = automation.error {
+                FunctionProblemView(title: L("外发权限操作未完成"), available: L("仍可记录和回看已有资料。"),
+                                    actionTitle: L("重新读取")) { Task { await automation.refresh(includeRuns: false) } }.help(error)
+            }
             Text(L("允许这些时间线来源发送给远程模型。各功能仍需单独允许使用远程模型。"))
                 .typography(.secondary).foregroundStyle(.secondary)
             let sources = automation.sources.filter(\.readable)
