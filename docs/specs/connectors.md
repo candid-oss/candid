@@ -290,7 +290,7 @@ AI agent 会话（引用型）见 [AI 会话连接器](agent-transcripts.md)，�
 | 项 | 状态 | 说明 |
 |---|---|---|
 | 统一的连接器接口 | 未实现 | 规格是每个连接器五个能力；代码里 Rust 是按 `kind` 分发的函数，Swift 日历连接器有 `Connector` 协议，agent 会话与桌面采集各走各的（见[代码里的实际形态](#shape)）。第三方连接器要写之前需要补齐 |
-| 入库协议与本地通道的契约快照 | 未实现 | `IngestBatch` 与 `/local/ingest`、`/local/connectors` 没有快照，见[契约清单](../contracts/README.md) |
+| 入库协议与本地通道的契约快照 | 部分实现 | 已有桌面入库、读取、重复投递和项目授权撤销的样例。完整入库 schema 与本地路由清单待补。[契约清单](../contracts/README.md) |
 | `backfill(range)` 可中断续跑 | 未实现 | Rust 侧只有 `backfill_days` 限定首次范围 |
 | 日历与提醒事项实机验收 | 未验证 | 入库已通过合成端到端测试；已授权的 EventKit 只读验收见[待办](../roadmap.md#calendar-acceptance) |
 | 系统日历与提醒事项的修改和删除 | 待定 | 目前同一来源键的改动进冲突区；暂未同步删除，见[待办](../roadmap.md#calendar-mutations) |

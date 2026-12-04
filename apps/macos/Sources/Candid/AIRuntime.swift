@@ -1,4 +1,5 @@
 import AIProviders
+import CandidClient
 import CandidLocalization
 import DesktopPlatform
 import Foundation
@@ -41,17 +42,17 @@ import Foundation
     let store: ProviderConfigStore
     let secrets: SecretStore
     let sink: AIUsageSink & AIUsageSource
-    let client: AIClient
+    private let coreChannel: @MainActor () -> LocalChannel?
+    lazy var client = AIClient(configStore: store, coreComplete: { [weak self] request, model, context in
+        guard let self else { throw AIError.network(L("时间线库尚未打开")) }
+        return try await self.coreComplete(request, model: model, context: context)
+    })
 
     init(store: ProviderConfigStore = JSONFileProviderConfigStore(), secrets: SecretStore = KeychainSecretStore(),
-         sink: AIUsageSink & AIUsageSource = JSONLUsageSink()) {
+         sink: AIUsageSink & AIUsageSource = JSONLUsageSink(),
+         coreChannel: @escaping @MainActor () -> LocalChannel? = { TimelineService.shared.channel }) {
         self.store = store; self.secrets = secrets; self.sink = sink
-        let bridge: AIClient.CoreComplete?
-        if Self.isTesting { bridge = nil }
-        else { bridge = { request, model, context in
-            try await AIRuntime.shared.coreComplete(request, model: model, context: context)
-        } }
-        client = AIClient(configStore: store, secrets: secrets, usage: sink, usageSource: sink, coreComplete: bridge)
+        self.coreChannel = coreChannel
     }
 
     func config() -> ProviderConfig { (try? store.load()) ?? ProviderConfig() }
@@ -129,8 +130,12 @@ import Foundation
 extension AIRuntime {
     /// Reconcile once when a core starts, then on each model action. Keys only cross the private socket in memory.
     func syncCore() async throws {
-        guard let channel = TimelineService.shared.channel else { return }
-        let first = coreInitialized != TimelineService.shared.rootPath
+        guard let channel = coreChannel() else { return }
+        try await syncCore(channel)
+    }
+
+    private func syncCore(_ channel: LocalChannel) async throws {
+        let first = coreInitialized != channel.socketPath
         if first && !UserDefaults.standard.bool(forKey: Self.pendingCoreConfig) {
             if let remote: ProviderConfig = try? await channel.post("/local/models", body: ["action": "get"]), !remote.providers.isEmpty, !UserDefaults.standard.bool(forKey: Self.pendingCoreConfig) { try store.save(remote) }
         }
@@ -163,12 +168,11 @@ extension AIRuntime {
             _ = try await channel.send("POST", "/local/models", body: body).checked()
         }
         if !Self.isTesting { UserDefaults.standard.set(false, forKey: Self.pendingCoreConfig) }
-        coreInitialized = TimelineService.shared.rootPath
+        coreInitialized = channel.socketPath
     }
 
     func coreComplete(_ request: ChatRequest, model: ModelRef, context: CallContext) async throws -> ChatResponse {
-        try await syncCore()
-        guard let channel = TimelineService.shared.channel else { throw AIError.network(L("时间线库尚未打开")) }
+        let channel = try await modelChannel()
         let messages: [[String: Any]] = request.messages.map { message in
             var parts: [[String: Any]] = [["type": "text", "text": message.content]]
             for image in message.images ?? [] { parts.append(["type": "image_url", "image_url": ["url": "data:" + image.mimeType + ";base64," + image.data.base64EncodedString()]]) }
@@ -179,8 +183,33 @@ extension AIRuntime {
         let body = try JSONSerialization.data(withJSONObject: payload)
         let data = try await channel.send("POST", "/local/models/complete", body: body, timeout: 150).checked()
         struct Response: Decodable { var text: String; var call_id: String; var usage: Usage?
+            var finish_reason: String?; var served_model: String?
             struct Usage: Decodable { var prompt_tokens: Int?; var completion_tokens: Int? } }
         let response = try JSONDecoder().decode(Response.self, from: data)
-        return ChatResponse(text: response.text, usage: TokenUsage(input: response.usage?.prompt_tokens, output: response.usage?.completion_tokens), callID: response.call_id)
+        return ChatResponse(text: response.text, usage: TokenUsage(input: response.usage?.prompt_tokens, output: response.usage?.completion_tokens),
+                            finishReason: response.finish_reason, servedModel: response.served_model, callID: response.call_id)
+    }
+
+    func transcribeVoice(_ wav: Data, model: ModelRef) async throws -> String {
+        let channel = try await modelChannel()
+        var path = URLComponents()
+        path.path = "/local/speech/transcribe"
+        path.queryItems = [.init(name: "engine", value: "external"),
+                           .init(name: "provider_id", value: model.providerID),
+                           .init(name: "model_id", value: model.modelID)]
+        path.percentEncodedQuery = path.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        guard let url = path.string else { throw VoiceInputError.unavailable(L("没有选云端来源")) }
+        struct Response: Decodable { var text: String }
+        let data = try await channel.send("POST", url, body: wav, timeout: 70).checked()
+        try Task.checkCancellation()
+        return try JSONDecoder().decode(Response.self, from: data).text
+    }
+
+    private func modelChannel() async throws -> LocalChannel {
+        try Task.checkCancellation()
+        guard let channel = coreChannel() else { throw AIError.network(L("时间线库尚未打开")) }
+        try await syncCore(channel)
+        try Task.checkCancellation()
+        return channel
     }
 }

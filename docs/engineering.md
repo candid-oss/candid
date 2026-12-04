@@ -182,6 +182,7 @@ scripts/check.sh
 | 契约测试 | `candid-service/tests/mcp_contract.rs`、`candid-cli/tests/contract.rs` | 对外的工具清单、参数和输出有没有变 | 快照比对 |
 | 升级测试 | `candid-store/tests/schema_upgrade.rs`、`migration.rs` | 旧库能不能升上来，失败能不能回滚 | 用 `core/fixtures/schema-v*.sql` |
 | App 套件 | `apps/macos/script/test.sh` | 样式、本地化、Swift 测试 | 约 400 个 Swift 测试；只在本机跑，CI 上手动触发 |
+| 平台共用契约 | `candid-service/tests/local_contract.rs`、Mac 共用契约套件和 Windows 宿主测试 | 核心、Mac 客户端与 Windows 宿主如何交换请求、回复和错误 | 每组用例从核心生成 |
 | Agent 端到端 | `agents/pi-extension/test/e2e.mjs` | 真实核心加锁定版本的 Pi 加回环模型桩：读写、撤销、提案、越权拒绝、数据中的指令不执行 | |
 | 语音服务 | `services/voice/tests` | 语音接口 | |
 | 文档 | `scripts/check_docs.py` | 链接、双语成对、索引、长度 | |
@@ -197,11 +198,12 @@ scripts/check.sh
 | MCP 工具、命令行、查询输出字段 | 上一条，并看两个契约测试 |
 | 表结构 | 升版本，带升级测试（含失败回滚） |
 | `apps/macos/` | `swift build --package-path apps/macos`，再跑 `apps/macos/script/test.sh` |
+| `apps/windows/` 或共用本地契约样例 | Windows 前端构建与 `cargo test --manifest-path apps/windows/src-tauri/Cargo.toml --locked`；修改样例时再跑 `apps/macos/script/test.sh --context-wire` |
 | `agents/` | `node agents/pi-extension/test/e2e.mjs`（先装依赖、先编出核心） |
 | `services/voice/` | 语音服务的 pytest |
 | 任何 Markdown | `python3 scripts/check_docs.py` |
 
-CI 上每次推送跑：Rust 核心、语音服务（Linux，不含 MLX）、依赖许可证、密钥扫描、文档检查。App 套件不在其中，改了 `apps/macos/` 必须在本机跑。
+CI 在推送主分支、打开或更新拉取请求时运行 Rust 核心、Pi、Windows 宿主与前端、语音服务（Linux，不含 MLX）、依赖许可证、密钥扫描与文档检查。完整 Mac App 套件通过手动触发运行，修改 `apps/macos/` 时也要在本机运行。
 
 ### 4.4 规则
 

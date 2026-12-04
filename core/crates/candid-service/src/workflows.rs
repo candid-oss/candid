@@ -56,10 +56,14 @@ pub(crate) fn authorization_revision() -> u64 {
 pub(crate) fn secret(reference: &str) -> Option<String> {
     SECRETS.get_or_init(Default::default).lock().unwrap().get(reference).cloned()
 }
-fn execute(r: &Value) -> Result<(Value, Value), String> {
-    execute_http(r)
+struct Completion {
+    text: String,
+    usage: Value,
+    finish_reason: Option<String>,
+    served_model: Option<String>,
 }
-fn execute_http(r: &Value) -> Result<(Value, Value), String> {
+
+fn execute_http(r: &Value) -> Result<Completion, String> {
     let p = &r["provider"];
     let raw = p["base_url"]
         .as_str()
@@ -188,7 +192,7 @@ fn execute_http(r: &Value) -> Result<(Value, Value), String> {
         return Err("output_limit".into());
     }
     let v: Value = serde_json::from_slice(&b).map_err(|_| "bad_json")?;
-    if anthropic {
+    let (text, usage, finish_reason) = if anthropic {
         let text = v["content"]
             .as_array()
             .ok_or("invalid_output")?
@@ -197,16 +201,23 @@ fn execute_http(r: &Value) -> Result<(Value, Value), String> {
             .filter_map(|b| b["text"].as_str())
             .collect::<Vec<_>>()
             .join("");
-        Ok((
-            json!(text),
+        (
+            text,
             json!({"prompt_tokens":v["usage"]["input_tokens"],"completion_tokens":v["usage"]["output_tokens"],"cache_read_tokens":v["usage"]["cache_read_input_tokens"],"cache_write_tokens":v["usage"]["cache_creation_input_tokens"]}),
-        ))
+            v["stop_reason"].as_str(),
+        )
     } else {
         let text = v["choices"][0]["message"]["content"]
             .as_str()
             .ok_or("invalid_output")?;
-        Ok((json!(text), v["usage"].clone()))
-    }
+        (text.into(), v["usage"].clone(), v["choices"][0]["finish_reason"].as_str())
+    };
+    Ok(Completion {
+        text,
+        usage,
+        finish_reason: finish_reason.map(str::to_owned),
+        served_model: v["model"].as_str().map(str::to_owned),
+    })
 }
 /// One full pass without any gating: voice cleanup, every scan, then at most one job. Tests drive the worker with it;
 /// the service runs [`crate::background::Background`], which only runs what changed or came due.
@@ -606,13 +617,13 @@ pub fn complete(store: &SharedStore, v: &Value) -> Result<Value, String> {
         let call = s.workflow_call_start(&r).map_err(|e| e.message())?;
         (r, call)
     };
-    match execute(&r) {
-        Ok((output, usage)) => {
+    match execute_http(&r) {
+        Ok(Completion { text, usage, finish_reason, served_model }) => {
             let s = lock(store);
             let _ = s.workflow_route_recovered(&r["provider"]);
             s.workflow_call_finish(&call, "ok", None, &usage)
                 .map_err(|e| e.message())?;
-            Ok(json!({"text":output,"usage":usage,"call_id":call}))
+            Ok(json!({"text":text,"usage":usage,"call_id":call,"finish_reason":finish_reason,"served_model":served_model}))
         }
         Err(e) => {
             let _ = lock(store).workflow_call_finish(
@@ -632,7 +643,8 @@ fn call_once(store: &SharedStore, r: &Value) -> Result<Value, String> {
         .map_err(|e| e.message())?;
     let response = execute_http(r);
     match response {
-        Ok((output, usage)) => {
+        Ok(Completion { text, usage, .. }) => {
+            let output = Value::String(text);
             if r["speech"] == true { note_voice_cpu(&output); note_voice_cpu(&usage); }
             let s = lock(store);
             let _ = s.workflow_route_recovered(&r["provider"]);

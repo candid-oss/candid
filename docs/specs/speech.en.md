@@ -47,10 +47,10 @@ Apple-silicon Macs only; elsewhere the download button is disabled and only exte
 
 - **The download source is a choice**: Hugging Face or ModelScope, changed in the "Download source" row of settings; a choice the user made is never overwritten, and on a Chinese-language system the first visit picks ModelScope. Measured on one machine: ModelScope about 16 MB/s, hf-mirror about 1.7 MB/s, direct Hugging Face often unreachable; the 2.47 GB model downloaded in 275 seconds from ModelScope. Both sources serve identical files (every catalogue SHA-256 was checked), so a file is verified against the same catalogue whichever source it came from, and what was already downloaded can continue after switching. The catalogue gives each model's repository name on the mirror (MOSS is `openmoss/MOSS-Transcribe-Diarize` on ModelScope). Download requests carry a generic client name (`candid-core/<version>`); ModelScope's download CDN refuses requests without one.
 - **Network requests happen only when the user clicks Download.** Downloads are registered as job kind `speech.download` (light), run on a background thread and account CPU.
-- Resumable (HTTP Range); each file is checked for size, then SHA-256; a mismatch deletes the file and reports "the downloaded file failed verification and was deleted; please try again".
+- Downloads resume with HTTP Range. The core checks the returned start offset and total size before appending. It also checks the file size and SHA-256. A mismatch discards that file and asks the user to retry.
 - Once every file passes, a `.verified` marker is written; afterwards only the marker and file sizes are checked, hashes are not recomputed.
-- Progress reaches the app as the change-feed `speech` event, at most once a second. Downloads can be cancelled; after a failure, Download starts again.
-- Deleting a model first stops its server; deleting the last model deletes the runtime too.
+- Progress reaches the app as the change-feed `speech` event. Cancellation and connection interruptions preserve partial files for the next download. Verified models are ready to use.
+- Wait for downloading, loading or transcription to finish before deleting a model. Deletion stops its idle server and removes its partial downloads. The runtime can be removed once there are no models and no active downloads.
 - Files live in a speech directory outside the library: `CANDID_SPEECH_DIR`, else `<library parent>/speech`. They can be downloaded again, and backups and library moves leave them out (see [Data locations and migration](../data-migration.md)).
 
 <a id="supervision"></a>
@@ -86,7 +86,9 @@ Apple-silicon Macs only; elsewhere the download button is disabled and only exte
 - The app converts microphone audio to 16 kHz WAV and posts it to `POST /local/speech/transcribe`; about every 0.8 seconds it sends a preview (`?preview=1`), with at most one request in flight; on release it sends the final one and the result is inserted into the text field.
 - The core uses the fastest downloaded model: Qwen3-ASR, then SenseVoice, then MOSS; normal priority.
 - Only the final request accounts the voice input as `speech.dictate` (accounting only, never queued).
-- With no model downloaded it returns 409 `waiting_speech_model` and the app points to Settings; the app can also use macOS speech recognition or a cloud source the user chose in floating-ball settings (see [Open items](#open)).
+- With no model downloaded it returns 409 `waiting_speech_model` and the app points to Settings; the app can also use macOS speech recognition or a cloud source the user chose.
+- For a cloud source, the app sends the WAV and the selected source and model IDs over the private channel. The core checks that the source is enabled and verifies its address and credentials. A non-loopback service requires permission to receive microphone audio under AI data permissions. Editing the source requires approval again.
+- The core enforces the daily spending limit before uploading. It records each attempted call and any charge the provider reports. Text-token prices cannot reserve funds for audio billed by duration, so the cap pauses remote dictation whose cost cannot be estimated. Loopback services follow the [model budget](models.en.md#budget) destination rules.
 - Request bodies are limited to 4 MB.
 
 <a id="channel"></a>
@@ -99,7 +101,8 @@ Apple-silicon Macs only; elsewhere the download button is disabled and only exte
 | `{"action":"download","model"}` / `cancel` / `delete` | Download, cancel or delete one model |
 | `{"action":"source","source"}` | Change the download source (`status` lists `sources` and the current `source`) |
 | `{"action":"select","use","model","external"}` | Save the speech choice (the core checks the external service exists and is enabled) |
-| `POST /local/speech/transcribe[?preview=1]` | Voice input: WAV in, `{"text"}` out |
+| `POST /local/speech/transcribe[?preview=1]` | Built-in voice input, accepts WAV and returns `{"text"}` |
+| `POST /local/speech/transcribe?engine=external&provider_id=…&model_id=…` | Cloud voice input on release, accepts WAV and returns text and call ID |
 
 Every response carries the full status. Change-feed event `speech`: download progress or a model becoming ready.
 
@@ -134,5 +137,4 @@ Settings → AI has one "Speech" group: a row per model (SenseVoice, three Qwen3
 | Switching source automatically mid-download | Not implemented | The user switches; a failed connection suggests it |
 | Quantized MOSS | Unverified | Community builds are not accepted by the runtime, cause not found |
 | Per-launch request token | Not implemented | Servers listen on loopback only, with no random per-launch token |
-| Cloud voice input calls providers from Swift | Not implemented | When the floating ball uses a cloud source it still bypasses the core; see [Architecture](../architecture.md#debts) |
 | Speakers from external services | Not implemented | External services are used as text-only engines |

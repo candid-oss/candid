@@ -47,10 +47,10 @@
 
 - **下载源可选**：Hugging Face 或 ModelScope（魔搭），设置页「下载源」里换，用户选过的不会被改；中文系统第一次打开时自动选 ModelScope。实测同一台机器上 ModelScope 约 16 MB/s、hf-mirror 约 1.7 MB/s、Hugging Face 直连常常连不上，2.47 GB 的模型在 ModelScope 上 275 秒下完。两个源的文件内容一样（清单里每个文件的 SHA-256 都核对过），所以不论从哪个源下都按同一份清单校验；换源后已下的部分可以接着用。清单里每个模型写了它在镜像上的仓库名（例如 MOSS 在 ModelScope 上叫 `openmoss/MOSS-Transcribe-Diarize`）。下载请求带通用的客户端标识（`candid-core/版本`），ModelScope 的下载 CDN 拒绝没有它的请求。
 - **只在用户点下载时发网络请求**。下载登记为作业种类 `speech.download`（轻），后台线程执行，记 CPU。
-- 断点续传（HTTP Range）；每个文件先核对大小，再核对 SHA-256；不符就删掉并报「下载的文件校验失败，已删除，请重试」。
+- 断点续传使用 HTTP Range，核心核对服务返回的起点和总长度再追加。每个文件再核对大小与 SHA-256，不符会删掉该份文件并提示重试。
 - 全部文件通过后写 `.verified` 标记；之后每次只核对标记和文件大小，不重算哈希。
-- 进度经变更通道的 `speech` 事件推给 App，最多每秒一次。可以取消；失败后再点下载重来。
-- 删除一个模型会先停掉它的推理进程；最后一个模型删掉时推理程序也一起删。
+- 进度经变更通道的 `speech` 事件推给 App。取消或连接中断时保留已下载的部分，再点下载可以续传。已经验证的模型可以直接用。
+- 等下载、加载或转写结束后再删模型。删除时关闭空闲的推理进程并清除该模型的下载残留；没有模型和下载时可以一并清掉运行框架。
 - 文件放在资料库外的语音目录：`CANDID_SPEECH_DIR`，否则 `<资料库上一级>/speech`。可重新下载，备份和搬移资料库都不带（见[数据位置与迁移](../data-migration.md)）。
 
 <a id="supervision"></a>
@@ -86,7 +86,9 @@
 - App 把麦克风音频转成 16 kHz WAV，发给 `POST /local/speech/transcribe`；每 0.8 秒左右发一次预览（`?preview=1`），同时最多一个请求在途；松手后发最后一次，结果插入输入框。
 - 核心用已下载模型里最快的一个：Qwen3-ASR，其次 SenseVoice，再次 MOSS；正常优先级。
 - 只在最后一次请求时把这次语音输入记一笔 `speech.dictate`（只记账，不排队）。
-- 没有下载任何模型时返回 409 `waiting_speech_model`，App 提示去设置下载；App 也可以用 macOS 系统识别或用户在悬浮球设置里选的云端来源（见[未实现与待定](#open)）。
+- 没有下载任何模型时返回 409 `waiting_speech_model`，App 提示去设置下载；App 也可以用 macOS 系统识别或用户选的云端来源。
+- 选用云端来源时，App 只把 WAV 和所选来源、模型编号经私有通道交给核心。核心核对启用状态、地址和密钥。非回环服务需要在 AI 的数据权限中批准该来源接收麦克风音频，修改来源配置后重新批准。
+- 核心在上传前检查每日金额上限，在调用账里记录每次已发起的尝试及服务商提供的费用。现有文本 token 报价无法为时长计费的语音请求预留费用，所以设置金额上限时会暂停无法估价的远端云语音。本机回环服务按[模型预算](models.md#budget)的目的地规则处理。
 - 请求体上限 4 MB。
 
 <a id="channel"></a>
@@ -99,7 +101,8 @@
 | `{"action":"download","model"}` / `cancel` / `delete` | 下载、取消、删除一个模型 |
 | `{"action":"source","source"}` | 换下载源（`status` 里有 `sources` 列表和当前 `source`） |
 | `{"action":"select","use","model","external"}` | 保存语音选择（核心校验外部服务存在且已启用） |
-| `POST /local/speech/transcribe[?preview=1]` | 语音输入：WAV 进，`{"text"}` 出 |
+| `POST /local/speech/transcribe[?preview=1]` | 内置语音输入，上传 WAV，返回 `{"text"}` |
+| `POST /local/speech/transcribe?engine=external&provider_id=…&model_id=…` | 云端语音输入，只用于松手后的最终请求，上传 WAV，返回文字和调用编号 |
 
 每个回应都附完整状态。变更通道事件 `speech`：下载进度或模型就绪。
 
@@ -134,5 +137,4 @@
 | 下载中途自动换源 | 未实现 | 现在要用户自己换；连不上时提示换源 |
 | 量化版 MOSS | 未验证 | 社区版推理程序不认，原因没查清 |
 | 推理请求令牌 | 未实现 | 推理程序只监听回环，未加每次启动的随机令牌 |
-| 云端语音输入由 Swift 直连服务商 | 未实现 | 悬浮球选云端来源时仍不经核心，见[架构](../architecture.md#debts) |
 | 外部转写服务出说话人 | 未实现 | 外部服务只当只出文字的引擎用 |

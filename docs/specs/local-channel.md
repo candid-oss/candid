@@ -41,7 +41,7 @@
 | `/local/records` | POST | 记录管理；带令牌时只允许 `action=query` |
 | `/local/models` | POST | 模型设置命令。金额上限见[模型调用](models.md#budget) |
 | `/local/models/authorize` | POST | 授权一次模型调用 |
-| `/local/models/complete` | POST | 执行一次模型调用 |
+| `/local/models/complete` | POST | 执行一次模型调用，回复文字、用量、调用编号，以及服务商提供的结束原因 `finish_reason` 和实际模型 `served_model` |
 | `/local/workflows` | POST | 固定流程命令 |
 | `/local/compose` | POST | 按用户历史生成回复草稿 |
 | `/local/automation` | POST | 技能与自动化管理命令 |

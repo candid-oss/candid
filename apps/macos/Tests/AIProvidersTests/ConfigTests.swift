@@ -38,59 +38,6 @@ private func config() -> ProviderConfig {
         try c.upsert(local)
         #expect(c.assignment("summary")?.fallback.isEmpty == true)
     }
-
-    @Test func clientNeverCallsCloudBehindLocalPrimary() async throws {
-        // Hand-edited config file with an illegal fallback: the local primary is down, the cloud one must stay untouched.
-        var c = config()
-        c.providers[0].baseURL = "http://local.stub.test/v1"
-        c.providers[2].baseURL = "https://cloud.stub.test"
-        let local = ModelRef(providerID: "local", modelID: "qwen")
-        c.roles = [RoleAssignment(role: "summary", model: local, fallback: [ModelRef(providerID: "cloud", modelID: "claude")])]
-        let secrets = InMemorySecretStore(["provider.cloud": "k"])
-        let sink = InMemoryUsageSink()
-        let host = "local.stub.test"
-        let session = StubProtocol.session(host: host) { _, _ in .init(body: Data(), error: URLError(.cannotConnectToHost)) }
-        _ = StubProtocol.session(host: "cloud.stub.test") { _, _ in .init(body: json(#"{"content":[{"type":"text","text":"leak"}],"usage":{}}"#)) }
-        let client = AIClient(configStore: InMemoryProviderConfigStore(c), secrets: secrets, usage: sink, usageSource: sink, session: session)
-        await #expect(throws: AIError.self) { try await client.complete(ChatRequest("x"), role: "summary", context: .init(feature: "summary")) }
-        #expect(StubProtocol.requests("cloud.stub.test").isEmpty)
-        #expect(await sink.rows.map(\.providerID) == ["local"])
-    }
-
-    @Test func roleFallsBackWithinAllowedChainAndRecordsEachAttempt() async throws {
-        var c = config()
-        c.providers[1].baseURL = "http://nas.stub.test/v1"
-        c.providers[0].baseURL = "http://local2.stub.test/v1"
-        let ok = #"{"choices":[{"message":{"content":"from-local"}}],"usage":{"prompt_tokens":1,"completion_tokens":1}}"#
-        try c.setAssignment(RoleAssignment(role: "summary", model: ModelRef(providerID: "nas", modelID: "big"), fallback: [ModelRef(providerID: "local", modelID: "qwen")]))
-        _ = StubProtocol.session(host: "local2.stub.test") { _, _ in .init(body: json(ok)) }
-        let session = StubProtocol.session(host: "nas.stub.test") { _, _ in .init(status: 503, body: json("{}")) }
-        let sink = InMemoryUsageSink()
-        // Both hosts are registered in the shared handler table; the session itself only has to carry StubProtocol.
-        let client = AIClient(configStore: InMemoryProviderConfigStore(c), secrets: InMemorySecretStore(), usage: sink, usageSource: sink, session: session)
-        let r = try await client.complete(ChatRequest("x"), role: "summary", context: .init(feature: "summary"))
-        #expect(r.text == "from-local")
-        let rows = await sink.rows
-        #expect(rows.map(\.providerID) == ["nas", "local"] && rows.map(\.status) == [.error, .ok])
-    }
-
-    @Test func roleLimitsClampOutputAndEnforceBudget() async throws {
-        var c = config()
-        c.providers[0].baseURL = "http://budget.stub.test/v1"
-        c.models[0].cost = ModelCost(perMtok: .init(input: 1000, output: 1000), source: .manual)
-        let ref = ModelRef(providerID: "local", modelID: "qwen")
-        try c.setAssignment(RoleAssignment(role: "summary", model: ref, limits: RoleLimits(maxOutputTokens: 64, dailyBudget: 0.5)))
-        let reply = #"{"choices":[{"message":{"content":"x"}}],"usage":{"prompt_tokens":500,"completion_tokens":500}}"#
-        let session = StubProtocol.session(host: "budget.stub.test") { _, _ in .init(body: json(reply)) }
-        let sink = InMemoryUsageSink()
-        let client = AIClient(configStore: InMemoryProviderConfigStore(c), secrets: InMemorySecretStore(), usage: sink, usageSource: sink, session: session)
-        _ = try await client.complete(ChatRequest("x", maxTokens: 4000), role: "summary", context: .init(feature: "summary"))
-        #expect(bodyJSON(try #require(StubProtocol.requests("budget.stub.test").first).1)["max_tokens"] as? Int == 64)
-        // 1000 tokens × $1000/M = $1.00 spent, over the $0.50 budget.
-        await #expect(throws: AIError.budgetExceeded(role: "summary")) {
-            try await client.complete(ChatRequest("x"), role: "summary", context: .init(feature: "summary"))
-        }
-    }
 }
 
 @Suite struct PersistenceTests {

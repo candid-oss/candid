@@ -124,20 +124,24 @@ enum VoiceEngines {
                            skipping tried: Set<VoiceEngineKind> = []) async throws -> Outcome {
         var skipped: [VoiceEngineKind: String] = [:]
         for kind in order(choice) where !tried.contains(kind) {
+            try Task.checkCancellation()
             guard let engine = engines.first(where: { $0.kind == kind }) else { continue }
             guard await engine.available() else { skipped[kind] = L("不可用"); continue }
             do {
                 let text = try await engine.transcribe(clip).trimmingCharacters(in: .whitespacesAndNewlines)
+                try Task.checkCancellation()
                 if text.isEmpty { throw VoiceInputError.nothingHeard }
                 return Outcome(text: text, engine: kind, skipped: skipped)
             } catch VoiceInputError.nothingHeard {
                 // Silence is not a broken engine: another one will not hear more.
                 throw VoiceInputError.nothingHeard
+            } catch is CancellationError {
+                throw CancellationError()
             } catch {
                 skipped[kind] = error.localizedDescription
             }
         }
-        if let reason = skipped.values.first(where: { $0 != L("不可用") }) { throw VoiceInputError.failed(L("语音没识别出来：%@", reason)) }
+        if let reason = order(choice).compactMap({ skipped[$0] }).first(where: { $0 != L("不可用") }) { throw VoiceInputError.failed(L("语音没识别出来：%@", reason)) }
         throw VoiceInputError.unavailable(L("没有可用的语音识别：在 设置 → AI 模型 → 语音 下载一个语音模型、在悬浮球设置里选一个云端来源，或允许 macOS 语音识别"))
     }
 }
@@ -219,23 +223,15 @@ final class CoreLiveTranscription: LiveTranscription, @unchecked Sendable {
 
 // MARK: Cloud (OpenAI-compatible)
 
-/// Where the cloud engine sends audio: a model source the user already set up, read only.
+/// Identifies the configured source. Only the core resolves its endpoint and uploads audio.
 struct CloudVoiceTarget: Sendable, Equatable {
-    var url: URL
-    var model: String
-    var headers: [String: String]
+    var model: ModelRef
     var secretRef: String?
-    var destination: Destination
 
-    /// `<base>/audio/transcriptions` of the chosen source, or nil when it is gone, disabled or not OpenAI-style.
     static func resolve(providerID: String, model: String, config: ProviderConfig) -> CloudVoiceTarget? {
         let model = model.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !providerID.isEmpty, !model.isEmpty, let p = config.provider(providerID), p.enabled,
-              [.openaiChat, .openaiResponses, .other].contains(p.api) else { return nil }
-        var base = p.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        while base.hasSuffix("/") { base.removeLast() }
-        guard let url = URL(string: base + "/audio/transcriptions"), url.scheme?.hasPrefix("http") == true else { return nil }
-        return CloudVoiceTarget(url: url, model: model, headers: p.headers, secretRef: p.secretRef, destination: p.destination)
+        guard !model.isEmpty, let provider = candidates(config).first(where: { $0.providerID == providerID }) else { return nil }
+        return CloudVoiceTarget(model: ModelRef(providerID: providerID, modelID: model), secretRef: provider.secretRef)
     }
 
     /// Sources the cloud engine can use: enabled and OpenAI-style.
@@ -244,13 +240,14 @@ struct CloudVoiceTarget: Sendable, Equatable {
     }
 }
 
-final class CloudVoiceEngine: SpeechEngine, @unchecked Sendable {
+final class CloudVoiceEngine: SpeechEngine {
     let kind = VoiceEngineKind.cloud
     private let target: @Sendable () async -> CloudVoiceTarget?
     private let secret: @Sendable (String) throws -> String?
-    private let session: URLSession
-    init(target: @escaping @Sendable () async -> CloudVoiceTarget?, secret: @escaping @Sendable (String) throws -> String?, session: URLSession = .shared) {
-        self.target = target; self.secret = secret; self.session = session
+
+    init(target: @escaping @Sendable () async -> CloudVoiceTarget?, secret: @escaping @Sendable (String) throws -> String?) {
+        self.target = target
+        self.secret = secret
     }
 
     func available() async -> Bool {
@@ -261,44 +258,7 @@ final class CloudVoiceEngine: SpeechEngine, @unchecked Sendable {
 
     func transcribe(_ clip: VoiceClip) async throws -> String {
         guard let target = await target() else { throw VoiceInputError.unavailable(L("没有选云端来源")) }
-        var headers = target.headers
-        if let ref = target.secretRef {
-            guard let key = try secret(ref), !key.isEmpty else { throw VoiceInputError.unavailable(L("云端来源没有密钥")) }
-            headers["Authorization"] = "Bearer " + key
-        }
-        return try await OpenAITranscription.send(clip, url: target.url, fields: ["model": target.model], headers: headers, session: session)
-    }
-}
-
-enum OpenAITranscription {
-    static func body(_ clip: VoiceClip, fields: [String: String], boundary: String) -> Data {
-        var body = Data()
-        for (name, value) in fields.sorted(by: { $0.key < $1.key }) {
-            body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(name)\"\r\n\r\n\(value)\r\n".utf8))
-        }
-        body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"voice.wav\"\r\nContent-Type: audio/wav\r\n\r\n".utf8))
-        body.append(clip.wav)
-        body.append(Data("\r\n--\(boundary)--\r\n".utf8))
-        return body
-    }
-
-    static func send(_ clip: VoiceClip, url: URL, fields: [String: String], headers: [String: String], session: URLSession) async throws -> String {
-        let boundary = "candid-" + UUID().uuidString
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.timeoutInterval = 60
-        for (k, v) in headers { request.setValue(v, forHTTPHeaderField: k) }
-        request.setValue("multipart/form-data; boundary=" + boundary, forHTTPHeaderField: "Content-Type")
-        let (data, response) = try await session.upload(for: request, from: body(clip, fields: fields, boundary: boundary))
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        guard (200..<300).contains(status) else {
-            let detail = String(data: data.prefix(200), encoding: .utf8) ?? ""
-            throw VoiceInputError.failed(status == 429 ? L("语音服务正忙，稍后再试") : L("转写失败（%@）%@", String(status), detail.isEmpty ? "" : L("：") + detail))
-        }
-        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let text = json["text"] as? String else {
-            throw VoiceInputError.failed(L("转写结果无法读取"))
-        }
-        return text
+        return try await AIRuntime.shared.transcribeVoice(clip.wav, model: target.model)
     }
 }
 
@@ -334,8 +294,10 @@ final class SystemVoiceEngine: LiveSpeechEngine, @unchecked Sendable {
     }
 
     func transcribe(_ clip: VoiceClip) async throws -> String {
+        guard !clip.samples.isEmpty else { throw VoiceInputError.tooShort }
         guard await Self.authorize() else { throw VoiceInputError.speechPermission }
         guard let recognizer else { throw VoiceInputError.unavailable(L("这台 Mac 不支持语音识别")) }
+        try Task.checkCancellation()
         let live = SystemLiveTranscription(recognizer: recognizer, onPartial: { _ in })
         guard let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: Double(VoiceClip.sampleRate), channels: 1, interleaved: false),
               let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(max(1, clip.samples.count))) else { throw VoiceInputError.tooShort }
@@ -376,9 +338,13 @@ final class SystemLiveTranscription: LiveTranscription, @unchecked Sendable {
 
     func finish() async throws -> String {
         request.endAudio()
-        return try await withCheckedThrowingContinuation { done in
-            let ready: Result<String, Error>? = lock.withLock { if result == nil { waiter = done }; return result }
-            if let ready { done.resume(with: ready) }
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { done in
+                let ready: Result<String, Error>? = lock.withLock { if result == nil { waiter = done }; return result }
+                if let ready { done.resume(with: ready) }
+            }
+        } onCancel: {
+            cancel()
         }
     }
 
@@ -407,10 +373,13 @@ final class VoiceRecorder: @unchecked Sendable {
     private var live: LiveTranscription?
     private var onLevel: (@Sendable (Float) -> Void)?
 
-    static func authorize() async -> Bool {
-        switch AVCaptureDevice.authorizationStatus(for: .audio) {
+    static func authorize(
+        status: AVAuthorizationStatus = AVCaptureDevice.authorizationStatus(for: .audio),
+        request: () async -> Bool = { await AVCaptureDevice.requestAccess(for: .audio) }
+    ) async -> Bool {
+        switch status {
         case .authorized: true
-        case .notDetermined: await AVCaptureDevice.requestAccess(for: .audio)
+        case .notDetermined: await request()
         default: false
         }
     }

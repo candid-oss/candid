@@ -65,9 +65,8 @@ Mac App 启动包内的 `candid serve`，经当前用户私有的 Unix 套接字
 |---|---|
 | 截图识别的提示词、证据裁切、结果处理 | `DesktopPlatform/DesktopImageRecognition.swift`、`DesktopMarkdownEvidence.swift` |
 | 识别的批次、重试、引擎轮换 | `Candid/DesktopRecognitionSession.swift` |
-| 悬浮球选在线语音时直连服务商，绕过核心记账 | `Candid/VoiceInput.swift` |
 | 对话及技能的提示词拼装、历史截断 | `Candid/AIConversation.swift`、`AIPageModel.swift`、`AISkills.swift`、`PromptCatalog.swift` |
-| App 另存模型设置和用量；模型桥还有测试走的直连实现 | `AIProviders/TemporaryStores.swift`、`Candid/AIRuntime.swift`、`AIProviders/AIClient.swift`、`Cost.swift`、`Wire.swift` |
+| App 仍保存模型设置副本，并把历史用量导入核心 | `AIProviders/TemporaryStores.swift`、`Candid/AIRuntime.swift` |
 | 采集会话里保留活动切分、内容签名和发送确认匹配 | `Candid/DesktopSession.swift`、`DesktopCore/` |
 
 本地通道与入库协议的完整快照见[契约缺口](contracts/README.md#gaps)。其他待办见[大修中的工作](roadmap.md#overhaul)。各批合入后，按实际入口更新本页和相关规格。

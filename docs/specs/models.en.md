@@ -2,7 +2,7 @@
 
 [中文](models.md) · **English**
 
-**Status**: Partly implemented. The core's model providers, usage accounting, two lanes, budgets and retries are implemented. Two things are not yet done: reducing roles to three, and keeping the platform app from calling models directly.
+**Status**: Partly implemented. The core handles model providers, usage accounting, two lanes, budgets and retries. Consolidating roles and keeping a single copy of model settings remain open.
 
 This document defines how the core calls models: model providers and roles, accounting for each call, the call list and dependency order, scheduling, budgets, failure and retry, and settings and management. It does not define the prompts and output of each call (see [Curated layer](curation.en.md) and [People and items](people-items.en.md)). It does not define Pi conversations and skills (see [Workflows](workflows.en.md)). It does not define query interfaces other than the local channel (see [Query interface](query.en.md)).
 
@@ -284,7 +284,7 @@ When one is used up, the run is stopped (`budget_exhausted`). Only one run exist
 
 ### 7.3 Model calls on the platform app
 
-The rule is that the platform app does not call models directly. The current state differs (the first two items in Not implemented and undecided): the app's `AIClient` calls the provider directly for cloud speech transcription. The app also keeps its own copy of the model configuration and usage log, and syncs it into the core with `import_usage`. The other path, where the core calls through `POST /local/models/complete` on the app's behalf, is the target form.
+The Mac sends image and text inference through `POST /local/models/complete`. The core returns the provider-reported model and stop reason. Screenshot recognition reports truncation and keeps the previous result. Online dictation from the floating control goes through `POST /local/speech/transcribe`, where the core checks microphone data authorization and records usage. The Mac handles system OCR, permissions and provider capability probes. It still keeps a copy of the model settings and uses `import_usage` to import historical usage when it first connects to the core.
 
 <a id="code"></a>
 
@@ -313,7 +313,6 @@ The rule is that the platform app does not call models directly. The current sta
 | Item | Status | Notes |
 |---|---|---|
 | Reduce roles to three | Not implemented | The core and the app still use `title`, `episode`, and the app catalog also has `asr`, `diarization`, `ocr`, `relevance`, `embedding`. See 3.1 |
-| The Mac App calls the provider directly from Swift for cloud speech transcription | Not implemented | It bypasses the core and does not enter `ai_calls`. This conflicts with "only the core calls models". See [Architecture](../architecture.md#debts) |
 | The Swift side keeps its own model configuration and usage log, then syncs into the core | Not implemented | There should be only one copy, in the core. See [Architecture](../architecture.md#debts) |
 | Background yields to interactive calls | Not implemented | The two lanes do not know about each other; the power gate is in 6.2 |
 | 「帮我写」 (Help Me Write) "current frame excerpt" and image input for screen Q&A | Not implemented | 「帮我写」 currently reads text context only |

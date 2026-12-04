@@ -290,7 +290,7 @@ The level and the matched rule are recorded in the event payload: `level`, `leve
 | Item | Status | Description |
 |---|---|---|
 | Unified connector interface | Not implemented | The spec has five abilities per connector. In code, Rust uses functions dispatched by `kind`, the Swift calendar connector has a `Connector` protocol, and agent sessions and desktop capture each go their own way (see [How it looks in code](#shape)). It needs to be completed before any third-party connector is written |
-| Contract snapshots for the ingest protocol and the local channel | Not implemented | `IngestBatch`, `/local/ingest` and `/local/connectors` have no snapshots, see the [contract index](../contracts/README.md) |
+| Contract snapshots for the ingest protocol and the local channel | Partly implemented | Shared examples cover desktop ingest, reading, duplicate delivery and project revocation. The complete ingest schema and local route list remain open. [Contract index](../contracts/README.md) |
 | Interruptible and resumable `backfill(range)` | Not implemented | On the Rust side only `backfill_days` limits the first range |
 | Calendar and Reminders on-device acceptance | Unverified | Ingest is covered by a synthetic end-to-end test. See [Roadmap](../roadmap.md#calendar-acceptance) for an authorized, read-only EventKit trial |
 | Edits and deletions in Calendar and Reminders | Undecided | Edits under the same source key are recorded as conflicts. Deletions do not sync yet. See [Roadmap](../roadmap.md#calendar-mutations) |

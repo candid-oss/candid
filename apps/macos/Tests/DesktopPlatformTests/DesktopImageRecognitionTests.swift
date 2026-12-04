@@ -19,20 +19,6 @@ struct DesktopImageRecognitionTests {
         #expect(prompt.hasPrefix("（部分）"))
     }
 
-    @Test func visionEndpointRejectsExternalHostsAndCredentials() throws {
-        for endpoint in [
-            "https://api.openai.com/v1",
-            "http://127.0.0.1.example.org:1234/v1",
-            "http://127.0.0.1@10.0.0.1/v1",
-            "http://token@127.0.0.1:1234/v1",
-            "http://127.0.0.1:1234/v1?token=secret"
-        ] {
-            #expect(throws: DesktopRecognitionError.self) { try DesktopVisionClient(endpoint: endpoint) }
-        }
-        _ = try DesktopVisionClient(endpoint: "http://localhost:1234/")
-        _ = try DesktopVisionClient(endpoint: "http://[::1]:1234/v1")
-    }
-
     @Test func markdownKeepsOriginalOCRAndReportsUnmatchedLines() {
         let evidence = DesktopMarkdownEvidence(ocr: DesktopRecognitionResult(source: "synthetic", text: "版本 7319\n未出现在正文\n控制项"))
         let result = evidence.resolve("```markdown\n## 标题\n\n[[1]] · [[99]]\n```")

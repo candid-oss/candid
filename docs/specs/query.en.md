@@ -118,6 +118,8 @@ Cursors bind the client, date range, and page size. Continuations read publicati
 
 `work_threads` and `about_me` page by last activity or update time and recheck authorization on every page. `work_thread` includes linked blocks. A draft block may have a null main statement. `context_reference` accepts the original reference fields and validates authorization, the revision fingerprint, and the span. Replaced, deleted, and out-of-scope evidence all return `unavailable` with reason `reference_unavailable`. Pi uses the external reader profile. Each external feedback operation needs its own `scope.writes` grant. Parameters and response fields follow the [contract snapshots](../contracts/README.md#list).
 
+For `about_me` ID lookups and pages, the core first filters to published entries the reader can still access, then opens at most one body per requested result. Follow-up pages use the first page's publication watermark and resume after the last item actually returned. First-organization status reads one authorized entry to check whether a result is available.
+
 <a id="ledger"></a>
 
 ### Pipeline ledger

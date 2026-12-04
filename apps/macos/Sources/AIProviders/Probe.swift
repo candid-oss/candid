@@ -35,9 +35,25 @@ public struct CapabilityProbe: Sendable {
             let ms = Int(d.components.seconds * 1000 + d.components.attoseconds / 1_000_000_000_000_000)
             return ProbeResult(reachable: true, latencyMs: ms, models: models.map { var m = $0; m.probedMs = stamp; return m }.sorted { $0.modelID < $1.modelID }, error: nil, probedMs: stamp)
         } catch {
-            let mapped = AIClient.map(error, key: key)
+            let mapped = Self.mapError(error, key: key)
             return ProbeResult(reachable: false, latencyMs: nil, models: [], error: Self.describe(mapped), probedMs: stamp)
         }
+    }
+
+    private static func mapError(_ error: Error, key: String?) -> AIError {
+        if let e = error as? AIError {
+            if case .http(let s, let m) = e { return .http(status: s, message: Redactor.scrub(m, secret: key)) }
+            return e
+        }
+        if error is CancellationError { return .cancelled }
+        if let u = error as? URLError {
+            switch u.code {
+            case .cancelled: return .cancelled
+            case .timedOut: return .timeout
+            default: return .network(Redactor.scrub(u.localizedDescription, secret: key))
+            }
+        }
+        return .network(Redactor.scrub(String(describing: type(of: error)), secret: key))
     }
 
     static func describe(_ e: AIError) -> String {
@@ -45,7 +61,6 @@ public struct CapabilityProbe: Sendable {
         case .http(let s, let m): s == 401 || s == 403 ? L("密钥无效或无权限（%@）", s) : L("服务返回 %@%@", s, m.isEmpty ? "" : L("：%@", m))
         case .network(let m): L("连不上：%@", m)
         case .timeout: L("连接超时")
-        case .missingSecret: L("还没有保存密钥")
         case .decoding(let m): L("响应格式不认识：%@", m)
         case .unsupportedAPI(let api): L("暂不支持 %@", api.rawValue)
         default: e.code

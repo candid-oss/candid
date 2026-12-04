@@ -46,7 +46,8 @@ const server = createServer(async (req, res) => {
   else if (user.includes("[慢]")) await new Promise((r) => setTimeout(r, 5000));
   res.writeHead(200, { "content-type": "application/json" });
   const usage = { prompt_tokens: 10, completion_tokens: 2 };
-  res.end(JSON.stringify({ id: "mock", object: "chat.completion", created: 1, model: body.model, choices: [{ index: 0, message, finish_reason: message.tool_calls ? "tool_calls" : "stop" }], usage }));
+  const finishReason = message.tool_calls ? "tool_calls" : user.includes("[截断]") ? "length" : "stop";
+  res.end(JSON.stringify({ id: "mock", object: "chat.completion", created: 1, model: body.model, choices: [{ index: 0, message, finish_reason: finishReason }], usage }));
 });
 server.listen(0, "127.0.0.1", () => console.log(JSON.stringify({ port: server.address().port })));
 // With MOCK_MODEL_EXIT_ON_EOF=1 the parent keeps our stdin open; when it exits (even if it crashed or was killed)

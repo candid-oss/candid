@@ -41,7 +41,7 @@ The local channel (`/local/…`, plus `/health` and `/v1/…`) is served only on
 | `/local/records` | POST | Record management; with a token only `action=query` is allowed |
 | `/local/models` | POST | Model setting commands |
 | `/local/models/authorize` | POST | Authorize one model call |
-| `/local/models/complete` | POST | Run one model call |
+| `/local/models/complete` | POST | Run one model call. Returns text, usage, call ID and the provider's `finish_reason` and `served_model` when available |
 | `/local/workflows` | POST | Workflow commands |
 | `/local/compose` | POST | Generate a reply draft from the user's history |
 | `/local/automation` | POST | Skill and automation management commands |
