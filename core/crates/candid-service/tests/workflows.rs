@@ -3,9 +3,10 @@ use candid_service::*;
 use candid_store::*;
 use serde_json::{json, Value};
 use std::{
-    io::{Read, Write},
+    io::Read,
     net::TcpListener,
     path::PathBuf,
+    sync::{atomic::{AtomicUsize, Ordering}, Arc},
     time::{Duration, Instant},
 };
 fn config(url: &str) -> Value {
@@ -93,45 +94,19 @@ fn public_voice_is_consumed_searched_and_located() {
 }
 #[test]
 fn malformed_provider_is_failed_without_hidden_retry() {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let addr = listener.local_addr().unwrap();
-    let server = std::thread::spawn(move || {
-        {
-        let (mut stream, _) = listener.accept().unwrap();
-        let mut bytes = Vec::new();
-        let mut buf = [0; 4096];
-        loop {
-            let n = stream.read(&mut buf).unwrap();
-            if n == 0 {
-                break;
-            }
-            bytes.extend_from_slice(&buf[..n]);
-            if let Some(i) = bytes.windows(4).position(|w| w == b"\r\n\r\n") {
-                let head = String::from_utf8_lossy(&bytes[..i]);
-                let length = head
-                    .lines()
-                    .find_map(|line| {
-                        line.to_lowercase()
-                            .strip_prefix("content-length:")
-                            .and_then(|s| s.trim().parse::<usize>().ok())
-                    })
-                    .unwrap_or(0);
-                if bytes.len() >= i + 4 + length {
-                    break;
-                }
-            }
-        }
-        assert!(bytes.starts_with(b"POST /v1/audio/transcriptions "), "{}", String::from_utf8_lossy(&bytes[..40.min(bytes.len())]));
-        stream
-            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\nbad")
-            .unwrap();
-        }
-    });
+    let received = Arc::new(AtomicUsize::new(0));
+    let count = received.clone();
+    let mut server = LoopbackServer::start(0, 1, Arc::new(move |request, _| {
+        count.fetch_add(1, Ordering::Relaxed);
+        assert_eq!(request.method, "POST");
+        assert_eq!(request.path, "/v1/audio/transcriptions");
+        HttpResponse { status: 200, body: b"bad".to_vec() }
+    })).unwrap();
     let (svc, dir, socket) = start();
     post(
         &socket,
         "/local/models",
-        json!({"action":"save","config":config(&format!("http://{addr}/v1"))}),
+        json!({"action":"save","config":config(&format!("http://127.0.0.1:{}/v1", server.port))}),
     );
     use_external(&socket);
     post(&socket, "/local/workflows", json!({"action":"settings","settings":{"version":1,"automatic":false,"titles":false,"summary":false}}));
@@ -148,71 +123,24 @@ fn malformed_provider_is_failed_without_hidden_retry() {
     assert!(jobs["jobs"][0]["error_code"].as_str().is_some_and(|c| c == "bad_json"), "{jobs}");
     let usage = post(&socket, "/local/models", json!({"action":"usage"}));
     assert_eq!(usage["calls"].as_array().unwrap().len(), 1);
-    server.join().unwrap();
+    server.stop();
+    assert_eq!(received.load(Ordering::Relaxed), 1);
     svc.stop();
     std::fs::remove_dir_all(dir).unwrap();
 }
 #[test]
 fn recording_pipeline_preserves_repetitions_gaps_and_manual_edits() {
-    use std::sync::{
-        atomic::{AtomicBool, Ordering},
-        Arc,
-    };
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    listener.set_nonblocking(true).unwrap();
-    let addr = listener.local_addr().unwrap();
-    let stop = Arc::new(AtomicBool::new(false));
-    let halt = stop.clone();
-    let server = std::thread::spawn(move || {
-        while !halt.load(Ordering::SeqCst) {
-            let Ok((mut stream, _)) = listener.accept() else {
-                std::thread::sleep(Duration::from_millis(10));
-                continue;
-            };
-            stream
-                .set_read_timeout(Some(Duration::from_secs(2)))
-                .unwrap();
-            stream.set_nonblocking(false).unwrap();
-            let mut b = Vec::new();
-            let mut chunk = [0; 4096];
-            loop {
-                match stream.read(&mut chunk) {
-                    Ok(0) | Err(_) => break,
-                    Ok(n) => {
-                        b.extend_from_slice(&chunk[..n]);
-                        if let Some(i) = b.windows(4).position(|w| w == b"\r\n\r\n") {
-                            let head = String::from_utf8_lossy(&b[..i]);
-                            let len = head
-                                .lines()
-                                .find_map(|l| {
-                                    l.to_lowercase()
-                                        .strip_prefix("content-length:")
-                                        .and_then(|s| s.trim().parse::<usize>().ok())
-                                })
-                                .unwrap_or(0);
-                            if b.len() >= i + 4 + len {
-                                break;
-                            }
-                        }
-                    }
-                }
-            }
-            let line=|a:f64,text:&str|json!({"start":a,"end":a+1.0,"text":text});
-            // Repeated words stay repeated, in both files of the recording (the second starts at 6.25 s).
-            let body=if b.starts_with(b"POST /v1/audio/transcriptions "){json!({"text":"SYNTHETIC 重复话语","segments":[line(0.0,"SYNTHETIC 重复话语"),line(1.0,"SYNTHETIC 重复话语"),line(6.5,"SYNTHETIC 重复话语"),line(7.5,"SYNTHETIC 重复话语")]})}
-                else{json!({"choices":[{"message":{"content":"SYNTHETIC 草稿"}}],"usage":{"prompt_tokens":100,"completion_tokens":10}})}.to_string();
-            let _ = stream.write_all(
-                format!(
-                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                    body.len(),
-                    body
-                )
-                .as_bytes(),
-            );
-        }
-    });
+    let mut server = LoopbackServer::start(0, 1, Arc::new(|request, _| {
+        let line = |start: f64| json!({"start":start,"end":start+1.0,"text":"SYNTHETIC 重复话语"});
+        let body = if request.path == "/v1/audio/transcriptions" {
+            json!({"text":"SYNTHETIC 重复话语","segments":[line(0.0),line(1.0),line(6.5),line(7.5)]})
+        } else {
+            json!({"choices":[{"message":{"content":"SYNTHETIC 草稿"}}],"usage":{"prompt_tokens":100,"completion_tokens":10}})
+        };
+        HttpResponse { status: 200, body: body.to_string().into_bytes() }
+    })).unwrap();
     let (svc, dir, socket) = start();
-    let mut c = config(&format!("http://{addr}/v1"));
+    let mut c = config(&format!("http://127.0.0.1:{}/v1", server.port));
     c["providers"][0]["api"] = json!("openai-chat");
     c["roles"]
         .as_array_mut()
@@ -291,8 +219,7 @@ fn recording_pipeline_preserves_repetitions_gaps_and_manual_edits() {
     let usage = post(&socket, "/local/models", json!({"action":"usage"}));
     assert_eq!(usage["calls"].as_array().unwrap().len(), 3);
     svc.stop();
-    stop.store(true, Ordering::SeqCst);
-    server.join().unwrap();
+    server.stop();
     std::fs::remove_dir_all(dir).unwrap();
 }
 #[test]
@@ -379,26 +306,20 @@ fn public_conversation_preserves_anonymous_speakers_and_estimated_positions() {
 
 #[test]
 fn screen_episode_summary_runs_through_real_queue_and_mock_model_once() {
-    let listener=TcpListener::bind("127.0.0.1:0").unwrap();listener.set_nonblocking(true).unwrap();let address=listener.local_addr().unwrap();
-    let server=std::thread::spawn(move||{
-        let deadline=Instant::now()+Duration::from_secs(20);
-        let mut stream=loop {match listener.accept(){Ok((stream,_))=>break stream,Err(e)if e.kind()==std::io::ErrorKind::WouldBlock=>{assert!(Instant::now()<deadline,"screen model was never called");std::thread::sleep(Duration::from_millis(20));},Err(e)=>panic!("{e}")}};
-        stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();let mut bytes=Vec::new();let mut buffer=[0;4096];
-        let body=loop {
-            let n=stream.read(&mut buffer).unwrap();assert!(n>0);bytes.extend_from_slice(&buffer[..n]);
-            if let Some(split)=bytes.windows(4).position(|w|w==b"\r\n\r\n"){
-                let header=String::from_utf8_lossy(&bytes[..split]);let len=header.lines().find_map(|l|l.to_lowercase().strip_prefix("content-length:").and_then(|s|s.trim().parse::<usize>().ok())).unwrap();
-                if bytes.len()>=split+4+len{break serde_json::from_slice::<Value>(&bytes[split+4..split+4+len]).unwrap();}
-            }
-        };
-        assert_eq!(body["response_format"]["type"],"json_schema");
-        assert_eq!(body["response_format"]["json_schema"]["schema"]["additionalProperties"],false);
-        let content=body["messages"][1]["content"].as_str().unwrap();assert!(content.contains("100")&&content.contains("200"));
-        assert!(content.contains("[x1]"),"{content}");let reference="x1";
-        let result=json!({"title":"合成预算讨论","summary":"预算从100元改成200元，仍待确认。","citations":[reference]});
-        let answer=json!({"choices":[{"message":{"content":result.to_string()}}],"usage":{"prompt_tokens":20,"completion_tokens":30}}).to_string();
-        write!(stream,"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",answer.len(),answer).unwrap();
-    });
+    let received = Arc::new(AtomicUsize::new(0));
+    let count = received.clone();
+    let mut server = LoopbackServer::start(0, 1, Arc::new(move |request, _| {
+        count.fetch_add(1, Ordering::Relaxed);
+        let body: Value = serde_json::from_slice(&request.body).unwrap();
+        assert_eq!(body["response_format"]["type"], "json_schema");
+        assert_eq!(body["response_format"]["json_schema"]["schema"]["additionalProperties"], false);
+        let content = body["messages"][1]["content"].as_str().unwrap();
+        assert!(content.contains("100") && content.contains("200"));
+        assert!(content.contains("[x1]"), "{content}");
+        let result = json!({"title":"合成预算讨论","summary":"预算从100元改成200元，仍待确认。","citations":["x1"]});
+        let answer = json!({"choices":[{"message":{"content":result.to_string()}}],"usage":{"prompt_tokens":20,"completion_tokens":30}});
+        HttpResponse { status: 200, body: answer.to_string().into_bytes() }
+    })).unwrap();
     let dir=std::env::temp_dir().join(format!("pw-screen-{}",&uuid_v4()[..8]));
     let root=dir.join("root");let socket=dir.join("run/core.sock");
     let store=TimelineStore::open(&root,"SYNTHETIC-screen-test",true,Clock::default()).unwrap();
@@ -408,7 +329,7 @@ fn screen_episode_summary_runs_through_real_queue_and_mock_model_once() {
     store.ingest(&IngestBatch::events(&source,events)).unwrap();
     // The summary reads the AI-readable layer only, so the block needs an excerpt of its app.
     store.raw_db().script(&format!("INSERT INTO excerpts(excerpt_id,key,app,title,url,start_ms,end_ms,text,producer,created_ms) VALUES('ex:1','k','SYNTHETIC Notes','预算',NULL,{now},{e},'预算从 100 元改成 200 元，等待确认','test',{now}); INSERT INTO excerpt_sources SELECT 'ex:1',event_id FROM events WHERE kind='screen.text' LIMIT 1;",e=now+10000)).unwrap();
-    store.model_command(&json!({"action":"save","config":{"version":1,"providers":[{"provider_id":"mock","name":"SYNTHETIC mock","api":"openai-chat","base_url":format!("http://{address}/v1"),"destination":"on_device","enabled":true}],"models":[{"provider_id":"mock","model_id":"SYNTHETIC"}],"roles":[{"role":"episode","model":{"provider_id":"mock","model_id":"SYNTHETIC"}}]}})).unwrap();
+    store.model_command(&json!({"action":"save","config":{"version":1,"providers":[{"provider_id":"mock","name":"SYNTHETIC mock","api":"openai-chat","base_url":format!("http://127.0.0.1:{}/v1", server.port),"destination":"on_device","enabled":true}],"models":[{"provider_id":"mock","model_id":"SYNTHETIC"}],"roles":[{"role":"episode","model":{"provider_id":"mock","model_id":"SYNTHETIC"}}]}})).unwrap();
     let mut features=store.feature_settings().unwrap();features["items"]["screen-episodes"]["enabled"]=json!(true);
     store.workflow_command(&json!({"action":"features","config":features})).unwrap();
     store.screen_scan().unwrap();
@@ -421,5 +342,8 @@ fn screen_episode_summary_runs_through_real_queue_and_mock_model_once() {
     let jobs=wait(&socket,"screen.summarize");assert!(jobs["jobs"].as_array().unwrap().iter().any(|j|j["kind"]=="screen.summarize"&&j["state"]=="done"),"{jobs}");
     let screen=post(&socket,"/local/screen",json!({"action":"status"}));assert_eq!(screen["episodes"][0]["summary"],"预算从100元改成200元，仍待确认。");
     let usage=post(&socket,"/local/models",json!({"action":"usage"}));assert_eq!(usage["calls"].as_array().unwrap().iter().filter(|c|c["feature"]=="screen-episodes"&&c["status"]=="ok").count(),1);
-    service.stop();server.join().unwrap();std::fs::remove_dir_all(dir).unwrap();
+    service.stop();
+    server.stop();
+    assert_eq!(received.load(Ordering::Relaxed), 1);
+    std::fs::remove_dir_all(dir).unwrap();
 }

@@ -71,12 +71,6 @@ impl TimelineStore {
         self.db.scalar("SELECT revision FROM background_revisions WHERE domain=?", &[text(domain)])
     }
 
-    /// Internal worker input: only due queued work and expired leases, never historical job details.
-    pub fn pending_workflow_jobs(&self) -> Result<Value> {
-        let jobs = self.pending_job_queue()?.iter().map(|(id, ..)| self.job_command(&json!({"action":"get","id":id}))).collect::<Result<Vec<_>>>()?;
-        Ok(json!({"jobs":jobs}))
-    }
-
     /// Due jobs as `(job_id, kind, feature)`. Explicit requests lead, then the automatic day/kind order.
     /// Ordered jobs inherit their group's best priority and remain chronological within the group.
     /// First-run groups use a separate rank for each local day.

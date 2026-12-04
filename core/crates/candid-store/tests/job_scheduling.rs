@@ -36,9 +36,6 @@ fn background_queue_runs_by_priority_then_by_age() {
     assert_eq!(job_priority::job_priority("screen.excerpt"), 1);
     assert_eq!(job_priority::job_priority("workflow.daily"), 2);
     assert_eq!(job_priority::job_priority("screen.summarize"), 3);
-    // The compatibility listing returns the same order.
-    let listed: Vec<String> = s.pending_workflow_jobs().unwrap()["jobs"].as_array().unwrap().iter().map(|j| j["id"].as_str().unwrap().into()).collect();
-    assert_eq!(listed, order);
 }
 
 #[test]
