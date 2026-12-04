@@ -24,6 +24,8 @@ import Testing
         var edited = remote
         edited.baseURL = "https://other-model.invalid/v1"
         #expect(AIDataDestination.mediaScope(workflows, provider: edited, selected: ["import"]).isEmpty)
+        edited.destination = .onDevice
+        #expect(AIDataDestination.label(edited) == L("%@ 标为本机，实际地址在远程", edited.name))
     }
 
     @Test func chooserSearchesFiltersAndKeepsUnknownCapabilitiesSelectable() throws {

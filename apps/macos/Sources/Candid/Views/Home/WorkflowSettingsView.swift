@@ -108,7 +108,8 @@ struct WorkflowSettingsView: View {
         case "title": ["title", "summary", "vision"]
         default: [feature.role]
         }
-        let provider = AIDataDestination.provider(in: models.config, roles: roles)
+        let usesMediaRoles = !Self.screen.contains(feature.id) && !Self.organization.contains(feature.id)
+        let provider = AIDataDestination.provider(in: models.config, roles: roles, skipUnavailable: usesMediaRoles)
         guard let provider, !AIDataDestination.isLocal(provider), provider.destination != .onDevice, policy.allow_remote else {
             return AIDataDestination.label(provider, allowRemote: policy.allow_remote)
         }

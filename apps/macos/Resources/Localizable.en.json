@@ -1,4 +1,6 @@
 {
+ "%@ 标为本机，实际地址在远程": "%@ is marked as local but uses a remote address",
+ "远程认识模型需要 HTTPS 地址": "A remote model for Insights requires an HTTPS address",
  "被信号 %@ 终止": "Terminated by signal %@",
  "连不上 %@": "Can’t connect to %@",
  "macOS 语音识别（视系统能力，可能由 Apple 处理）": "macOS speech recognition (Apple may process audio depending on system capabilities)",

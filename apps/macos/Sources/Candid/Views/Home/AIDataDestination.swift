@@ -5,10 +5,11 @@ import Foundation
 /// Settings copy for a destination and the permissions already returned by the core.
 /// The core still decides whether an individual input and call can use the selected route.
 enum AIDataDestination {
-    static func provider(in config: ProviderConfig, roles: [String]) -> AIProvider? {
+    static func provider(in config: ProviderConfig, roles: [String], skipUnavailable: Bool = false) -> AIProvider? {
         for role in roles {
             guard let ref = config.assignment(role)?.model else { continue }
             if let provider = config.provider(ref.providerID), provider.enabled { return provider }
+            if !skipUnavailable { return nil }
         }
         return nil
     }
@@ -22,7 +23,11 @@ enum AIDataDestination {
     static func label(_ provider: AIProvider?, allowRemote: Bool = true, approvedSources: [String]? = nil) -> String {
         guard let provider else { return L("去向：等待模型") }
         if isLocal(provider) { return L("去向：仅本机") }
-        if provider.destination == .onDevice || !allowRemote { return L("去向：仅允许本机，等待本机模型") }
+        if !allowRemote { return L("去向：仅允许本机，等待本机模型") }
+        // Older configurations may label a network address as local. Reflect the real host in the UI.
+        if provider.destination == .onDevice {
+            return L("%@ 标为本机，实际地址在远程", provider.name)
+        }
         if let approvedSources {
             if approvedSources.isEmpty { return L("去向：%@，等待来源授权", provider.name) }
             return L("发往 %@ 的已授权来源：%@", provider.name, approvedSources.joined(separator: L("、")))

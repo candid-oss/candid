@@ -128,10 +128,12 @@ struct AIFunctionSettingsView: View {
     private func timelineDestination(_ feature: String?, provider: AIProvider?, kind: String? = nil) -> String {
         let policy = feature.flatMap { workflows.featureSettings.items[$0] }
         if policy?.enabled == false { return L("已关闭") }
-        guard let provider, !AIDataDestination.isLocal(provider), provider.destination != .onDevice else {
+        guard let provider, !AIDataDestination.isLocal(provider) else {
             return AIDataDestination.label(provider)
         }
         if policy?.allow_remote == false { return AIDataDestination.label(provider, allowRemote: false) }
+        if feature == nil, !provider.baseURL.hasPrefix("https://") { return L("远程认识模型需要 HTTPS 地址") }
+        if provider.destination == .onDevice { return AIDataDestination.label(provider) }
         guard workflows.destinationPoliciesLoaded else { return L("去向：等待读取权限") }
         let sources = AIDataDestination.timelineScope(workflows, selected: policy?.sources ?? ["*"], kind: kind)
         return AIDataDestination.label(provider, approvedSources: sources)
