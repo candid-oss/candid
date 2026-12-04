@@ -70,7 +70,8 @@ struct WorkflowSettingsView: View {
         let id = feature.id
         let hasTrigger = WorkflowControlModel.Settings.automaticKey(for: id) != nil
         let role = feature.role
-        let detail = model.processingMode(id) == .automatic ? L(feature.trigger) : nil
+        let trigger = model.processingMode(id) == .automatic ? L(feature.trigger) : nil
+        let detail = [trigger, featureDestination(feature, policy)].compactMap { $0 }.joined(separator: " · ")
         return VStack(alignment: .leading, spacing: 0) {
             SettingRow(title: L(feature.title), detail: detail) {
                 // Transcription uses the speech model chosen in the 语音 section, not a model role.
@@ -97,10 +98,36 @@ struct WorkflowSettingsView: View {
         }
     }
 
+    private func featureDestination(_ feature: WorkflowControlModel.Feature, _ policy: WorkflowControlModel.FeaturePolicy) -> String? {
+        guard policy.enabled else { return nil }
+        guard feature.id != "transcribe" else { return L("去向见上方的录音转写") }
+        let roles: [String] = switch feature.role {
+        case "episode": ["episode", "summary", "title"]
+        case "summary" where Self.organization.contains(feature.id): ["summary", "title"]
+        case "summary": ["summary", "title", "vision"]
+        case "title": ["title", "summary", "vision"]
+        default: [feature.role]
+        }
+        let provider = AIDataDestination.provider(in: models.config, roles: roles)
+        guard let provider, !AIDataDestination.isLocal(provider), provider.destination != .onDevice, policy.allow_remote else {
+            return AIDataDestination.label(provider, allowRemote: policy.allow_remote)
+        }
+        if Self.organization.contains(feature.id) {
+            return AIDataDestination.label(provider)
+        }
+        guard model.destinationPoliciesLoaded else { return L("去向：等待读取权限") }
+        let sources = Self.screen.contains(feature.id)
+            ? AIDataDestination.timelineScope(model, selected: policy.sources, kind: "mac.desktop")
+            : AIDataDestination.mediaScope(model, provider: provider, selected: policy.sources)
+        return AIDataDestination.label(provider, approvedSources: sources)
+    }
+
     private func recognitionRow(_ kind: DesktopRecognitionKind, session: DesktopRecognitionSession) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            SettingRow(title: kind.title) {
-                modelButton(kind == .vision ? "vision" : "ocr")
+            let role = kind == .vision ? "vision" : "ocr"
+            let provider = AIDataDestination.provider(in: models.config, roles: [role])
+            SettingRow(title: kind.title, detail: kind == .ocr && provider == nil ? L("去向：仅本机") : AIDataDestination.label(provider)) {
+                modelButton(role)
                 MenuChoice(options: DesktopRecognitionMode.allCases.map { ($0, $0.title) }, selection: Binding(
                     get: { session.policy(kind).mode },
                     set: { mode in

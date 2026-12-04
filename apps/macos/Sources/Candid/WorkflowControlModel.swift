@@ -65,6 +65,8 @@ import Observation
     var jobs: [Job] = []
     var features: [Feature] = []
     var sourceCatalog: [AutomationSource] = []
+    var remoteSources: [String] = []
+    var destinationPoliciesLoaded = false
     var featureSettings = FeatureSettings()
     var saving = false
     var settings = Settings()
@@ -97,9 +99,14 @@ import Observation
                 remoteProviders = config.providers.filter { $0.destination != .onDevice }
                 let automation: AutomationSnapshot = try await automationPost(channel, ["action": "status", "include_runs": false])
                 sourceCatalog = automation.sources
+                remoteSources = automation.config.remote_sources
+                destinationPoliciesLoaded = true
             }
             error = nil
-        } catch { self.error = error.localizedDescription }
+        } catch {
+            if !includeActivity { destinationPoliciesLoaded = false }
+            self.error = error.localizedDescription
+        }
     }
 
     func loadDrafts() async {

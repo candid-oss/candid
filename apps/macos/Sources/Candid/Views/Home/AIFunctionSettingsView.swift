@@ -32,20 +32,23 @@ struct AIFunctionSettingsView: View {
 
     var body: some View {
         SettingsPage(title: "AI", note: L("先连上模型服务，再给每件事选一个模型。所有模型设置都在这一页。")) {
-            if let error = models.error { InlineMessage(kind: .error, text: error) }
+            modelConfigurationProblem
             ProviderCards(model: models, isDemo: isDemo, probesOnAppear: refreshOnAppear)
             SettingsGroup(title: L("用在哪")) {
                 TaskModelRow(model: models, role: "vision", title: L("读截图"),
-                             detail: L("把截图整理成文字"), chosen: allowRemote)
+                             detail: L("把截图整理成文字"), destination: screenshotDestination, chosen: allowRemote)
                 HairlineDivider()
                 TaskModelRow(model: models, role: "summary", title: L("整理与认识"),
-                             detail: L("活动、待办和人物；「今天」和「关于我」靠它"), chosen: allowRemote)
+                             detail: L("活动、待办和人物；「今天」和「关于我」靠它"),
+                             destination: organizationDestination, chosen: allowRemote)
                 HairlineDivider()
                 TaskModelRow(model: models, role: "agent_chat", title: L("对话与写作"),
-                             detail: L("回答问题、起草回复；需要支持工具调用"), chosen: allowRemote)
+                             detail: L("回答问题、起草回复；需要支持工具调用"),
+                             destination: AIDataDestination.label(AIDataDestination.provider(in: models.config, roles: ["agent_chat"])),
+                             chosen: allowRemote)
             }
             .disabled(isDemo)
-            SpeechSettingsView(isDemo: isDemo)
+            SpeechSettingsView(isDemo: isDemo, workflows: workflows)
             SettingsGroup(title: L("整理与花费")) {
                 organizationSetting
                 if organization.enabled == true { OrganizationStatusRow() }
@@ -59,7 +62,10 @@ struct AIFunctionSettingsView: View {
                             initiallyOpen: Self.advancedRoutes.contains(route)) {
                 SettingsGroup(title: L("网络")) { NetworkProxyRow() }
                 SettingsGroup(title: L("提示词与回退")) { roleRows }
-                if let error = workflows.error { InlineMessage(kind: .error, text: error) }
+                if let error = workflows.error {
+                    FunctionProblemView(title: L("整理设置操作未完成"), available: L("仍可记录和回看已有资料。"),
+                                        actionTitle: L("重新读取")) { Task { await workflows.refresh(includeActivity: false) } }.help(error)
+                }
                 WorkflowSettingsView(model: workflows, models: models, recognition: recognition, openRole: showRole)
                 SettingsGroup(title: L("声纹库")) { VoiceLibraryView() }
                 SkillSettingsView(isDemo: isDemo, openRole: showRole)
@@ -82,15 +88,50 @@ struct AIFunctionSettingsView: View {
         .onReceive(NotificationCenter.default.publisher(for: ModelSettingsModel.configChanged)) { _ in models.reload() }
         .sheet(item: $selectedRole) { info in // style-exempt: focused prompt editor on top of settings
             AIWorkspaceSheet(title: info.title) {
-                if let error = models.error { InlineMessage(kind: .error, text: error) }
+                modelConfigurationProblem
                 ModelRoleEditor(model: models, info: info, promptOpen: opensPrompt).disabled(isDemo)
             }
         }
     }
 
+    @ViewBuilder private var modelConfigurationProblem: some View {
+        if let error = models.error {
+            FunctionProblemView(title: L("模型设置操作未完成"), available: L("仍可记录和回看已有资料。"),
+                                actionTitle: L("重新读取")) { models.error = nil; models.reload() }.help(error)
+        }
+    }
+
+    private var screenshotDestination: String {
+        let provider = AIDataDestination.provider(in: models.config, roles: ["vision"])
+        let excerpt = timelineDestination("screen-excerpt", provider: provider, kind: "mac.desktop")
+        guard recognition != nil, provider != nil else { return excerpt }
+        return [L("屏幕摘录 · %@", excerpt), L("手动整理截图 · %@", AIDataDestination.label(provider))].joined(separator: "\n")
+    }
+
+    private var organizationDestination: String {
+        let summary = AIDataDestination.provider(in: models.config, roles: ["summary"])
+        let episodes = AIDataDestination.provider(in: models.config, roles: ["episode", "summary", "title"])
+        let recognition = organization.enabled == false ? L("已关闭") :
+            timelineDestination(nil, provider: summary)
+        return [L("认识 · %@", recognition), L("活动块 · %@", timelineDestination("screen-episodes", provider: episodes, kind: "mac.desktop"))]
+            .joined(separator: "\n")
+    }
+
+    private func timelineDestination(_ feature: String?, provider: AIProvider?, kind: String? = nil) -> String {
+        let policy = feature.flatMap { workflows.featureSettings.items[$0] }
+        if policy?.enabled == false { return L("已关闭") }
+        guard let provider, !AIDataDestination.isLocal(provider), provider.destination != .onDevice else {
+            return AIDataDestination.label(provider)
+        }
+        if policy?.allow_remote == false { return AIDataDestination.label(provider, allowRemote: false) }
+        guard workflows.destinationPoliciesLoaded else { return L("去向：等待读取权限") }
+        let sources = AIDataDestination.timelineScope(workflows, selected: policy?.sources ?? ["*"], kind: kind)
+        return AIDataDestination.label(provider, approvedSources: sources)
+    }
+
     /// Choosing a model on another machine for a job is the consent for that job's content to go there.
     private func allowRemote(_ role: String, _ provider: AIProvider?) {
-        guard let provider, provider.destination != .onDevice else { return }
+        guard let provider, !AIDataDestination.isLocal(provider), provider.destination != .onDevice else { return }
         Task { await workflows.allowRemote(forRole: role) }
     }
 
@@ -140,7 +181,12 @@ struct AIFunctionSettingsView: View {
                 }
             }
         }
-        if let problem = organization.problem { InlineMessage(kind: .error, text: problem) }
+        if let problem = organization.problem {
+            FunctionProblemView(title: L("整理状态暂时无法更新"), available: L("仍可记录和回看已有资料。"),
+                                actionTitle: organization.enabled != nil ? L("重新读取") : nil) {
+                Task { await organization.refresh() }
+            }.help(problem)
+        }
     }
 
     private var cost: String {
@@ -163,30 +209,17 @@ struct TaskModelRow: View {
     let role: String
     let title: String
     var detail: String?
+    var destination: String
     /// Called after the user picks a model, with the service it runs on.
     var chosen: (String, AIProvider?) -> Void = { _, _ in }
 
     private var info: ModelRoleInfo? { ModelRoleInfo.info(role) }
     private var assignment: RoleAssignment? { model.config.assignment(role) }
-    private var provider: AIProvider? { assignment?.model.flatMap { model.config.provider($0.providerID) } }
 
     var body: some View {
-        SettingRow(title: title, detail: [detail, destination].compactMap { $0 }.joined(separator: " · ")) {
+        SettingRow(title: title, detail: [detail, destination].compactMap { $0 }.joined(separator: "\n")) {
             if let info { menu(info) }
         }
-    }
-
-    /// Where the job's content goes, so choosing a cloud model is never silent.
-    private var destination: String? {
-        if let provider {
-            switch provider.destination {
-            case .cloud: return L("内容发往 %@", provider.name)
-            case .selfHosted: return L("发往你自己的服务 %@", provider.name)
-            case .onDevice: return L("在这台电脑上运行")
-            }
-        }
-        if let info, model.builtinEngine(for: info) != nil { return L("在这台电脑上运行") }
-        return nil
     }
 
     private var current: String {

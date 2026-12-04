@@ -53,8 +53,10 @@ struct SkillSettingsView: View {
         }
     }
     private func row(_ feature: WorkflowControlModel.Feature, _ policy: SkillPolicy) -> some View {
-        VStack(alignment: .leading, spacing: Space.s) {
-            SettingRow(title: L(feature.title), detail: policy.enabled && policy.automatic && policy.trigger != "manual" && !model.passed ? L("自动运行等待评估") : nil) {
+        let activity = policy.enabled && policy.automatic && policy.trigger != "manual" && !model.passed ? L("自动运行等待评估") : nil
+        let detail = [activity, destination(policy)].compactMap { $0 }.joined(separator: " · ")
+        return VStack(alignment: .leading, spacing: Space.s) {
+            SettingRow(title: L(feature.title), detail: detail) {
                 MenuChoice(options: Self.triggers, selection: Binding(
                     get: { policy.enabled ? (policy.automatic ? policy.trigger : "manual") : "off" },
                     set: { trigger in Task { await model.update(feature.id) {
@@ -83,6 +85,19 @@ struct SkillSettingsView: View {
                 InlinePanel { policyEditor(feature.id, policy) }
             }
         }
+    }
+
+    private func destination(_ policy: SkillPolicy) -> String? {
+        guard policy.enabled else { return nil }
+        let provider = AIDataDestination.provider(in: AIRuntime.shared.config(), roles: [policy.role])
+        guard let provider, !AIDataDestination.isLocal(provider), provider.destination != .onDevice, policy.allow_remote else {
+            return AIDataDestination.label(provider, allowRemote: policy.allow_remote)
+        }
+        let sources = model.sources.filter { $0.readable && (policy.sources.contains("*") || policy.sources.contains($0.id)) }
+        guard sources.allSatisfy({ model.config.remote_sources.contains($0.id) }) else {
+            return AIDataDestination.label(provider, approvedSources: [])
+        }
+        return AIDataDestination.label(provider, approvedSources: sources.isEmpty ? nil : sources.map(\.title))
     }
     private func policyEditor(_ id: String, _ p: SkillPolicy) -> some View {
         VStack(alignment: .leading, spacing: Space.xs) {

@@ -112,7 +112,9 @@ struct ProviderCards: View {
                 .padding(.bottom, Space.s)
             }
             if let problem = problems[preset.id] {
-                InlineMessage(kind: .error, text: problem).padding(.bottom, Space.s)
+                FunctionProblemView(title: L("连不上 %@", preset.name), available: L("仍可记录和回看已有资料。"),
+                                    next: preset.needsKey ? L("检查 API 密钥后再连接。") : L("检查服务是否已启动，再连接。"))
+                    .help(problem).padding(.bottom, Space.s)
             }
         }
     }
