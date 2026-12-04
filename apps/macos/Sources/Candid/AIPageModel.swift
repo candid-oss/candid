@@ -197,8 +197,6 @@ enum AIRun: Equatable, Sendable {
     private(set) var items: [AgendaItem] = []
     private(set) var memos: [AgendaMemo] = []
     private(set) var speakers: [SpeakerToConfirm] = []
-    /// 「可能是同一人」 cards and automatic merges (待你处理).
-    let people: PeopleCandidatesModel
     private(set) var review: AgendaReview?
     private(set) var loading = false
     /// Per item (`proposal:<id>`, `commitment:<id>`, `speaker:<id>`, `agenda`, `core`): what went wrong there.
@@ -282,7 +280,6 @@ enum AIRun: Equatable, Sendable {
          confirmSpeaker: ((SpeakerToConfirm) async throws -> Void)? = nil) {
         self.agenda = agenda
         self.channel = channel
-        self.people = PeopleCandidatesModel(channel: channel)
         self.agent = agent ?? PiAgent(channel: channel)
         self.store = store
         self.now = now
@@ -324,9 +321,8 @@ enum AIRun: Equatable, Sendable {
         defer { loading = false }
         async let system: Void = refreshSystem()
         async let core: Void = refreshCore()
-        async let people: Void = refreshSpeakers()
-        async let merges: Void = self.people.refresh()
-        _ = await (system, core, people, merges)
+        async let speakers: Void = refreshSpeakers()
+        _ = await (system, core, speakers)
     }
 
     func refreshSystem() async {
@@ -388,7 +384,7 @@ enum AIRun: Equatable, Sendable {
 
     /// Proposals that wait for the user (待你处理).
     var waiting: [AgendaProposal] { proposals.filter { $0.open && !($0.payload.memory_id != nil && $0.status == "approved") } }
-    var waitingCount: Int { waiting.count + speakers.count + items.count + memos.count + people.candidates.count }
+    var waitingCount: Int { waiting.count + speakers.count + items.count + memos.count }
     var eventItems: [AgendaItem] { items.filter(\.isEvent) }
     var reminderItems: [AgendaItem] { items.filter { !$0.isEvent } }
     // MARK: Decisions

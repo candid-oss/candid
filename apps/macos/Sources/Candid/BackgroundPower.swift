@@ -44,8 +44,6 @@ final class BackgroundPower {
     static let shared = BackgroundPower()
     /// Posted when the core publishes `power` (the gate's decision changed) or the pace changed here.
     static let changed = Notification.Name("Candid.backgroundPowerChanged")
-    /// Waiting reasons the gate gives.
-    static let reasons: Set<String> = ["waiting_power", "waiting_thermal", "waiting_manual"]
 
     private(set) var pace: BackgroundPace = .saver
     /// Why heavy work waits right now (`waiting_power`, `waiting_thermal`, `waiting_manual`), or nil.
@@ -218,24 +216,5 @@ struct BackgroundPaceSettings: View {
         }
         .task(id: TimelineService.shared.channel?.socketPath) { await power.refresh() }
         .onReceive(NotificationCenter.default.publisher(for: BackgroundPower.changed)) { _ in Task { await power.refresh() } }
-    }
-}
-
-/// 「现在处理」 next to anything waiting on the power gate: runs that one item once, passing the power gate only
-/// (authorization, sources and daily limits still apply).
-struct ProcessNowButton: View {
-    let reason: String?
-    let action: () async -> Void
-    @ViewState private var running = false
-
-    var body: some View {
-        if let reason, BackgroundPower.reasons.contains(reason) {
-            SecondaryButton(title: running ? L("正在排队") : L("现在处理")) {
-                running = true
-                Task { await action(); running = false }
-            }
-            .disabled(running)
-            .accessibilityIdentifier("process-now")
-        }
     }
 }

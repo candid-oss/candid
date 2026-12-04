@@ -110,44 +110,6 @@ import SwiftUI
     }
 }
 
-struct HotkeySettingsView: View {
-    private let model = GlobalHotkeys.shared
-    @AppStorage(FloatingPreferences.voiceKey) private var voice = true
-    var body: some View {
-        ScrollView { VStack(alignment: .leading, spacing: Space.l) {
-            Text(L("快捷操作")).typography(.title)
-            FloatingBallShortcutSettings()
-            ToggleChip(title: L("悬浮球语音输入"), isOn: $voice)
-            ForEach(QuickAction.allCases) { action in
-                HStack {
-                    Text(action.title).typography(.body)
-                    Spacer()
-                    if action == .screenshot || action == .marker {
-                        SecondaryButton(title: L("运行")) { NotificationCenter.default.post(name: .candidQuickAction, object: action) }
-                    }
-                    MenuChoice(options: [(UInt32.max, L("关闭"))] + GlobalHotkeys.keys.map { ($0.1, "⇧⌘" + $0.0) },
-                               selection: Binding(get: { model.bindings[action.rawValue]?.key ?? UInt32.max }, set: { model.configure(action, key: $0 == UInt32.max ? nil : $0) }))
-                }
-                if let error = model.errors[action.rawValue] { Text(error).typography(.secondary).foregroundStyle(.red) }
-            }
-            SettingRow(title: L("截取允许的窗口")) {
-                SecondaryButton(title: L("运行")) { NotificationCenter.default.post(name: .candidCaptureAllowedWindow, object: nil) }
-            }
-            SystemIntegrationSettings().padding(.top, Space.m)
-        }.frame(maxWidth: .infinity, alignment: .leading).padding(Space.page) }.scrollIndicators(.hidden)
-    }
-}
-
-/// Inline controls for the Recording settings page.
-struct FloatingBallShortcutSettings: View {
-    @AppStorage(FloatingPreferences.ballKey) private var floating = false
-
-    var body: some View {
-        SettingRow(title: L("悬浮球")) { ToggleChip(title: L("显示悬浮球"), isOn: $floating) }
-        FloatingBallShortcutChoice()
-    }
-}
-
 struct FloatingBallShortcutChoice: View {
     private let model = GlobalHotkeys.shared
 

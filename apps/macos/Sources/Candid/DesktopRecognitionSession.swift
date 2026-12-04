@@ -1,5 +1,4 @@
 import AIProviders
-import CandidLocalization
 import AppKit
 import DesktopCore
 import DesktopPlatform
@@ -15,11 +14,9 @@ final class DesktopRecognitionSession {
     var maximumTokens: Int { didSet { defaults.set(maximumTokens, forKey: "desktop.vision.maximumTokens") } }
     var useOCRReference: Bool { didSet { defaults.set(useOCRReference, forKey: "desktop.vision.useOCRReference") } }
 
-    private(set) var activeKind: DesktopRecognitionKind?
+    private var activeKind: DesktopRecognitionKind?
     private(set) var activeScreenshotID: String?
     private(set) var resultRevision = 0
-    private(set) var manualFeedback: (id: String, message: String)?
-    private(set) var status: [DesktopRecognitionKind: String] = [:]
     /// Why automatic recognition waits on the core's power gate (`waiting_power`, `waiting_thermal`,
     /// `waiting_manual`), per kind; nil when it may run.
     private(set) var powerWait: [DesktopRecognitionKind: String] = [:]
@@ -94,7 +91,6 @@ final class DesktopRecognitionSession {
         if let data = try? JSONEncoder().encode(updated) { defaults.set(data, forKey: "desktop.recognition.\(kind.rawValue)") }
         if activeKind == kind { job?.cancel() }
         retryAfter[kind] = nil
-        status[kind] = nil
         wake()
     }
 
@@ -129,42 +125,20 @@ final class DesktopRecognitionSession {
         frameOCRTail = task
     }
 
-    func results(for screenshot: DesktopRecord) async throws -> [DesktopRecognitionKind: DesktopRecognitionResult] {
-        try await store?.recognitionResults(for: screenshot.id) ?? [:]
-    }
-
     /// A manual run is 「现在处理」: it passes the power gate (power v1 §2.2).
-    func runManually(_ kind: DesktopRecognitionKind, screenshot: DesktopRecord, promptOverride: String? = nil, focusMainPane: Bool? = nil) {
-        guard job == nil else {
-            manualFeedback = (screenshot.id, DesktopRecognitionError.busy.localizedDescription)
-            return
-        }
-        manualFeedback = nil
-        start(kind, screenshot: screenshot, automatic: false, promptOverride: promptOverride, focusMainPane: focusMainPane)
+    func runManually(_ kind: DesktopRecognitionKind, screenshot: DesktopRecord) {
+        guard job == nil else { return }
+        start(kind, screenshot: screenshot, automatic: false)
     }
 
     func cancel() {
-        if let activeScreenshotID { manualFeedback = (activeScreenshotID, L("已取消识别。")) }
         if let activeKind { retryAfter[activeKind] = Date().addingTimeInterval(60) }
         job?.cancel()
     }
 
-    /// The 「图像理解」 prompt (the user's own or the default); saving the default clears the override.
-    var prompt: String {
-        get { AIRuntime.shared.prompt(for: "vision") }
-        set { try? AIRuntime.shared.setPrompt(newValue, for: "vision"); connectionChanged() }
-    }
-
-    /// Whether 「图像理解」 has a model; automatic vision waits until it does.
-    var visionConfigured: Bool { AIRuntime.shared.model(for: "vision") != nil }
-
-    /// Call when the model settings change so a waiting automatic pass retries promptly.
-    func modelsChanged() { connectionChanged() }
-
     private func connectionChanged() {
         if activeKind == .vision { job?.cancel() }
         retryAfter[.vision] = nil
-        status[.vision] = nil
         wake()
     }
 
@@ -185,32 +159,22 @@ final class DesktopRecognitionSession {
         for kind in kinds {
             let policy = policy(kind)
             guard policy.mode != .manual else { continue }
-            if kind == .vision, !visionConfigured {
-                status[kind] = DesktopRecognitionError.missingModel.localizedDescription
-                continue
-            }
+            if kind == .vision, AIRuntime.shared.model(for: "vision") == nil { continue }
             // The core's power gate decides; a change there posts `BackgroundPower.changed`, which wakes this pass.
             let (work, role) = Self.work(kind)
             let wait = await BackgroundPower.shared.allows(work, local: work == .vision ? BackgroundPower.modelIsLocal(role: role) : nil)
             guard !Task.isCancelled, job == nil else { return }
             powerWait[kind] = wait
-            if let wait {
-                status[kind] = BackgroundPower.label(wait)
-                continue
-            }
+            if wait != nil { continue }
             if let retry = retryAfter[kind], retry > now { schedule(retry); continue }
             do {
                 let record = try await store.pendingRecognition(kind, since: policy.earliestAutomaticDate, skip: unreadable)
                 guard !Task.isCancelled, job == nil else { return }
-                guard let record else {
-                    status[kind] = L("没有待处理的截图")
-                    continue
-                }
+                guard let record else { continue }
                 lastAutomaticKind = kind
                 start(kind, screenshot: record, automatic: true)
                 return
             } catch {
-                status[kind] = error.localizedDescription
                 let retry = now.addingTimeInterval(300)
                 retryAfter[kind] = retry
                 schedule(retry)
@@ -224,13 +188,11 @@ final class DesktopRecognitionSession {
         return (.vision, "vision")
     }
 
-    private func start(_ kind: DesktopRecognitionKind, screenshot: DesktopRecord, automatic: Bool, promptOverride: String? = nil, focusMainPane: Bool? = nil) {
+    private func start(_ kind: DesktopRecognitionKind, screenshot: DesktopRecord, automatic: Bool) {
         guard let store, let hash = screenshot.imageHash else { return }
-        if manualFeedback?.id == screenshot.id { manualFeedback = nil }
         activeKind = kind
         activeScreenshotID = screenshot.id
-        status[kind] = L("正在处理截图")
-        let requestPrompt = kind == .vision ? (promptOverride ?? prompt) : ""
+        let requestPrompt = kind == .vision ? AIRuntime.shared.prompt(for: "vision") : ""
         job = Task(priority: .utility) { [self] in
             defer {
                 activeKind = nil
@@ -244,7 +206,6 @@ final class DesktopRecognitionSession {
                     try await store.saveRecognition(frame.result, kind: kind, screenshot: screenshot)
                     BackgroundPower.shared.account(.ocr, subject: screenshot.id, cpuMs: frame.end.cpuMs - frame.start.cpuMs, wallMs: frame.end.wallMs - frame.start.wallMs)
                     resultRevision &+= 1
-                    status[kind] = L("已完成")
                     return
                 }
                 let (jpeg, evidence) = try await store.recognitionInput(screenshot) // the stored original: WebP or JPEG
@@ -267,21 +228,14 @@ final class DesktopRecognitionSession {
                     }
                     try Task.checkCancellation()
                     result = try await modelVision(DesktopImageEncoder.jpegForModels(jpeg), prompt: requestPrompt, ocrReference: reference, windowContext: context,
-                                                   focusMainPane: focusMainPane, axEvidence: evidence ?? screenshot.context?.axEvidence)
+                                                   axEvidence: evidence ?? screenshot.context?.axEvidence)
                 }
                 try Task.checkCancellation()
                 BackgroundPower.shared.account(Self.work(kind).0, subject: screenshot.id, since: mark)
                 try await store.saveRecognition(result, kind: kind, screenshot: screenshot)
                 resultRevision &+= 1
-                status[kind] = L("已完成")
             } catch {
-                if Task.isCancelled {
-                    status[kind] = L("已取消")
-                    return
-                }
-                let message = error.localizedDescription
-                if !automatic { manualFeedback = (screenshot.id, message) }
-                status[kind] = message
+                guard !Task.isCancelled else { return }
                 if automatic, error as? DesktopStoreError == .missingImage || error as? DesktopStoreError == .deletedRecord {
                     unreadable.insert(screenshot.id)
                 } else {
@@ -295,9 +249,9 @@ final class DesktopRecognitionSession {
 
     /// 「图像理解」 uses the configured role and sends its visual evidence through the core.
     private func modelVision(_ jpeg: Data, prompt: String, ocrReference: DesktopRecognitionResult?, windowContext: [String: String],
-                             focusMainPane: Bool?, axEvidence: DesktopAXEvidence?) async throws -> DesktopRecognitionResult {
+                             axEvidence: DesktopAXEvidence?) async throws -> DesktopRecognitionResult {
         let prepared = try DesktopVisionClient.prepare(jpeg, prompt: prompt, ocrReference: ocrReference, windowContext: windowContext,
-                                                       focusMainPane: focusMainPane, axEvidence: axEvidence)
+                                                       axEvidence: axEvidence)
         let request = ChatRequest(messages: [ChatMessage(.user, prepared.instruction, images: [ChatImage(data: prepared.image)])],
                                   maxTokens: min(max(maximumTokens, 256), 8_192), temperature: 0)
         let response = try await AIRuntime.shared.client.complete(request, role: "vision", context: CallContext(feature: "vision"))

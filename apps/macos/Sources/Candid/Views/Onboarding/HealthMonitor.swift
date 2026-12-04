@@ -137,40 +137,6 @@ import SwiftUI
     }
 }
 
-/// Problems only, for the menu bar panel; each row fixes in one click. Skips what `StatusAlerts` already shows.
-struct HealthProblemsCard: View {
-    var excluding: Set<String> = []
-    var openApp: () -> Void = {}
-    private var monitor: HealthMonitor { .shared }
-
-    var body: some View {
-        let problems = monitor.problems.filter { !excluding.contains($0.id) }
-        if !problems.isEmpty {
-            VStack(spacing: 6) {
-                ForEach(problems) { item in
-                    HStack(alignment: .top, spacing: 9) {
-                        Image(systemName: item.symbol).typography(.secondary, .semibold).foregroundStyle(Palette.warning).frame(width: 16)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(item.title).typography(.secondary, .semibold)
-                            Text(item.detail).typography(.caption).foregroundStyle(.secondary).lineLimit(3)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        if let fix = item.fix, let title = item.fixTitle {
-                            Button(title) {
-                                if case .settings = fix { openApp() }
-                                monitor.perform(fix)
-                            }
-                            .buttonStyle(.borderless).typography(.secondary, .semibold)
-                        }
-                    }
-                    .padding(10)
-                    .background(Palette.warning.opacity(0.1), in: RoundedRectangle(cornerRadius: Radius.medium, style: .continuous))
-                }
-            }
-        }
-    }
-}
-
 /// Every check with its state, for 设置 → 关于.
 struct HealthSettingsGroup: View {
     private var monitor: HealthMonitor { .shared }
